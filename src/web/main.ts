@@ -9,7 +9,7 @@ import { shopScene } from '../../spike/scenes.ts'
 import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, redo, refresh, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
-import { bounds, camera, dropComponent, editText, nudge, ready, shoot, snapshot, toolNow, useTool, zoomTo } from './view.ts'
+import { bounds, camera, dropComponent, editText, nudge, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
 import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
@@ -70,6 +70,9 @@ $('safe').onclick = () => { app.safe = !app.safe; keep('safe', app.safe ? '1' : 
 $('zoom').onclick = () => menu($('zoom'), [['fit_screen', 'Fit the screen', () => zoomTo('fit')], ['search', 'Actual size', () => zoomTo(1)], ['zoom_in', '200%', () => zoomTo(2)], ['zoom_in', '400%', () => zoomTo(4)]])
 $('units').onclick = () => { app.units = app.units === 'scale' ? 'offset' : 'scale'; keep('units', app.units); refresh(); toast(app.units === 'scale' ? 'Drag edits Scale' : 'Drag edits Offset') }
 for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.onclick = () => useTool(toolNow() === b.dataset.tool ? null : b.dataset.tool || null)
+const again = () => { stop(); play() }
+$('play').onclick = () => playing() ? stop() : play(); $('stop').onclick = stop; $('restart').onclick = again
+watch(() => { $('play').ariaPressed = String(playing()); if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? app.device.kind === 'Phone' || app.device.kind === 'Tablet' ? 'Touch: no :Hover, drag to scroll' : 'Mouse' : 'No element has an interaction yet' })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
 for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => { const on = document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!; document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
@@ -117,6 +120,9 @@ addEventListener('keydown', e => {
   if (typing(e) || document.querySelector('dialog[open]')) return
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase(), one = single(), by = e.shiftKey ? 10 : 1
   const run = (f: () => void) => { e.preventDefault(); f() }
+  // Only what does not touch the file, while it plays.
+  if (k === 'p' && !mod) return run(() => playing() ? stop() : play())
+  if (playing()) { if (k === 'escape') run(stop); else if (mod && k === 'z') run(e.shiftKey ? redo : undo); return }
   if (mod && k === 'z') run(e.shiftKey ? redo : undo)
   else if (mod && k === 'y') run(redo)
   else if (mod && k === 'd') run(duplicate)
@@ -154,7 +160,7 @@ for (const k of ['dragover', 'drop'] as const) addEventListener(k, e => { if (e.
 const jobs = new Map<string, AbortController>()
 /** What the server asks this tab to do for an agent. */
 async function work(m: any): Promise<unknown> {
-  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined)); return r }
+  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined, m.press ?? [])); return r }
   if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
   if (m.kind === 'approvesync') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveSync(m, c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)

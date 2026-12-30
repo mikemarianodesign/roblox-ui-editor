@@ -3,7 +3,8 @@
 import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look } from '../core/resolve.ts'
-import { get, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { Player } from '../core/live.ts'
+import { get, isButton, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { localId } from '../core/images.ts'
 import { review, scrolls } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
@@ -25,7 +26,7 @@ let seen = new Map<string, Seen>(), roots: Box[] = []
 export const boxOf = (id: string) => seen.get(id)?.box
 const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
 function place() {
-  ({ roots, seen } = laid(screens(), view()))
+  ({ roots, seen } = laid(play ? play.trees : screens(), view()))
 }
 function laid(screens: Node[], v: ReturnType<typeof view>) {
   const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
@@ -93,7 +94,9 @@ let guides: [P, P][] = [], marquee: Area | null = null, drop: Area | null = null
 
 function paint() {
   if (!app.name) return
-  screens().forEach(needed)
+  if (play && play.file !== app.name) stop()
+  let more = false; if (play) { const f = play.player.frame(performance.now() / 1000); play.trees = f.trees; more = f.moving }
+  (play ? play.trees : screens()).forEach(needed)
   if (camera.fitted) fit()
   place()
   const r = stage.getBoundingClientRect(), d = devicePixelRatio, W = Math.round(r.width * d), H = Math.round(r.height * d), v = view()
@@ -108,6 +111,7 @@ function paint() {
   if (app.safe && !app.component) safe(c, z, view())
   c.restore()
   marks()
+  if (more) again()
 }
 /** Something like a game behind it. */
 function world(c: CanvasRenderingContext2D, v: { w: number; h: number }) { const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h) }
@@ -137,7 +141,7 @@ const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-
 const poly = (ps: P[], cls: string) => `<polygon class="${cls}" points="${ps.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`
 
 function marks() {
-  let s = ''
+  let s = ''; if (play) { over.innerHTML = ''; return }
   const h = hover && !app.selected.has(hover) ? seen.get(hover) : undefined
   if (h && h.box.node.class !== 'ScreenGui') s += poly(corners(h.box, h.m), 'hover')
   for (const n of chosen()) { const t = seen.get(n.id!); if (t) s += poly(corners(t.box, t.m), 'outline') }
@@ -218,11 +222,11 @@ function snap(b: Box, others: Area[], dx: number, dy: number, pm: DOMMatrix) {
 const pointer = (e: { clientX: number; clientY: number }): P => { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left - camera.x) / camera.z, y: (e.clientY - r.top - camera.y) / camera.z } }
 /** Follow the pointer until it is let go. `cancel` runs instead of `end` on Escape or when the browser takes it away. */
 function follow(e: PointerEvent, move: (e: PointerEvent, p: P) => void, end: (moved: boolean) => void, cancel: () => void = () => {}) {
-  const from = { x: e.clientX, y: e.clientY }; let moved = false, over_ = false
-  const stop = () => { over_ = true; stage.removeEventListener('pointermove', go); stage.removeEventListener('pointerup', up); stage.removeEventListener('pointercancel', no); removeEventListener('keydown', key, true); guides = []; marquee = null; drop = null }
+  const from = { x: e.clientX, y: e.clientY }; let moved = false, done = false
+  const quit = () => { done = true; stage.removeEventListener('pointermove', go); stage.removeEventListener('pointerup', up); stage.removeEventListener('pointercancel', no); removeEventListener('keydown', key, true); guides = []; marquee = null; drop = null }
   const go = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; if (!moved && Math.hypot(v.clientX - from.x, v.clientY - from.y) < 4) return; moved = true; move(v, pointer(v)); refresh() }
-  const up = (v: PointerEvent) => { if (v.pointerId !== e.pointerId || over_) return; stop(); end(moved); refresh() }
-  const no = () => { if (over_) return; stop(); rewind(); cancel(); refresh() }
+  const up = (v: PointerEvent) => { if (v.pointerId !== e.pointerId || done) return; quit(); end(moved); refresh() }
+  const no = () => { if (done) return; quit(); rewind(); cancel(); refresh() }
   const key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.stopPropagation(); k.preventDefault(); no() } }
   stage.setPointerCapture(e.pointerId)
   stage.addEventListener('pointermove', go); stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', no); addEventListener('keydown', key, true)
@@ -292,6 +296,47 @@ function turning(e: PointerEvent) {
   follow(e, (v, p) => { let r = was + ang(p) - from; r = ((r + 180) % 360 + 360) % 360 - 180; r = v.shiftKey ? Math.round(r / 15) * 15 : Math.abs(r - Math.round(r / 90) * 90) < 3 ? Math.round(r / 90) * 90 : Math.round(r); edits = [{ op: 'set', id: n.id!, props: { Rotation: r === -180 ? 180 : r + 0 } }]; preview(edits) }, m => { if (m) commit(edits) })
 }
 
+// MARK: playing it
+
+interface Play { player: Player; trees: Node[]; file: string; hover: string | null; press: string | null }
+let play: Play | null = null, due = false
+export const playing = () => !!play
+const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; if (play) paint() }) }
+/** On these there is no pointer, so nothing hovers, and a drag scrolls. */
+const touch = () => app.device.kind === 'Phone' || app.device.kind === 'Tablet'
+export function start() {
+  const p: Play = { player: new Player(live => resolve(app.component ? staged(app.doc, app.component) : app.doc, view(), p.press ? { state: 'Press', on: new Set([p.press]) } : { state: 'Hover', on: new Set(p.hover ? [p.hover] : []) }, live)), trees: [], file: app.name, hover: null, press: null }
+  if (!words.hidden) words.blur()
+  useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh()
+}
+export function stop() { if (!play) return; play = null; stage.style.cursor = ''; document.body.classList.remove('playing'); refresh() }
+/** What takes a press here, with what it is in: a button, or anything else that is Active. */
+function under(p: P): Box[] | null {
+  const own = new Set<string>(); for (const { box: { node: n } } of seen.values()) if (n.interaction?.does === 'Slider') { own.add(n.id!); if (n.interaction.handle) own.add(n.interaction.handle) }
+  const go = (b: Box): Box[] | null => {
+    const top = b.node.class === 'ScreenGui', inside = holds(b, to(seen.get(b.node.id!)!.m.inverse(), p))
+    if (!top && !inside && get(b.node, 'ClipsDescendants') && !get(b.node, 'Rotation')) return null
+    for (const c of painted(b).reverse()) { const r = go(c); if (r) return [b, ...r] }
+    return !top && inside && (get(b.node, 'Active') === true || isButton(b.node) || own.has(b.node.id!)) ? [b] : null
+  }
+  for (const r of [...roots].reverse()) { const h = go(r); if (h) return h } return null
+}
+const button = (p: P) => { const n = under(p)?.at(-1)?.node; return n && isButton(n) && get(n, 'Interactable') !== false ? n.id! : null }
+const slider = (p: P) => { const n = under(p)?.at(-1)?.node; if (!n) return null; for (const { box: b } of seen.values()) if (b.node.interaction?.does === 'Slider' && (b.node === n || b.node.interaction.handle === n.id)) return b.node.id!; return null }
+const scroller = (p: P) => under(p)?.findLast(b => b.node.class === 'ScrollingFrame' && b.canvas && (b.canvas.h > b.h + 0.5 || b.canvas.w > b.w + 0.5))
+function roll(b: Box, dx: number, dy: number) { const now = seen.get(b.node.id!)?.box, c = now?.canvas; if (!play || !now || !c) return; play.player.live.scroll.set(b.node.id!, [Math.max(0, Math.min(c.w - now.w, c.x + dx)) / now.k, Math.max(0, Math.min(c.h - now.h, c.y + dy)) / now.k]); again() }
+function over_(id: string | null) { if (!play || play.hover === id) return; play.hover = id; stage.style.cursor = id ? 'pointer' : ''; again() }
+function played(e: PointerEvent) {
+  const s = play!, p = pointer(e), slide = slider(p), press = slide ? null : button(p), list = touch() || e.pointerType === 'touch' ? scroller(p) : undefined; let last = p, rolled = false
+  const at = (q: P) => { const t = seen.get(slide!); if (t) { s.player.slide(slide!, (to(t.m.inverse(), q).x - t.box.x) / Math.max(1, t.box.w)); again() } }
+  if (slide) at(p); s.press = press; s.hover = null; again(); stage.setPointerCapture(e.pointerId)
+  const move = (v: PointerEvent) => { if (v.pointerId !== e.pointerId || play !== s) return; const q = pointer(v)
+    if (slide) at(q); else if (list && (rolled || Math.hypot(q.x - p.x, q.y - p.y) > 8)) { rolled = true; s.press = null; roll(list, last.x - q.x, last.y - q.y); last = q } else { const on = press && button(q) === press ? press : null; if (on !== s.press) { s.press = on; again() } } }
+  const end = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.removeEventListener(k, f); if (play !== s) return
+    const q = pointer(v); if (v.type === 'pointerup' && press && !rolled && button(q) === press) s.player.press(press, performance.now() / 1000); s.press = null; again(); requestAnimationFrame(() => over_(touch() || v.pointerType !== 'mouse' ? null : button(q))) }
+  for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.addEventListener(k, f)
+}
+
 // MARK: tools
 
 let tool: string | null = null
@@ -338,11 +383,12 @@ addEventListener('blur', () => { space = false; document.body.classList.remove('
 
 const touches = new Map<number, PointerEvent>()
 stage.addEventListener('pointerdown', e => {
-  if ((e.target as Element).closest('#tools, #variant, #words, #toast')) return
+  if ((e.target as Element).closest('#tools, #variant, #playbar, #words, #toast')) return
   if (e.pointerType === 'touch') { touches.set(e.pointerId, e); if (touches.size === 2) return pinch() }
   ;(document.activeElement as HTMLElement | null)?.blur()
   if (e.button === 1 || space) { e.preventDefault(); const x = camera.x - e.clientX, y = camera.y - e.clientY; document.body.classList.add('panning'); const off = () => document.body.classList.remove('panning'); return follow(e, v => { camera.x = x + v.clientX; camera.y = y + v.clientY; camera.fitted = false }, off, off) }
   if (e.button !== 0 || !app.name) return
+  if (play) return played(e)
   place() // The last change may not have been painted yet.
   if (tool) return drawing(e, tool)
   const t = e.target as SVGElement
@@ -370,17 +416,18 @@ function pinch() {
   const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
 }
-stage.addEventListener('pointermove', e => { if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools, #variant') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
-stage.addEventListener('pointerleave', () => { if (hover) { hover = null; marks() } })
+stage.addEventListener('pointermove', e => { if (play) { if (!e.buttons && e.pointerType === 'mouse') over_(touch() ? null : button(pointer(e))); return } if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools, #variant') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
+stage.addEventListener('pointerleave', () => { over_(null); if (hover) { hover = null; marks() } })
 stage.addEventListener('dblclick', e => {
-  if ((e.target as Element).closest('#tools, #variant, #words')) return
+  if ((e.target as Element).closest('#tools, #variant, #playbar, #words') || play) return
   place(); const s = single(), n = pick(pointer(e), false, true); if (!n) return
   if (n === s) { if (isText(n)) editText(n) } else { select([n.id!]) }
 })
 stage.addEventListener('wheel', e => {
-  if ((e.target as Element).closest('#tools, #variant')) return
+  if ((e.target as Element).closest('#tools, #variant, #playbar')) return
   e.preventDefault(); const r = stage.getBoundingClientRect(), at = { x: e.clientX - r.left, y: e.clientY - r.top }
   if (e.ctrlKey || e.metaKey) return zoomTo(camera.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), at)
+  if (play) { const s = scroller(pointer(e)); if (s) return roll(s, e.deltaX / camera.z, e.deltaY / camera.z) }
   // Over a selected scrolling frame, the wheel scrolls that.
   const n = single(), s = n?.class === 'ScrollingFrame' ? seen.get(n.id!) : undefined
   if (s?.box.canvas && holds(s.box, to(s.m.inverse(), pointer(e)))) { const c = s.box.canvas; scrolled(n!, [Math.max(0, Math.min(c.w - s.box.w, c.x + e.deltaX / camera.z)) / s.box.k, Math.max(0, Math.min(c.h - s.box.h, c.y + e.deltaY / camera.z)) / s.box.k]); return }
@@ -428,8 +475,16 @@ export async function snapshot(scale = 2): Promise<Blob> {
 }
 
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
-export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look) {
-  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, screens = resolve(component ? staged(doc, component) : doc, v, look)
+export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = []) {
+  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, file = component ? staged(doc, component) : doc, player = new Player(live => resolve(file, v, look, live)); let t = 0
+  for (const id of presses) {
+    const tree = resolve(file, v, look, player.live), way = (l: Node[]): Node[] | null => { for (const n of l) { if (n.id === id) return [n]; const r = way(n.children ?? []); if (r) return [n, ...r] } return null }, at = way(tree), n = at?.at(-1), name = n?.name ?? n?.class ?? id, off = at?.find(x => x.props?.[x.class === 'ScreenGui' ? 'Enabled' : 'Visible'] === false)
+    if (!n || off) throw new Error(`${name} cannot be pressed on ${d.name}: ${off ? `${off === n ? 'it' : off.name ?? off.class} is not showing then` : 'it is not there'}`)
+    if (!n.interaction || !isButton(n)) throw new Error(`${name} does nothing when it is pressed: ${isButton(n) ? 'it has no interaction' : `it is a ${n.class}`}`)
+    if (get(n, 'Interactable') === false) throw new Error(`${name} cannot be pressed: its Interactable is false`)
+    player.press(id, t += 100)
+  }
+  const screens = player.frame(t + 100).trees
   await Promise.race([Promise.all([loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
   const { roots, seen } = laid(screens, v)
   let a: Area = { x: 0, y: 0, w: v.w, h: v.h }

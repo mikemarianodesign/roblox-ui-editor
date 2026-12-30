@@ -17,7 +17,8 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click the deepest.
 - **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
-- **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries, with no scripts.
+- **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
+- **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
 - **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
@@ -63,6 +64,16 @@ Not covered: fonts and weights Studio downloads when needed (the nearest weight 
 - `src/server/`: files, images, Roblox, syncing (`sync.ts`, with its script in `src/core/sync.ts`), and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
 - `spike/scenes.ts`: the test screens
+
+## Interactions in the game
+
+The game's own scripts use attributes, and never have to change `Interactions`:
+
+    shop:SetAttribute("Open", true)          -- a window or a tab's page, with its animation
+    track:GetAttribute("Value")              -- a slider (number) or a toggle (true or false)
+    track:GetAttributeChangedSignal("Value"):Connect(save)
+
+Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
 
 ## Does the preview match Studio?
 

@@ -15,7 +15,20 @@ export type Value = string | number | boolean | number[] | FontFace | ColorSeq |
 export type Props = Record<string, Value>
 
 /** What a node sets, by itself and in a variant: "@Short" (a style query), ":Hover" (a GuiState) or "@Short:Hover". */
-export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition }
+export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion }
+export const DOES = ['Open', 'Close', 'OpenClose', 'Tab', 'Switch', 'Slider'] as const
+/**
+ * What an element does when a player uses it. Open, Close, OpenClose and Tab are for a target, a ScreenGui or an element
+ * that shows or not; a Tab also closes the targets of the tabs beside it. A Switch is on or off. A Slider is the track, and
+ * the others are what follows its value. All of these are ids, as everything else in the file sees them.
+ */
+export interface Interaction { does: typeof DOES[number]; target?: string; value?: boolean | number; min?: number; max?: number; step?: number; suffix?: string; fill?: string; handle?: string; label?: string }
+export const REFS = ['target', 'fill', 'handle', 'label'] as const
+export const FROM = ['Fade', 'Scale', 'Top', 'Bottom', 'Left', 'Right'] as const
+/** How it comes in when the window it is in, or is, opens. It goes the same way. */
+export interface Motion { from: typeof FROM[number]; time: number; style?: string; direction?: string }
+/** The same layer, with its references put through `f`. */
+export function relinked<T extends Layer>(l: T, f: (id: string) => string): T { return l.interaction ? { ...l, interaction: { ...l.interaction, ...Object.fromEntries(REFS.flatMap(k => l.interaction![k] === undefined ? [] : [[k, f(l.interaction![k]!)]])) } } : l }
 /** How long a styled property takes to change, as TweenInfo has it. */
 export interface Transition { time: number; style?: string; direction?: string }
 export interface Node extends Layer {
@@ -117,10 +130,11 @@ export const isContainer = (n: Node) => ['ScreenGui', 'Frame', 'ScrollingFrame',
 export const isModifier = (n: Node) => n.class !== 'ScreenGui' && !isGui(n)
 
 export const isToken = (v: unknown): v is TokenRef => typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as TokenRef).token === 'string'
-export const STATES = ['Hover', 'Press', 'NonInteractable'] as const
+/** In the order they win: what is selected still looks so under the pointer. Selected is a tag of ours, the others are the engine's. */
+export const STATES = ['Hover', 'Press', 'Selected', 'NonInteractable'] as const
 export type State = typeof STATES[number]
 export interface When { query?: string; state?: State }
-export function parseWhen(key: string): When | null { const m = /^(?:@([A-Za-z]\w*))?(?::(Hover|Press|NonInteractable))?$/.exec(key); return m && key ? { ...(m[1] ? { query: m[1] } : {}), ...(m[2] ? { state: m[2] as State } : {}) } : null }
+export function parseWhen(key: string): When | null { const m = /^(?:@([A-Za-z]\w*))?(?::(Hover|Press|Selected|NonInteractable))?$/.exec(key); return m && key ? { ...(m[1] ? { query: m[1] } : {}), ...(m[2] ? { state: m[2] as State } : {}) } : null }
 export const whenKey = (w: When) => `${w.query ? `@${w.query}` : ''}${w.state ? `:${w.state}` : ''}`
 /** What a style, a variant or a token cannot set. */
 export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'TextBox' && k === 'Text' || k === 'Interactable' || k === 'Active'
@@ -144,6 +158,21 @@ export function valid(kind: Kind, v: unknown): boolean {
   }
 }
 
+/** What is wrong with what it does and how it moves, as far as it can be told without the rest of the file. */
+export function unsound(l: Layer, path: string): string[] {
+  const bad: string[] = [], a = l.interaction, m = l.motion
+  if (a) {
+    if (!DOES.includes(a.does)) return [`${path}: ${JSON.stringify(a.does)} is not something it can do. These are: ${DOES.join(', ')}`]
+    for (const k of Object.keys(a)) if (!(['does', ...(a.does === 'Slider' ? ['value', 'min', 'max', 'step', 'suffix', 'fill', 'handle', 'label'] : a.does === 'Switch' ? ['value'] : ['target'])].includes(k))) bad.push(`${path}: ${a.does} has no ${k}`)
+    for (const k of REFS) if (a[k] !== undefined && typeof a[k] !== 'string') bad.push(`${path}: ${k} is an element`)
+    for (const k of ['min', 'max', 'step'] as const) if (a[k] !== undefined && (!num(a[k]) || k === 'step' && a[k]! < 0)) bad.push(`${path}: ${k} is a number`)
+    if (a.value !== undefined && !(a.does === 'Slider' ? num(a.value) : typeof a.value === 'boolean')) bad.push(`${path}: the value of a ${a.does} is ${a.does === 'Slider' ? 'a number' : 'true or false'}`)
+    if (a.min !== undefined && a.max !== undefined && a.min >= a.max) bad.push(`${path}: max must be more than min`)
+    if (a.suffix !== undefined && typeof a.suffix !== 'string') bad.push(`${path}: suffix is text`)
+  }
+  if (m && !(FROM.includes(m.from) && num(m.time) && m.time >= 0 && m.time <= 10 && (m.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, m.style)) && (m.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, m.direction)))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out"}, from ${FROM.join(', ')}`)
+  return bad
+}
 /** Every property, checked against its class. A misspelt one is refused here rather than lost in Studio. */
 export function check(n: Node, path = n.name ?? n.class): string[] {
   const kinds: Record<string, Kind> | undefined = Object.hasOwn(CLASSES, n.class) ? CLASSES[n.class] : undefined
@@ -155,9 +184,10 @@ export function check(n: Node, path = n.name ?? n.class): string[] {
     else if (isToken(v) ? fixed(n.class, k) : !valid(kind, v)) bad.push(isToken(v) ? `${path}.${k} cannot use a token` : `${path}.${k}: ${JSON.stringify(v)} is not a ${kind}`)
   }
   for (const [w, props] of Object.entries(n.when ?? {})) {
-    if (!parseWhen(w)) bad.push(`${path}: ${w} is not a variant. Use @Query, :Hover, :Press, :NonInteractable, or both as @Query:Hover`)
+    if (!parseWhen(w)) bad.push(`${path}: ${w} is not a variant. Use @Query, :Hover, :Press, :Selected, :NonInteractable, or both as @Query:Hover`)
     for (const [k, v] of Object.entries(props)) if (!Object.hasOwn(kinds, k)) bad.push(`${path}: ${n.class} has no ${k}`); else if (fixed(n.class, k)) bad.push(`${path}: ${n.class}.${k} cannot change in a variant`); else if (!isToken(v) && !valid(kinds[k]!, v)) bad.push(`${path}.${k} (${w}): ${JSON.stringify(v)} is not a ${kinds[k]}`)
   }
   const t = n.transition; if (t && !(num(t.time) && t.time >= 0 && t.time <= 10 && (t.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, t.style)) && (t.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, t.direction)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out"}`)
+  bad.push(...unsound(n, path))
   return bad.concat(...(n.children ?? []).map(c => check(c, `${path}/${c.name ?? c.class}`)))
 }

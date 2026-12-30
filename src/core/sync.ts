@@ -24,7 +24,7 @@ export function parts(root: Piece): Record<string, string[]> {
 
 export function placeScript(a: Ask): string {
   if (!a.doc.screens.length) throw new Error('There is no screen to sync')
-  const made = a.doc.screens.map(s => { const one = slim(a.doc, [s]); return `{id=${luaString(s.id!)},parts=${luaString(JSON.stringify(parts(compile(one)[0]!)))},make=function()\n${toLuau(one)}end}` })
+  const made = a.doc.screens.map(s => { const one = slim(a.doc, [s]); return `{id=${luaString(s.id!)},parts=${luaString(JSON.stringify(parts(compile(one)[0]!)))},make=function()\n${toLuau(one, true)}end}` })
   return `local KEY,REV,LAST,PUBLISH,ANYWAY=${luaString(a.key)},${a.rev},${a.last},${a.publish},${a.anyway}
 local KNOWN={${[...Object.keys(CLASSES), 'StyleSheet', 'StyleRule', 'StyleLink', 'StyleQuery'].map(c => `${c}=true`)}}
 local MADE={
@@ -81,6 +81,12 @@ local function json(i,name)
 	if type(v)~="string" then return nil end
 	local ok,r=pcall(Http.JSONDecode,Http,v)
 	return ok and type(r)=="table" and r or nil
+end
+-- The script that an export brought along.
+local function made(c)
+	if not c:IsA("LocalScript") or c.Name~="Interactions" then return false end
+	local ok,s=pcall(function() return c.Source end)
+	return ok and string.find(s,"Made by Roblox UI Web",1,true)~=nil
 end
 local function eachChild(i,path,f)
 	local seen={}
@@ -148,7 +154,7 @@ for _,j in jobs do
 		end
 		eachChild(i,path,function(c,at)
 			local ours
-			if was then ours=was[at]~=nil else ours=KNOWN[c.ClassName]==true end
+			if was then ours=was[at]~=nil else ours=KNOWN[c.ClassName]==true or made(c) end
 			if ours then carry(c,at)
 			elseif to and c:IsA("UIComponent") and to:FindFirstChildOfClass(c.ClassName) then return
 			elseif to then table.insert(j.moves,{c,to})

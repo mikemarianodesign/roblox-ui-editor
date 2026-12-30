@@ -1,7 +1,7 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
-import { definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
+import { type Links, definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
+import { check, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
@@ -10,11 +10,11 @@ export interface Token { name: string; kind: TokenKind; value: Value }
 export interface Query { name: string; MinSize?: Vec2; MaxSize?: Vec2 }
 export const NO_MAX = 100000
 /** Styles are nodes too: the class is what they are for, the children are modifiers it gets, and later ones win. */
-export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?: Node[]; tokens?: Token[]; queries?: Query[] }
+export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?: Node[]; tokens?: Token[]; queries?: Query[]; /** Never in a file: only on the way out, for some of its screens. */ links?: Links }
 export type Top = 'screens' | 'components' | 'styles'
 export type Edit =
   | { op: 'add'; node: Node; parent: string | null; index?: number; /** With no parent: a screen, unless this says otherwise. */ to?: Top }
-  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null }
+  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null }
   | { op: 'move'; id: string; parent: string | null; index?: number }
   | { op: 'delete'; id: string }
   /** Add one, change it, rename it (with to.name), or with null remove it: what used a token keeps its value, and a query takes its variants with it. */
@@ -22,8 +22,12 @@ export type Edit =
   | { op: 'query'; name: string; to: { name?: string; MinSize?: Vec2 | null; MaxSize?: Vec2 | null } | null }
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('')
-/** A copy with ids of its own. */
-export const fresh = (n: Node): Node => ({ ...structuredClone(n), id: newId(), ...(n.children ? { children: n.children.map(fresh) } : {}) })
+/** The same tree, with what its elements act on put through `f`: also what instances in it say of their parts. */
+export const relink = (n: Node, f: (id: string) => string): Node => ({ ...relinked(n, f), ...(n.over ? { over: Object.fromEntries(Object.entries(n.over).map(([k, l]) => [k, relinked(l, f)])) } : {}), ...(n.children ? { children: n.children.map(c => relink(c, f)) } : {}) })
+/** An id, or the start of an "instance/child", by a map; as it is if that has nothing. */
+export const mapped = (m: Map<string, string>) => (id: string) => { const [a, ...rest] = id.split('/'); return [m.get(a!) ?? a!, ...rest].join('/') }
+/** A copy with ids of its own. What it does to something inside it, the copy does to its own. */
+export function fresh(n: Node): Node { const ids = new Map<string, string>(), copy = (n: Node): Node => { const id = newId(); if (n.id) ids.set(n.id, id); return { ...structuredClone(n), id, ...(n.children ? { children: n.children.map(copy) } : {}) } }, c = copy(n); return relink(c, mapped(ids)) }
 export const blank = (): Doc => ({ version: 1, screens: [{ class: 'ScreenGui', name: 'Screen', id: newId(), props: { ResetOnSpawn: false, ZIndexBehavior: 'Sibling' } }] })
 
 export interface Place { node: Node; parent: Node | null; index: number; in: Top }
@@ -76,25 +80,34 @@ function sound(doc: Doc) {
   for (const t of doc.tokens ?? []) if (!TOKEN_KINDS.includes(t.kind) || isToken(t.value) || !valid(kindOf(t.kind), t.value)) no(`Token ${t.name}: ${JSON.stringify(t.value)} is not a ${t.kind}`)
   for (const q of doc.queries ?? []) for (const k of ['MinSize', 'MaxSize'] as const) if (q[k] !== undefined && !valid('Vector2', q[k])) no(`Query ${q.name}: ${k} is [width, height]`)
   const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), queries = new Set((doc.queries ?? []).map(q => q.name)), styles = new Map((doc.styles ?? []).map(s => [s.id!, s]))
+  const ids = index(doc), what = (id: string) => ids.get(id)?.node ?? inner(doc, id)?.node
+  const act = (l: Layer, cls: string, who: string) => {
+    const a = l.interaction; if (!a) return
+    if (a.does !== 'Slider' && !isButton({ class: cls })) no(`${who}: ${a.does} is for a TextButton or an ImageButton, not a ${cls}`)
+    if (a.does === 'Slider' && !isGui({ class: cls })) no(`${who}: a ${cls} cannot be a slider`)
+    for (const k of REFS) { const id = a[k]; if (id === undefined) continue; const n = what(id); if (!n || ids.get(id)?.in === 'styles') { delete a[k]; continue } if (isModifier(n) || n.class === 'ScreenGui' && (k !== 'target' || a.does === 'Tab')) no(`${who}: ${n.name ?? n.class} is a ${n.class}, which ${a.does} cannot use as its ${k}`); if (k === 'label' && !isText(n)) no(`${who}: ${n.name ?? n.class} has no text to show the value in`) }
+    // What it was for is gone. An instance may leave it to its component.
+    if (['Open', 'Close', 'OpenClose', 'Tab'].includes(a.does) && a.target === undefined) delete l.interaction
+  }
   const layer = (l: Layer, cls: string, who: string, button: boolean) => {
     for (const p of sets(l)) for (const [k, v] of Object.entries(p)) if (isToken(v)) { const t = tokens.get(v.token) ?? no(`${who}.${k}: there is no token ${v.token}`), kind = CLASSES[cls]?.[k]; if (!kind || !fits(kind, t)) no(`${who}.${k} is a ${kind} and the token ${t.name} is a ${t.kind}${kind === 'int' && t.kind === 'number' ? ' that is not whole' : ''}`) }
     for (const w of Object.keys(l.when ?? {})) { const p = parseWhen(w)!; if (p.query && !queries.has(p.query)) no(`${who}: there is no query ${p.query}`); if (p.state && !button) no(`${who}: a ${cls} has no ${p.state}. Styles for TextButton and ImageButton do, and what is in a button follows its state`) }
     for (const id of l.styles ?? []) { const s = styles.get(id) ?? no(`${who}: there is no style ${id}`); if (s.class !== cls) no(`${who} is a ${cls} and the style ${s.name} is for a ${s.class}`) }
   }
-  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
+  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
   for (const c of doc.components ?? []) if (inside(c).some(x => holds(doc, x, c.id!))) no(`${c.name} would be inside itself`)
   for (const n of [...doc.screens, ...doc.components ?? []].flatMap(r => [r, ...inside(r)])) {
-    const who = n.name ?? n.class; layer(n, n.class, who, true)
+    const who = n.name ?? n.class; layer(n, n.class, who, true); act(n, n.class, who); if (n.motion && !isGui(n)) no(`${who}: a ${n.class} cannot be animated`)
     if (n.component === undefined) { if (n.over) no(`${who} is not an instance`); continue }
     const d = definition(doc, n.component) ?? no(`${who}: there is no component ${n.component}`); if (d.class !== n.class) no(`${who} is a ${n.class} and ${d.name} is a ${d.class}`)
     // What was said of something that is gone from the component goes too.
-    for (const [path, l] of Object.entries(n.over ?? {})) { const at = inner(doc, `${n.id}/${path}`); if (!at) delete n.over![path]; else layer(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`, true) }
+    for (const [path, l] of Object.entries(n.over ?? {})) { const at = inner(doc, `${n.id}/${path}`); if (!at) delete n.over![path]; else { layer(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`, true); act(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`); if (!Object.keys(l).length) delete n.over![path] } }
     if (n.over && !Object.keys(n.over).length) delete n.over
   }
 }
 /** Checks what a layer is given, and writes it. Null takes it away again. */
 function write(l: Layer, cls: string, props: Record<string, Value | null>, when?: string) {
-  if (when !== undefined && !parseWhen(when)) throw new Error(`${JSON.stringify(when)} is not a variant. Use @Query, :Hover, :Press, :NonInteractable, or both as @Query:Hover`)
+  if (when !== undefined && !parseWhen(when)) throw new Error(`${JSON.stringify(when)} is not a variant. Use @Query, :Hover, :Press, :Selected, :NonInteractable, or both as @Query:Hover`)
   const to = when === undefined ? l.props ?? {} : l.when?.[when] ?? {}
   // As in the engine: CornerRadius is all four corners at once.
   if (props.CornerRadius) for (const k of CORNERS) if (!(k in props)) delete to[k]
@@ -110,7 +123,10 @@ function write(l: Layer, cls: string, props: Record<string, Value | null>, when?
   else if (Object.keys(to).length) (l.when ??= {})[when] = to
   else if (l.when) { delete l.when[when]; if (!Object.keys(l.when).length) delete l.when }
 }
-function dress(l: Layer, e: { styles?: string[] | null; transition?: Transition | null }) {
+function dress(l: Layer, e: { styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null }) {
+  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
+  if (e.interaction === null) delete l.interaction; else if (e.interaction) l.interaction = { ...e.interaction }
+  if (e.motion === null) delete l.motion; else if (e.motion) l.motion = { ...e.motion }
   // An instance with an empty list has none, whatever its component has.
   if (e.styles === null) delete l.styles; else if (e.styles) l.styles = [...new Set(e.styles)]
   if (e.transition === null) delete l.transition; else if (e.transition) l.transition = { ...e.transition }

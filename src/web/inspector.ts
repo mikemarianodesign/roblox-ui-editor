@@ -3,15 +3,16 @@
 import { fits, flowOf, newId, TOKEN_KINDS, type Edit } from '../core/edits.ts'
 import { detach } from '../core/components.ts'
 import { malformed } from '../core/rich.ts'
-import { child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { parts, target, targets } from '../core/suggest.ts'
+import { FROM, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { addModifier, setAll } from './actions.ts'
 import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
 import { assetOf, chooser, imageOf } from './images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
-import { app, ask, chosen, commit, node, openComponent, own, parent, preview, refresh, resets, rewind, said, select, styleOf, watch, where, written } from './state.ts'
-import { $, attempt, el, menu } from './ui.ts'
+import { app, ask, chosen, commit, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, screens, select, styleOf, watch, where, whole, written } from './state.ts'
+import { $, attempt, el, menu, toast } from './ui.ts'
 import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
 
 const panel = $('inspector')
@@ -23,7 +24,7 @@ export const loadFonts = async () => { fonts = await ask('fonts'); shape = '' }
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.style, whole(n.id!)!.motion!.direction], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -151,6 +152,7 @@ function build(all: Node[], n: Node): HTMLElement[] {
   const say = (what: 'Position' | 'Size', how: 'offset' | 'scale') => () => commit(t.ids.flatMap(id => { const v = restated(id, what, how); return v ? [{ op: 'set' as const, id, props: { [what]: v } }] : [] }))
   const unit = (what: 'Position' | 'Size') => { const s = el('button', { type: 'button', className: 'unit', textContent: 'Scale', title: `Convert ${what} to Scale`, onclick: say(what, 'scale') }), p = el('button', { type: 'button', className: 'unit', textContent: 'Offset', title: `Convert ${what} to Offset`, onclick: say(what, 'offset') }); return [s, p] }
   if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable')]))
+  if (one && !style) out.push(doing(t)); if (one && !style && (whole(n.id!)?.motion || [n.id!, parent(n.id!)?.id].some(id => id && opened(id).length))) out.push(animated(t))
   if (!flow && !style) out.push(section('Position', [
     div('aligns', ...([['x', 0, 'align_horizontal_left', 'Left'], ['x', 0.5, 'align_horizontal_center', 'Middle'], ['x', 1, 'align_horizontal_right', 'Right'], ['y', 0, 'align_vertical_top', 'Top'], ['y', 0.5, 'align_vertical_center', 'Center'], ['y', 1, 'align_vertical_bottom', 'Bottom']] as const).map(([k, f, i, tip]) => iconButton(i, `Align ${tip.toLowerCase()}`, () => align(k, f)))),
     udim(t, 'Position', 0, 'X', 'X'), udim(t, 'Position', 2, 'Y', 'Y'), field('AnchorPoint', anchor(t), vec(t, 'AnchorPoint', { step: 0.1 })),
@@ -228,6 +230,51 @@ function moving(t: Target): (HTMLElement | null)[] {
   if (!now_()) return [el('button', { type: 'button', className: 'link', textContent: 'Add transition', onclick: () => set({}) })]
   const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.onchange = () => set({ [k]: s.value }); refreshers.push(() => { s.value = now_()?.[k] ?? or }); return s }
   return [field('Transition', number(() => now_()?.time ?? 0, v => { if (!scrubbing) set({ time: v }) }, { glyph: 's', tip: 'Seconds', min: 0, max: 10, step: 0.05 })), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', 'Out')), el('button', { type: 'button', className: 'link', textContent: 'Remove transition', onclick: () => set(null) })]
+}
+
+// MARK: what it does when it is used
+
+const DO: [Interaction['does'], string][] = [['Open', 'Open'], ['Close', 'Close'], ['OpenClose', 'Open / close'], ['Tab', 'Tab'], ['Switch', 'Toggle (on / off)'], ['Slider', 'Slider']]
+const ABOUT: Record<Interaction['does'], string> = { Open: 'Shows the target.', Close: 'Hides the target.', OpenClose: 'Shows or hides the target. :Selected while it is open.', Tab: 'Shows its page and hides the pages of the other tabs in the same parent. :Selected while its page shows.', Switch: 'Turns on and off. :Selected while on. Scripts read its Value attribute.', Slider: 'This element is the track. Scripts read its Value attribute.' }
+/** What opens or closes this. */
+function opened(id: string): Node[] { const out: Node[] = [], walk = (n: Node) => { if (n.interaction?.target === id) out.push(n); n.children?.forEach(walk) }; screens().forEach(walk); return out }
+const label = (n: Node, depth = 0) => `${'\u2003'.repeat(depth)}${n.name ?? n.class}`
+/** A list to choose another element from. */
+function pickOne(name: string, now_: string | undefined, from: { n: Node; depth: number }[], set: (id: string | undefined) => void, none?: string) {
+  const s = el('select', { ariaLabel: name }, ...(none || !now_ ? [el('option', { value: '', textContent: none ?? 'Choose…' })] : []), ...from.map(x => el('option', { value: x.n.id!, textContent: label(x.n, x.depth) })))
+  s.value = now_ ?? ''; s.onchange = () => set(s.value || undefined); return field(name, s)
+}
+function doing(t: Target) {
+  const id = t.n.id!, a = whole(id)?.interaction, mine = layer(id)?.interaction, lent = !mine && !!a, put_ = (interaction: Interaction | null) => commit([{ op: 'set', id, interaction }])
+  const does = el('select', { ariaLabel: 'Interaction' }, el('option', { value: '', textContent: lent || mine && a !== mine && !own(id) ? 'From the component' : 'None' }), ...DO.filter(([k]) => k === 'Slider' || isButton(t.n)).map(([k, name]) => el('option', { value: k, textContent: name }))); does.value = a?.does ?? ''
+  does.onchange = () => {
+    const k = does.value as Interaction['does'] | ''; if (!k) { if (lent) { toast('This comes from its component: change it there'); does.value = a!.does; return } return put_(null) }
+    if (k === 'Slider') return put_({ does: k, value: 50, min: 0, max: 100, step: 1, ...parts(screens(), id) })
+    if (k === 'Switch') return put_({ does: k, value: false })
+    const to = a?.target && targets(screens(), id, k).some(x => x.n.id === a.target) && k !== 'Tab' ? a.target : target(screens(), id, k) ?? targets(screens(), id, k)[0]?.n.id
+    if (!to) { toast(k === 'Tab' ? 'Add a Frame for its page first' : 'Add a ScreenGui or a Frame for it to open first'); does.value = a?.does ?? ''; return } put_({ does: k, target: to })
+  }
+  const out: (HTMLElement | null | false)[] = [field('Interaction', does)]
+  if (a) {
+    const set = (v: Partial<Interaction>) => put_({ ...a, ...v }), part_ = (k: 'fill' | 'handle' | 'label', name: string, text_: boolean) => { const kids: { n: Node; depth: number }[] = [], walk = (n: Node, d: number) => { for (const c of n.children ?? []) if (isGui(c)) { if (c.id !== id && isText(c) === text_ || c.id === a[k]) kids.push({ n: c, depth: 0 }); walk(c, d + 1) } }; walk(text_ ? parent(id) ?? t.n : t.n, 0); return pickOne(name, a[k], kids, v => { const { [k]: _, ...rest } = a; put_(v ? { ...rest, [k]: v } : rest) }, 'None') }
+    const nums = (k: 'value' | 'min' | 'max' | 'step', or: number, o: Parameters<typeof number>[2]) => number(() => { const v = whole(id)?.interaction?.[k]; return typeof v === 'number' ? v : or }, v => { if (!scrubbing) set({ [k]: v }) }, o)
+    if (a.does === 'Slider') { const suffix = el('input', { type: 'text', value: a.suffix ?? '', ariaLabel: 'Suffix', placeholder: '%' }); suffix.onblur = () => { if (suffix.value !== (a.suffix ?? '')) { const { suffix: _, ...rest } = a; put_(suffix.value ? { ...rest, suffix: suffix.value } : rest) } }; suffix.onkeydown = e => { if (e.key === 'Enter') suffix.blur() }
+      out.push(field('Value', nums('value', 50, { tip: 'Value at the start' })), field('Range', nums('min', 0, { glyph: '≥', tip: 'Min' }), nums('max', 100, { glyph: '≤', tip: 'Max' })), field('Step', nums('step', 1, { tip: 'Step: 0 for none', min: 0 })), part_('fill', 'Fill', false), part_('handle', 'Handle', false), part_('label', 'Value label', true), a.label ? field('Suffix', suffix) : null) }
+    else if (a.does === 'Switch') { const c = el('input', { type: 'checkbox', checked: a.value === true }); c.onchange = () => set({ value: c.checked }); out.push(el('label', { className: 'check' }, c, el('span', { textContent: 'On at the start' }))) }
+    else out.push(pickOne(a.does === 'Tab' ? 'Page' : 'Target', a.target, targets(screens(), id, a.does), v => { if (v) set({ target: v }) }))
+    out.push(el('p', { className: 'about', textContent: ABOUT[a.does] })); if (mine && !own(id)?.node.interaction || mine && own(id)?.node.component) out.push(el('button', { type: 'button', className: 'link', textContent: 'Reset to component', onclick: () => put_(null) }))
+  }
+  const by = opened(id); if (by.length) out.push(el('p', { className: 'about', textContent: `Target of ${by.slice(0, 3).map(n => n.name ?? n.class).join(', ')}${by.length > 3 ? ` and ${by.length - 3} more` : ''}.` }))
+  return section('Interaction', out)
+}
+const MOVES: Record<typeof FROM[number], string> = { Fade: 'Fade', Scale: 'Scale up', Top: 'Slide from top', Bottom: 'Slide from bottom', Left: 'Slide from left', Right: 'Slide from right' }
+/** How it comes in with the window it is in. */
+function animated(t: Target) {
+  const id = t.n.id!, now_ = () => whole(id)?.motion, m = now_(), set = (motion: Motion | null) => commit([{ op: 'set', id, motion }]), from = el('select', { ariaLabel: 'Open animation' }, el('option', { value: '', textContent: 'None' }), ...FROM.map(f => el('option', { value: f, textContent: MOVES[f] }))); from.value = m?.from ?? ''
+  from.onchange = () => set(from.value ? { time: 0.25, ...(from.value === 'Scale' ? { style: 'Back' } : {}), ...m, from: from.value as Motion['from'] } : null)
+  const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.value = m?.[k] ?? or; s.onchange = () => set({ ...m!, [k]: s.value }); return s }
+  refreshers.push(() => { from.value = now_()?.from ?? '' })
+  return section('Open animation', [field('Animation', from), ...(m ? [field('Time', number(() => now_()?.time ?? 0, v => { if (!scrubbing) set({ ...now_()!, time: v }) }, { glyph: 's', tip: 'Seconds', min: 0, max: 10, step: 0.05 })), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', 'Out')), m.from === 'Fade' && t.n.class !== 'CanvasGroup' && t.n.children?.some(isGui) ? el('p', { className: 'about', textContent: 'Fades only this element. To fade what is in it too, make it a CanvasGroup.' }) : null] : [])])
 }
 
 // MARK: what changes an element from inside it

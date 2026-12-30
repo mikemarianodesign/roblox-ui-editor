@@ -1,6 +1,7 @@
 // Out to Roblox: .rbxmx / .rbxlx for a file, Luau for a cloud task or a script.
 
 import type { Doc } from './edits.ts'
+import { START } from './script.ts'
 import { base64, compile, conditions, kinds, packed, packedTransition, type Piece } from './sheet.ts'
 import { CLASSES, ENUMS, fontUrl, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type Value } from './model.ts'
 
@@ -36,6 +37,7 @@ function special(n: Piece, refs: Map<Piece, string>): string {
     n.tokens?.length ? bin('AttributesSerialize', packed(n.tokens.map(t => [t.name, t.kind, t.value]))) : '',
     n.rule ? `<string name="Selector">${esc(n.rule.selector)}</string><int name="Priority">${n.rule.priority}</int>${bin('PropertiesSerialize', packed(kinds(n.rule)))}${n.rule.transition ? bin('PropertyTransitionsSerialize', packedTransition(n.rule.transition)) : ''}` : '',
     n.query ? bin('ConditionsSerialize', packed(conditions(n.query))) : '',
+    n.source !== undefined ? `<ProtectedString name="Source">${esc(n.source + START)}</ProtectedString>` : '',
     n.sheet ? `<Ref name="StyleSheet">${refs.get(n.sheet)}</Ref>` : '',
   ].join('')
 }
@@ -69,21 +71,27 @@ export function luaValue(kind: Kind, v: Value): string {
   }
 }
 
-/** Luau that returns the first screen. Recursive, so a big one does not run out of local registers. */
-export function toLuau(v: Doc | Node): string {
-  const root = compile('version' in v ? v : file([v]))[0]!, styled = root.children.some(c => c.class === 'StyleSheet'), table = (e: [string, string][]) => `{${e.map(([k, v]) => `${k}=${v}`)}}`
+/**
+ * Luau that returns the first screen. Recursive, so a big one does not run out of local registers. Only Studio and Roblox's
+ * cloud may give a script its code, so without `scripts` the interactions start with the screen that is returned.
+ */
+export function toLuau(v: Doc | Node, scripts = false): string {
+  const root = compile('version' in v ? v : file([v]))[0]!, code = scripts ? undefined : root.children.find(c => c.source !== undefined)?.source, styled = root.children.some(c => c.class === 'StyleSheet'), table = (e: [string, string][]) => `{${e.map(([k, v]) => `${k}=${v}`)}}`
   const val = (kind: string, v: Value) => kind === 'token' ? luaString(`$${(v as { token: string }).token}`) : luaValue(kind === 'number' ? 'float' : kind as Kind, v)
   const one = (n: Piece): string => {
     if (n.rule) { const t = n.rule.transition; return `Rule(${luaString(n.rule.selector)},${n.rule.priority},${table(kinds(n.rule).map(([k, kind, v]) => [k, val(kind, v)]))}${t ? `,TweenInfo.new(${t.time},Enum.EasingStyle.${t.style ?? 'Quad'},Enum.EasingDirection.${t.direction ?? 'Out'})` : ''})` }
+    if (n.source !== undefined) return `Script(${luaString(n.name)},${luaString(n.source + START)})`
     if (n.query) return `Query(${luaString(n.name)},${table(conditions(n.query).map(([k, kind, v]) => [k, val(kind, v)]))})`
     if (n.tokens) return `Sheet(${table(n.tokens.map(t => [t.name, val(t.kind, t.value)]))},{${n.children.map(one)}})`
     return `N(${luaString(n.class)},${luaString(n.name)},${table(Object.entries(n.props).map(([k, v]) => [k, luaValue(CLASSES[n.class]![k]!, v)]))},{${n.children.map(one)}}${n.tags.length ? `,{${n.tags.map(luaString)}}` : ''})`
   }
   const make = (tags: boolean) => `local function N(class,name,props,children${tags ? ',tags' : ''})\n\tlocal i=Instance.new(class)\n\ti.Name=name\n\tfor k,v in props do i[k]=v end\n${tags ? '\tfor _,t in tags or {} do i:AddTag(t) end\n' : ''}\tfor _,c in children do c.Parent=i end\n\treturn i\nend\n`
-  if (!styled) return `${make(false)}return ${one(root)}\n`
+  if (code !== undefined) root.children = root.children.filter(c => c.source === undefined)
+  const script = root.children.some(c => c.source !== undefined) ? 'local function Script(name,source)\n\tlocal s=Instance.new("LocalScript")\n\ts.Name=name\n\ts.Source=source\n\treturn s\nend\n' : '', end = code === undefined ? 'return root\n' : `do\n${code}task.defer(run,root)\nend\nreturn root\n`
+  if (!styled) return code === undefined ? `${make(false)}${script}return ${one(root)}\n` : `${make(false)}local root=${one(root)}\n${end}`
   root.children = root.children.filter(c => c.class !== 'StyleLink')
-  return `${make(true)}local function Rule(selector,priority,props,transition)\n\tlocal r=Instance.new("StyleRule")\n\tr.Name=selector\n\tr.Selector=selector\n\tr.Priority=priority\n\tr:SetProperties(props)\n\tif transition then r:SetDefaultPropertyTransition(transition) end\n\treturn r\nend
+  return `${make(true)}${script}local function Rule(selector,priority,props,transition)\n\tlocal r=Instance.new("StyleRule")\n\tr.Name=selector\n\tr.Selector=selector\n\tr.Priority=priority\n\tr:SetProperties(props)\n\tif transition then r:SetDefaultPropertyTransition(transition) end\n\treturn r\nend
 local function Query(name,conditions)\n\tlocal q=Instance.new("StyleQuery")\n\tq.Name=name\n\tfor k,v in conditions do q:SetCondition(k,v) end\n\treturn q\nend
 local function Sheet(tokens,rules)\n\tlocal s=Instance.new("StyleSheet")\n\ts.Name="Styles"\n\tfor k,v in tokens do s:SetAttribute(k,v) end\n\tfor _,r in rules do r.Parent=s end\n\treturn s\nend
-local root=${one(root)}\nlocal link=Instance.new("StyleLink")\nlink.StyleSheet=root.Styles\nlink.Parent=root\nreturn root\n`
+local root=${one(root)}\nlocal link=Instance.new("StyleLink")\nlink.StyleSheet=root.Styles\nlink.Parent=root\n${end}`
 }

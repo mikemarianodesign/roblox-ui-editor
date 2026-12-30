@@ -6,6 +6,7 @@ import { studio } from '../scripts/studio.ts'
 import { apply, parse, type Doc, type Edit } from '../src/core/edits.ts'
 import { resolved } from '../src/core/images.ts'
 import { placeScript, SOUNDS, TIDY, type Ask } from '../src/core/sync.ts'
+import { doc as interactions } from '../test/fixtures/interactions.ts'
 import { shopScene } from './scenes.ts'
 
 const [want, big] = process.argv.slice(2), c = await studio()
@@ -44,6 +45,10 @@ r = await sync({ last: 0, anyway: true }); is('and keeps the scripts in it', [r.
 doc = { ...doc, screens: [...doc.screens, { class: 'ScreenGui', id: 's2', name: 'Shop' }] }; r = await sync(); is('two screens of one name', [r.ok, r.added, r.updated], [true, ['Shop'], ['Shop']])
 await lua('_G.uiwebtest=nil return 1'); await lua('local s=Instance.new("ScreenGui") s.Name="Shop" s.Parent=G return 1'); r = await sync({ last: 0, anyway: true }); is('two new ones and one that was there', [r.ok, r.added, r.updated, await lua('return #G:GetChildren()')], [true, ['Shop'], ['Shop'], 2])
 doc = { version: 1, screens: [{ ...shopScene, id: 's9' }] }; r = await sync(); is('what is gone from the file is named', [r.ok, r.left, r.added], [true, ['Shop', 'Shop'], ['Shop']])
+// What the editor made it makes again, once; what someone else called Interactions stays.
+await lua('_G.uiwebtest=nil return 1'); doc = parse(structuredClone(interactions)); rev = 0; r = await sync(); is('screens with interactions', [r.ok, r.added], [true, ['HUD', 'Shop', 'Settings']])
+await lua(`${S}local x=Instance.new("LocalScript") x.Name="Interactions" x.Source="print('mine')" x.Parent=s.Window return 1`); edit({ op: 'set', id: 'win', motion: { from: 'Bottom', time: 0.3 } }); r = await sync()
+is('the script is made anew, and only one', [r.ok, r.kept, await lua(`${S}local n=0 for _,c in s:GetChildren() do if c.Name=="Interactions" then n+=1 end end return {n,s.Interactions.Source:find('from = "Bottom"',1,true)~=nil,s.Window.Interactions.Source}`)], [true, 1, [1, true, "print('mine')"]])
 if (big) { await lua('_G.uiwebtest=nil return 1'); doc = resolved(parse(JSON.parse(readFileSync(big, 'utf8'))), () => '1').doc; const s = placeScript({ doc, key: 'k2', rev: 1, last: 0, publish: false, anyway: false }), t = Date.now(); rev = 0; r = await sync({ key: 'k2' }); is(`a whole file, ${(s.length / 1000).toFixed(0)} KB, ${Date.now() - t} ms`, [r.ok, r.added.length], [true, doc.screens.length]); r = await sync({ key: 'k2' }); is('and again', [r.ok, r.kept], [true, 0]) }
 await lua('_G.uiwebtest=nil return 1')
 console.log(failed ? `${failed} wrong` : 'all right'); process.exit(failed ? 1 : 0)

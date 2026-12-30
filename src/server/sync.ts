@@ -90,6 +90,6 @@ export class Sync {
     })
   }
 }
-const whole = (d: Doc) => hash(d.screens.map(s => toLuau(slim(d, [s]))).join('\n'))
+const whole = (d: Doc) => hash(d.screens.map(s => toLuau(slim(d, [s]), true)).join('\n'))
 /** An empty Luau table comes back as an object. */
 const list = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []

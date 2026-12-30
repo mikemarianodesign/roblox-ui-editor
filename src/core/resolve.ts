@@ -4,7 +4,8 @@
 import { expand } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
 import { screenArea, type Insets } from './layout.ts'
-import { CORNERS, get, isButton, isToken, parseWhen, whenKey, type Layer, type Node, type Props, type State, type Value } from './model.ts'
+import { arranged, chosenIn, type Live } from './live.ts'
+import { CORNERS, get, isButton, isToken, parseWhen, STATES, whenKey, type Layer, type Node, type Props, type State, type Value } from './model.ts'
 
 export interface View { w: number; h: number; insets: Insets }
 /** A state to show, on these buttons, or on all of them. */
@@ -13,10 +14,11 @@ export interface Look { state: State; on: Set<string> | null }
 export const matches = (q: Query, w: number, h: number) => (!q.MinSize || w >= q.MinSize[0] && h >= q.MinSize[1]) && (!q.MaxSize || w < q.MaxSize[0] && h < q.MaxSize[1])
 /** The queries that hold in a ScreenGui of this kind. */
 export const matching = (doc: Doc, v: View, insets = 'CoreUISafeInsets') => { const a = screenArea(insets, v.w, v.h, v.insets); return (doc.queries ?? []).filter(q => matches(q, a.w, a.h)).map(q => q.name) }
-/** Queries first, in the file's order, then the state, then both together. */
-export function variants(doc: Doc, on: Iterable<string>, state?: State): string[] {
+/** Queries first, in the file's order, then the states, then both together. */
+export function variants(doc: Doc, on: Iterable<string>, states: State[] = []): string[] {
+  states = STATES.filter(s => states.includes(s))
   const has = new Set(on), qs = (doc.queries ?? []).map(q => q.name).filter(n => has.has(n))
-  return [...qs.map(q => whenKey({ query: q })), ...(state ? [whenKey({ state }), ...qs.map(q => whenKey({ query: q, state }))] : [])]
+  return [...qs.map(q => whenKey({ query: q })), ...states.map(state => whenKey({ state })), ...qs.flatMap(query => states.map(state => whenKey({ query, state })))]
 }
 /** The styles of an element that count, in the order of the sheet. */
 export const stylesOf = (doc: Doc, l: Layer, cls: string) => l.styles?.length ? (doc.styles ?? []).filter(s => s.class === cls && l.styles!.includes(s.id!)) : []
@@ -34,24 +36,28 @@ function blend(under: Layer[], own: Layer | undefined, keys: string[], tokens: M
 /** The modifiers that styles give, less those the element has of its own. */
 function given(under: Node[], own: Node[], keys: string[], tokens: Map<string, Token>, id: string): Node[] {
   const classes = [...new Set(under.flatMap(s => s.children ?? []).map(c => c.class))].filter(c => !own.some(o => o.class === c))
-  return classes.map(cls => { const from = under.flatMap(s => (s.children ?? []).filter(c => c.class === cls)), at = `${id}~${cls}`, kids = given(from, [], keys, tokens, at); return { class: cls, id: at, styled: true, props: blend(from, undefined, keys, tokens), ...(kids.length ? { children: kids } : {}) } })
+  return classes.map(cls => { const from = under.flatMap(s => (s.children ?? []).filter(c => c.class === cls)), at = `${id}~${cls}`, kids = given(from, [], keys, tokens, at), t = under.findLast(s => s.transition)?.transition; return { class: cls, id: at, styled: true, ...(t ? { transition: t } : {}), props: blend(from, undefined, keys, tokens), ...(kids.length ? { children: kids } : {}) } })
 }
 
 /** One tree, written out already, with these queries holding. */
-export function settle(doc: Doc, root: Node, queries: string[], look?: Look): Node {
-  const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), keys = new Map<State | undefined, string[]>()
-  const of = (s?: State) => { let k = keys.get(s); if (!k) keys.set(s, k = variants(doc, queries, s)); return k }
-  const walk = (n: Node, state: State | undefined, dead: boolean): Node => {
+export function settle(doc: Doc, root: Node, queries: string[], look?: Look, chosen?: Set<string>): Node {
+  const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), keys = new Map<string, string[]>()
+  const of = (s: State[]) => { const n = s.join(); let k = keys.get(n); if (!k) keys.set(n, k = variants(doc, queries, s)); return k }
+  const walk = (n: Node, states: State[], dead: boolean): Node => {
     dead ||= get(n, 'Interactable') === false
-    if (isButton(n)) state = dead ? 'NonInteractable' : look && (!look.on || look.on.has(n.id!)) ? look.state : undefined
-    const k = of(state), under = stylesOf(doc, n, n.class), kids = n.children ?? [], { when: _, props: __, children: ___, ...rest } = n
-    const all = [...given(under, kids, k, tokens, n.id!), ...kids.map(c => walk(c, state, dead))]
-    return { ...rest, props: blend(under, n, k, tokens), ...(all.length ? { children: all } : {}) }
+    if (isButton(n)) states = [...(dead ? ['NonInteractable' as const] : look && (!look.on || look.on.has(n.id!)) ? [look.state] : []), ...(chosen?.has(n.id!) ? ['Selected' as const] : [])]
+    const k = of(states), under = stylesOf(doc, n, n.class), kids = n.children ?? [], { when: _, props: __, children: ___, ...rest } = n
+    const all = [...given(under, kids, k, tokens, n.id!), ...kids.map(c => walk(c, states, dead))], t = n.transition ?? under.findLast(s => s.transition)?.transition
+    return { ...rest, ...(t ? { transition: t } : {}), props: blend(under, n, k, tokens), ...(all.length ? { children: all } : {}) }
   }
-  return walk(root, undefined, false)
+  return walk(root, [], false)
 }
 /** The screens as they are on this device. */
-export const resolve = (doc: Doc, v: View, look?: Look): Node[] => doc.screens.map(s => settle(doc, expand(doc, s), matching(doc, v, get<string>(s, 'ScreenInsets')), look))
+export function resolve(doc: Doc, v: View, look?: Look, live?: Live): Node[] {
+  const trees = doc.screens.map(s => ({ t: expand(doc, s), q: matching(doc, v, get<string>(s, 'ScreenInsets')) })), put = (chosen?: Set<string>) => arranged(trees.map(({ t, q }) => settle(doc, t, q, look, chosen)), live)
+  // Which button is selected depends on what shows, so that is found out first.
+  const first = put(), chosen = chosenIn(first, live); return chosen.size ? put(chosen) : first
+}
 /** A component's definition on a screen of its own, to look at and to edit. */
 export const STAGE = '~stage'
 export const staged = (doc: Doc, component: string): Doc => { const c = doc.components?.find(x => x.id === component); if (!c) throw new Error('There is no such component'); return { ...doc, screens: [{ class: 'ScreenGui', id: STAGE, name: c.name, props: { ZIndexBehavior: 'Sibling' }, children: [c] }] } }

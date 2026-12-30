@@ -4,6 +4,7 @@ import { apply, index, type Doc, type Edit, type Place } from '../core/edits.ts'
 import { DEVICE, DEVICES, type Device } from '../core/devices.ts'
 import type { Insets } from '../core/layout.ts'
 import { definition, expand } from '../core/components.ts'
+import { chosenIn } from '../core/live.ts'
 import { fixed, isButton, isContainer, whenKey, type Layer, type Node, type State, type Value } from '../core/model.ts'
 import { matching, resolve, settledStyle, staged, stylesOf, variants, type Look } from '../core/resolve.ts'
 import { toast } from './ui.ts'
@@ -32,20 +33,20 @@ export function refresh() { if (asked) return; asked = true; requestAnimationFra
 
 // MARK: the file as it comes out on this device, in this variant
 
-let places = new Map<string, Place>(), tree: Node[] = [], raw = new Map<string, Place>(), authored = new Map<string, Node>(), keys: { queries: string[]; states: Map<string, State | undefined> } = { queries: [], states: new Map() }, was: Doc | null = null, how = ''
+let places = new Map<string, Place>(), tree: Node[] = [], raw = new Map<string, Place>(), authored = new Map<string, Node>(), keys: { queries: string[]; states: Map<string, State[]> } = { queries: [], states: new Map() }, was: Doc | null = null, how = ''
 function sync() {
   if (app.component && !definition(app.doc, app.component)) app.component = null
   if (app.query && !app.doc.queries?.some(q => q.name === app.query)) app.query = null
   const now = JSON.stringify([app.device.id, app.upright, app.component, app.state, app.state && [...app.selected]]); if (was === app.doc && how === now) return
   if (was !== app.doc) { raw = index(app.doc); authored = new Map(); const walk = (n: Node) => { authored.set(n.id!, n); n.children?.forEach(walk) }; for (const n of [...app.doc.screens, ...app.doc.components ?? []]) walk(expand(app.doc, n)); app.doc.styles?.forEach(walk) }
   was = app.doc; how = now
-  const doc = app.component ? staged(app.doc, app.component) : app.doc, v = view(), queries = matching(app.doc, v), put = (look?: Look) => { tree = resolve(doc, v, look); places = index({ version: 1, screens: tree, styles: (app.doc.styles ?? []).map(s => settledStyle(app.doc, s, variants(app.doc, queries, isButton(s) && app.state || undefined))) }) }
+  const doc = app.component ? staged(app.doc, app.component) : app.doc, v = view(), queries = matching(app.doc, v), put = (look?: Look) => { tree = resolve(doc, v, look); places = index({ version: 1, screens: tree, styles: (app.doc.styles ?? []).map(s => settledStyle(app.doc, s, variants(app.doc, queries, isButton(s) && app.state ? [app.state] : []))) }) }
   put(); if (app.state) put({ state: app.state, on: shownIn() })
-  const states = new Map<string, State | undefined>(), on = app.state ? shownIn() : null, walk = (n: Node, s: State | undefined) => { if (isButton(n)) s = n.props?.Interactable === false ? 'NonInteractable' : app.state && (!on || on.has(n.id!)) ? app.state : undefined; states.set(n.id!, s); n.children?.forEach(c => walk(c, s)) }
-  tree.forEach(n => walk(n, undefined)); for (const s of app.doc.styles ?? []) walkStyle(s, isButton(s) ? app.state ?? undefined : undefined, states)
+  const states = new Map<string, State[]>(), on = app.state ? shownIn() : null, chosen = chosenIn(tree), walk = (n: Node, s: State[]) => { if (isButton(n)) s = [...(n.props?.Interactable === false ? ['NonInteractable' as const] : app.state && (!on || on.has(n.id!)) ? [app.state] : []), ...(chosen.has(n.id!) ? ['Selected' as const] : [])]; states.set(n.id!, s); n.children?.forEach(c => walk(c, s)) }
+  tree.forEach(n => walk(n, [])); for (const s of app.doc.styles ?? []) walkStyle(s, isButton(s) && app.state ? [app.state] : [], states)
   keys = { queries, states }
 }
-const walkStyle = (n: Node, s: State | undefined, out: Map<string, State | undefined>) => { out.set(n.id!, s); n.children?.forEach(c => walkStyle(c, s, out)) }
+const walkStyle = (n: Node, s: State[], out: Map<string, State[]>) => { out.set(n.id!, s); n.children?.forEach(c => walkStyle(c, s, out)) }
 /** The buttons that show the state: those that are selected or hold what is, or have the style that is; all if there are none. */
 function shownIn(): Set<string> | null {
   const out = new Set<string>(), up = (id: string | undefined) => { for (let p = id ? places.get(id) : undefined; p; p = p.parent ? places.get(p.parent.id!) : undefined) if (isButton(p.node)) { out.add(p.node.id!); return } }
@@ -68,7 +69,7 @@ export function layer(id: string): Layer | undefined { const p = own(id); if (p)
 /** The variants that hold for this now, the strongest last. */
 const active = (id: string) => variants(app.doc, keys.queries, keys.states.get(id))
 /** The variant that changes to this are for. A state only means something in a button. */
-export function variant(id: string): string { const p = place(id); if (!p || p.node.class === 'ScreenGui') return ''; return whenKey({ ...(app.query ? { query: app.query } : {}), ...(app.state && keys.states.get(id) === app.state ? { state: app.state } : {}) }) }
+export function variant(id: string): string { const p = place(id); if (!p || p.node.class === 'ScreenGui') return ''; return whenKey({ ...(app.query ? { query: app.query } : {}), ...(app.state && keys.states.get(id)?.includes(app.state) ? { state: app.state } : {}) }) }
 /** Where a property is changed: in the variant chosen, or else where its value on the canvas comes from. */
 export function where(id: string, k: string): string {
   const n = place(id)?.node; if (!n || fixed(n.class, k)) return ''
@@ -95,6 +96,9 @@ function varied(edits: Edit[]): Edit[] {
 }
 /** What an element is without its styles put in: for copying what is in an instance, and for what it is made of. */
 export const written = (id: string): Node | undefined => { sync(); return own(id)?.node ?? authored.get(id) }
+
+/** The same with its component put in: what it does and how it moves can come from there. */
+export const whole = (id: string): Node | undefined => { sync(); return authored.get(id) }
 
 export const node = (id: string | null | undefined) => place(id)?.node
 export const parent = (id: string) => place(id)?.parent ?? null

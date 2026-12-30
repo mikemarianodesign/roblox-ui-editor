@@ -1,13 +1,15 @@
 // Styles, variants, tokens and queries as Roblox has them: a StyleSheet, a StyleLink and StyleQueries in the ScreenGui, and
 // tags on the elements. What a rule must win over is taken off the instance, as a property set there beats every rule.
 
-import { carried, expand } from './components.ts'
+import { carried, expand, type Path } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
-import { stylesOf } from './resolve.ts'
-import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
+import { chosenIn, changed, range, slid } from './live.ts'
+import { settle, stylesOf } from './resolve.ts'
+import { SCRIPT, scriptOf, SELECTED } from './script.ts'
+import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, STATES, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
 
 export interface Rule { selector: string; cls: string; props: Props; transition?: Transition; priority: number }
-export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece }
+export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece; /** A LocalScript's code. */ source?: string }
 const piece = (cls: string, name: string, more: Partial<Piece> = {}): Piece => ({ class: cls, name, props: {}, tags: [], children: [], ...more })
 
 const plainly = (v: unknown): string => { const f = v as FontFace; return f && typeof f === 'object' && 'family' in f ? `${fontUrl(f.family)} ${f.weight ?? 400} ${!!f.italic}` : JSON.stringify(v) }
@@ -25,8 +27,8 @@ function cornered(doc: Doc): Doc {
   return { ...doc, screens: doc.screens.map(walk), ...(doc.components ? { components: doc.components.map(walk) } : {}), ...(doc.styles ? { styles: doc.styles.map(walk) } : {}) }
 }
 function screen(doc: Doc, root: Node): Piece {
-  const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set((used.styles ?? []).map(s => s.name!)), tagged = new Map<string, string>(), queries = (used.queries ?? []).map(q => q.name)
-  const states: State[] = ['Hover', 'Press', 'NonInteractable']
+  const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set([SELECTED, ...(used.styles ?? []).map(s => s.name!)]), tagged = new Map<string, string>(), queries = (used.queries ?? []).map(q => q.name)
+  const states: readonly State[] = STATES, is = (s: State) => s === 'Selected' ? `.${SELECTED}` : `:${s}`
   /** What wins over what: queries, then states, then both, as in resolve. */
   const rank = (w: { query?: string; state?: State }) => w.query && w.state ? 2000 + queries.indexOf(w.query) * 10 + states.indexOf(w.state) : w.state ? 1000 + states.indexOf(w.state) : 1 + queries.indexOf(w.query!)
   const say = (l: Layer, cls: string, base: number, t: Transition | undefined, selector: (state?: State) => string | null, always = false) => {
@@ -34,11 +36,12 @@ function screen(doc: Doc, root: Node): Piece {
     for (const [k, props] of Object.entries(l.when ?? {})) { const w = parseWhen(k)!, to = selector(w.state); if (to && Object.keys(props).length) rules.push({ selector: `${w.query ? `@${w.query} >> ` : ''}${to}`, cls, props, level: base + rank(w), ...(t ? { transition: t } : {}) }) }
   }
   for (const s of used.styles ?? []) {
-    const at = (tail: string) => (state?: State) => `${s.class}.${s.name}${state ? `:${state}` : ''}${tail}`
+    const at = (tail: string) => (state?: State) => `${s.class}.${s.name}${state ? is(state) : ''}${tail}`
     say(s, s.class, 0, s.transition, at(''))
     const mods = (n: Node, tail: string) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? s.transition, at(t), true); mods(c, t) } }
     mods(s, '')
   }
+  const chosen = JSON.stringify(doc.screens).includes('"interaction"') || JSON.stringify(doc.components ?? []).includes('"interaction"') ? chosenIn(doc.screens.map(s => settle(doc, expand(doc, s), []))) : new Set<string>()
   const walk = (n: Node, button: string | null): Piece => {
     const self = isButton(n), styles = stylesOf(doc, n, n.class), under = new Set(styles.flatMap(s => [...covers(s)])), changes = new Set(Object.values(n.when ?? {}).flatMap(p => Object.keys(p)))
     if (self) button = n.class
@@ -51,19 +54,34 @@ function screen(doc: Doc, root: Node): Piece {
       if (!tag) {
         const stem = (n.name ?? n.class).replace(/[^\w-]+/g, '').replace(/^[^A-Za-z]+/, '') || n.class; tag = stem; for (let i = 2; names.has(tag); i++) tag = `${stem}-${i}`
         names.add(tag); tagged.set(key, tag); const t = tag
-        say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}:${s}` : button ? `${button}:${s} >> .${t}` : null)
+        say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}${is(s)}` : button ? `${button}${is(s)} >> .${t}` : null)
       }
       out.tags.push(tag)
     }
+    if (chosen.has(n.id!)) out.tags.push(SELECTED)
     out.children = (n.children ?? []).map(c => walk(c, button)); return out
   }
-  const out = walk(expand(doc, root), null); if (!rules.length) return out
+  const tree = started(doc, expand(doc, root)), out = walk(tree, null), code = () => { const at = paths(out), source = scriptOf(doc, tree, id => at.get(id)); if (source) out.children.push(piece('LocalScript', SCRIPT, { source })); return out }
+  if (!rules.length) return code()
   const tokens = [...used.tokens ?? []]
   // Text such as "$100" would be taken for a token, so it becomes one.
   const literal = (v: Value): Value => { if (typeof v !== 'string' || !/^\$\w+$/.test(v)) return v; let t = tokens.find(t => t.kind === 'string' && t.value === v); if (!t) { let i = 1; while (tokens.some(t => t.name === `Text${i}`)) i++; tokens.push(t = { name: `Text${i}`, kind: 'string', value: v }) } return { token: t.name } }
   const sheet = piece('StyleSheet', 'Styles', { children: rules.map((r, i) => ({ r, i })).sort((a, b) => a.r.level - b.r.level || a.i - b.i).map(({ r: { level: _, ...r } }, i) => piece('StyleRule', r.selector, { rule: { ...r, props: Object.fromEntries(Object.entries(r.props).map(([k, v]) => [k, literal(v)])), priority: i + 1 } })) })
   sheet.tokens = tokens
-  out.children.unshift(sheet, piece('StyleLink', 'StyleLink', { sheet }), ...(used.queries ?? []).map(q => piece('StyleQuery', q.name, { query: q }))); return out
+  out.children.unshift(sheet, piece('StyleLink', 'StyleLink', { sheet }), ...(used.queries ?? []).map(q => piece('StyleQuery', q.name, { query: q }))); return code()
+}
+/** The way to each element from its screen, as the script walks it. */
+function paths(root: Piece): Map<string, Path> {
+  const out = new Map<string, Path>(), go = (p: Piece, path: Path) => { if (p.id) out.set(p.id, path); const seen = new Map<string, number>(); for (const c of p.children) { const n = (seen.get(c.name) ?? 0) + 1; seen.set(c.name, n); go(c, [...path, n > 1 ? [c.name, n] : c.name]) } }
+  go(root, []); return out
+}
+/** Sliders where their value has them, so that it looks right in Studio too, where no script runs. */
+function started(doc: Doc, root: Node): Node {
+  const now = new Map<string, Node>(), all = (n: Node, to: Map<string, Node>) => { to.set(n.id!, n); n.children?.forEach(c => all(c, to)) }; if (!JSON.stringify(root).includes('"Slider"')) return root; all(settle(doc, root, []), now)
+  const put = new Map<string, Props>(); for (const n of now.values()) if (n.interaction?.does === 'Slider') for (const [id, p] of slid(n.interaction, range(n.interaction).value, id => now.get(id) && { Size: now.get(id)!.props?.Size ?? [0, 0, 0, 0], Position: now.get(id)!.props?.Position ?? [0, 0, 0, 0] })) put.set(id, { ...put.get(id), ...p })
+  // Its other sizes, for some screens, are only for the height.
+  const varied = (n: Node): Node => { const p = put.get(n.id!), kids = n.children?.map(varied); return { ...n, ...(p && n.when ? { when: Object.fromEntries(Object.entries(n.when).map(([k, w]) => [k, Object.fromEntries(Object.entries(w).map(([x, v]) => [x, (x === 'Size' || x === 'Position') && p[x] && Array.isArray(v) ? [(p[x] as number[])[0], 0, v[2], v[3]] : v])) as Props])) } : {}), ...(kids ? { children: kids } : {}) } }
+  return varied(changed([root], put)[0]!)
 }
 
 // MARK: the packed form that Roblox files keep these in, read from what Studio writes
