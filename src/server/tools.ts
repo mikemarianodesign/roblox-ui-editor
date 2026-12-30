@@ -74,7 +74,7 @@ export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family:
     return shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])
   }, LOOK)
 
-  tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => library.list().map(about), LOOK)
+  tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)
   tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional() }, a => {
     if (!a.path === !a.data) throw new Error('Give a path or data, one of them')
     let file: Buffer

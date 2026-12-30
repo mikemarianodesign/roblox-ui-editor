@@ -44,6 +44,8 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
   const made = await call('generate_image', { name: 'Gold coin', prompt: 'A chunky gold coin', use_in: 'Coin' }), ref = /local:\/\/[a-z0-9]{12}/.exec(made)![0]
   assert.match(made, /36 × 36/, 'cut out and trimmed'); assert.match(await call('get_document'), new RegExp(ref))
 
+  assert.match(await call('list_images'), /Gold coin/); assert.match(await call('get_properties', { class: 'Frame' }), /ClipsDescendants/); assert.match(await call('get_properties'), /ScreenGui/); await call('list_fonts')
+
   // Without a key, and then without a browser to ask in, nothing goes up.
   await assert.rejects(call('upload_images'), /No key yet/)
   await assert.rejects(post('settings', { robloxKey: 'not a key' }), /not a Roblox API key/)
