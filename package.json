@@ -1,0 +1,16 @@
+{
+  "name": "roblox-ui-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A local, agent-first editor for Roblox UI.",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "fidelity": "node scripts/fidelity.ts",
+    "sync-test": "node scripts/sync-test.ts"
+  },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "vite": "^8.4.1" },
+  "devDependencies": { "@types/node": "^26.6.11", "typescript": "^7.0.2" }
+}
