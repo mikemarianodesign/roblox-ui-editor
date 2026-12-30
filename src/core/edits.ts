@@ -1,7 +1,7 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
 import { type Links, definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
+import { check, glides, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
@@ -94,7 +94,7 @@ function sound(doc: Doc) {
     for (const w of Object.keys(l.when ?? {})) { const p = parseWhen(w)!; if (p.query && !queries.has(p.query)) no(`${who}: there is no query ${p.query}`); if (p.state && !button) no(`${who}: a ${cls} has no ${p.state}. Styles for TextButton and ImageButton do, and what is in a button follows its state`) }
     for (const id of l.styles ?? []) { const s = styles.get(id) ?? no(`${who}: there is no style ${id}`); if (s.class !== cls) no(`${who} is a ${cls} and the style ${s.name} is for a ${s.class}`) }
   }
-  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
+  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.transition?.when && !isButton(s)) no(`Style ${s.name}: a ${s.class} has no states`); if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
   for (const c of doc.components ?? []) if (inside(c).some(x => holds(doc, x, c.id!))) no(`${c.name} would be inside itself`)
   for (const n of [...doc.screens, ...doc.components ?? []].flatMap(r => [r, ...inside(r)])) {
     const who = n.name ?? n.class; layer(n, n.class, who, true); act(n, n.class, who); if (n.motion && !isGui(n)) no(`${who}: a ${n.class} cannot be animated`)
@@ -123,13 +123,19 @@ function write(l: Layer, cls: string, props: Record<string, Value | null>, when?
   else if (Object.keys(to).length) (l.when ??= {})[when] = to
   else if (l.when) { delete l.when[when]; if (!Object.keys(l.when).length) delete l.when }
 }
-function dress(l: Layer, e: { styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null }) {
-  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
+function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null }) {
+  if (e.transition !== undefined && e.when !== undefined && !e.when.startsWith(':')) throw new Error('A transition can be for a state, such as :Hover, and not for a query')
+  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
   if (e.interaction === null) delete l.interaction; else if (e.interaction) l.interaction = { ...e.interaction }
   if (e.motion === null) delete l.motion; else if (e.motion) l.motion = { ...e.motion }
   // An instance with an empty list has none, whatever its component has.
   if (e.styles === null) delete l.styles; else if (e.styles) l.styles = [...new Set(e.styles)]
-  if (e.transition === null) delete l.transition; else if (e.transition) l.transition = { ...e.transition }
+  if (e.transition === undefined) return
+  for (const t of [e.transition, ...Object.values(e.transition?.when ?? {})]) for (const k of Object.keys(t?.props ?? {})) if (!Object.hasOwn(CLASSES[cls]!, k)) throw new Error(`${cls} has no ${k}`)
+  const to: Transition = e.when === undefined ? structuredClone(e.transition ?? {}) : { ...l.transition, when: { ...l.transition?.when } }
+  if (e.when !== undefined) { if (e.transition) to.when![e.when] = structuredClone(e.transition); else delete to.when![e.when] }
+  if (to.when) { for (const [k, t] of Object.entries(to.when)) if (!Object.keys(glides(t)).length) delete to.when[k]; if (!Object.keys(to.when).length) delete to.when }
+  if (Object.keys(glides(to)).length || to.when) l.transition = to; else delete l.transition
 }
 
 /** The file after these edits. The one given is left as it was; if any edit is wrong, none is made. */
@@ -153,13 +159,13 @@ export function apply(doc: Doc, edits: Edit[]): Doc {
       if (part) {
         if (e.name !== undefined || e.locked !== undefined) throw new Error('What is in an instance has its name from the component')
         const l = (part.instance.over ??= {})[part.path] ??= {}
-        if (e.props) write(l, part.node.class, e.props, e.when); dress(l, e)
+        if (e.props) write(l, part.node.class, e.props, e.when); dress(l, part.node.class, e)
         if (l.props && !Object.keys(l.props).length) delete l.props
         if (!Object.keys(l).length) delete part.instance.over[part.path]; if (!Object.keys(part.instance.over).length) delete part.instance.over
         continue
       }
       const n = at(e.id).node
-      if (e.props) write(n, n.class, e.props, e.when); dress(n, e)
+      if (e.props) write(n, n.class, e.props, e.when); dress(n, n.class, e)
       if (e.name !== undefined) n.name = String(e.name).slice(0, 100) || n.class
       if (e.locked !== undefined) { if (e.locked) n.locked = true; else delete n.locked }
     } else if (e.op === 'move') {

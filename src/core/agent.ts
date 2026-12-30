@@ -3,7 +3,7 @@
 import { bring, carried, componentize, detach, expand, type Pack } from './components.ts'
 import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
 import { parts as guess } from './suggest.ts'
-import { REFS, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Transition, type Value } from './model.ts'
+import { REFS, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
 
 /** An instance can say at once what is different about its parts: {"Label":{"Text":"Sound"}}. Null leaves a property to its style or to Roblox. */
 export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<string, Value | null>>; children?: Said1[] }
@@ -116,9 +116,10 @@ function converted(n: Node, to: string): Node {
   if (!Object.hasOwn(CLASSES, to) || !isGui({ class: to })) throw new Error(`${to} is not a class an element can have`)
   if (n.component) throw new Error('This is an instance: detach it first')
   const keep = (p: Props) => Object.fromEntries(Object.entries(p).filter(([k]) => Object.hasOwn(CLASSES[to]!, k) && CLASSES[to]![k] === CLASSES[n.class]![k]))
-  const { styles: _, when, ...rest } = structuredClone(n), w = Object.entries(when ?? {}).map(([k, p]) => [k, keep(p)] as const).filter(([, p]) => Object.keys(p).length)
+  const { styles: _, when, transition, ...rest } = structuredClone(n), has = (k: string) => Object.hasOwn(CLASSES[to]!, k), only = <T extends Timings>(t: T): T => ({ ...t, ...(t.props ? { props: Object.fromEntries(Object.entries(t.props).filter(([k]) => has(k))) } : {}) }), w = Object.entries(when ?? {}).map(([k, p]) => [k, keep(p)] as const).filter(([, p]) => Object.keys(p).length)
   if (rest.interaction && rest.interaction.does !== 'Slider' && !isButton({ class: to })) delete rest.interaction
-  return { ...rest, class: to, props: keep(n.props ?? {}), ...(n.name === n.class ? { name: to } : {}), ...(w.length ? { when: Object.fromEntries(w) } : {}) }
+  const t = transition && { ...only(transition), ...(transition.when ? { when: Object.fromEntries(Object.entries(transition.when).map(([k, x]) => [k, only(x)])) } : {}) }
+  return { ...rest, class: to, ...(t ? { transition: t } : {}), props: keep(n.props ?? {}), ...(n.name === n.class ? { name: to } : {}), ...(w.length ? { when: Object.fromEntries(w) } : {}) }
 }
 
 /** The edits, and the elements they made. Each sees what those before it did. `read` gives another file. */

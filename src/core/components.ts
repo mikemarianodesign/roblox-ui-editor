@@ -1,13 +1,13 @@
 // Components: a definition in the file, and instances that say only what is different about them.
 
 import { index, mapped, newId, relink, type Doc, type Edit } from './edits.ts'
-import { isGui, isToken, REFS, relinked, type Layer, type Node, type Props } from './model.ts'
+import { isGui, isToken, REFS, relinked, timed, type Layer, type Node, type Props } from './model.ts'
 
 export const definition = (doc: Doc, id: string | undefined) => id === undefined ? undefined : doc.components?.find(c => c.id === id)
 const layered = (a: Record<string, Props> | undefined, b: Record<string, Props> | undefined) => { if (!a || !b) return a ?? b; const out = { ...a }; for (const [k, v] of Object.entries(b)) out[k] = { ...out[k], ...v }; return out }
 function mix<T extends Layer>(under: T, over: Layer | undefined): T {
   if (!over) return under
-  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = over.transition ?? under.transition, motion = over.motion ?? under.motion
+  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = timed(under.transition, over.transition), motion = over.motion ?? under.motion
   // What it does can be said in part, such as only its value.
   const interaction = over.interaction ? { ...(under.interaction?.does === over.interaction.does ? under.interaction : {}), ...over.interaction } : under.interaction
   return { ...under, props: { ...under.props, ...over.props }, ...(when ? { when } : {}), ...(styles ? { styles } : {}), ...(transition ? { transition } : {}), ...(interaction ? { interaction } : {}), ...(motion ? { motion } : {}) }

@@ -5,7 +5,7 @@ import { expand } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
 import { screenArea, type Insets } from './layout.ts'
 import { arranged, chosenIn, type Live } from './live.ts'
-import { CORNERS, get, isButton, isToken, parseWhen, STATES, whenKey, type Layer, type Node, type Props, type State, type Value } from './model.ts'
+import { CORNERS, get, glides, isButton, isToken, lent, parseWhen, STATES, whenKey, type Glides, type Layer, type Node, type Props, type State, type Value } from './model.ts'
 
 export interface View { w: number; h: number; insets: Insets }
 /** A state to show, on these buttons, or on all of them. */
@@ -33,10 +33,15 @@ function blend(under: Layer[], own: Layer | undefined, keys: string[], tokens: M
   for (const [k, v] of Object.entries(out)) if (isToken(v)) { const t = tokens.get(v.token); if (t) out[k] = t.value; else delete out[k] }
   return out
 }
+/** How long each property takes to get to how it is now, in the same order as the properties. */
+function glide(under: Layer[], own: Layer | undefined, keys: string[]): Glides | undefined {
+  const out: Glides = {}; for (const layers of [under, own ? [own] : []]) { for (const s of layers) Object.assign(out, glides(s.transition)); for (const k of keys) for (const s of layers) Object.assign(out, glides(s.transition?.when?.[k])) }
+  return Object.keys(out).length ? out : undefined
+}
 /** The modifiers that styles give, less those the element has of its own. */
 function given(under: Node[], own: Node[], keys: string[], tokens: Map<string, Token>, id: string): Node[] {
   const classes = [...new Set(under.flatMap(s => s.children ?? []).map(c => c.class))].filter(c => !own.some(o => o.class === c))
-  return classes.map(cls => { const from = under.flatMap(s => (s.children ?? []).filter(c => c.class === cls)), at = `${id}~${cls}`, kids = given(from, [], keys, tokens, at), t = under.findLast(s => s.transition)?.transition; return { class: cls, id: at, styled: true, ...(t ? { transition: t } : {}), props: blend(from, undefined, keys, tokens), ...(kids.length ? { children: kids } : {}) } })
+  return classes.map(cls => { const from = under.flatMap(s => (s.children ?? []).filter(c => c.class === cls).map(c => ({ ...c, transition: c.transition ?? s.transition }))), at = `${id}~${cls}`, kids = given(from, [], keys, tokens, at), g = glide(from, undefined, keys); return { class: cls, id: at, styled: true, ...(g ? { glides: g } : {}), props: blend(from, undefined, keys, tokens), ...(kids.length ? { children: kids } : {}) } })
 }
 
 /** One tree, written out already, with these queries holding. */
@@ -46,9 +51,9 @@ export function settle(doc: Doc, root: Node, queries: string[], look?: Look, cho
   const walk = (n: Node, states: State[], dead: boolean): Node => {
     dead ||= get(n, 'Interactable') === false
     if (isButton(n)) states = [...(dead ? ['NonInteractable' as const] : look && (!look.on || look.on.has(n.id!)) ? [look.state] : []), ...(chosen?.has(n.id!) ? ['Selected' as const] : [])]
-    const k = of(states), under = stylesOf(doc, n, n.class), kids = n.children ?? [], { when: _, props: __, children: ___, ...rest } = n
-    const all = [...given(under, kids, k, tokens, n.id!), ...kids.map(c => walk(c, states, dead))], t = n.transition ?? under.findLast(s => s.transition)?.transition
-    return { ...rest, ...(t ? { transition: t } : {}), props: blend(under, n, k, tokens), ...(all.length ? { children: all } : {}) }
+    const k = of(states), under = stylesOf(doc, n, n.class), kids = n.children ?? [], { when: _, props: __, children: ___, transition: ____, ...rest } = n
+    const all = [...given(under, kids, k, tokens, n.id!), ...kids.map(c => walk(lent(n, c), states, dead))], g = glide(under, n, k)
+    return { ...rest, ...(g ? { glides: g } : {}), props: blend(under, n, k, tokens), ...(all.length ? { children: all } : {}) }
   }
   return walk(root, [], false)
 }

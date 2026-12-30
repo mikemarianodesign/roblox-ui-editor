@@ -25,17 +25,35 @@ export const DOES = ['Open', 'Close', 'OpenClose', 'Tab', 'Switch', 'Slider'] as
 export interface Interaction { does: typeof DOES[number]; target?: string; value?: boolean | number; min?: number; max?: number; step?: number; suffix?: string; fill?: string; handle?: string; label?: string }
 export const REFS = ['target', 'fill', 'handle', 'label'] as const
 export const FROM = ['Fade', 'Scale', 'Top', 'Bottom', 'Left', 'Right'] as const
-/** How it comes in when the window it is in, or is, opens. It goes the same way. */
-export interface Motion { from: typeof FROM[number]; time: number; style?: string; direction?: string }
+/** How long a change takes, as TweenInfo has it. */
+export interface Timing { time: number; style?: string; direction?: string; delay?: number }
+/** How it comes in when the window it is in, or is, opens. Without `close`, it goes the same way. */
+export interface Motion extends Timing { from: typeof FROM[number]; close?: Timing & { from?: typeof FROM[number] } }
+/** How it comes in, or how it goes. */
+export const going = (m: Motion, open: boolean): Timing & { from: typeof FROM[number] } => { if (!open) return { style: 'Quad', direction: 'In', ...(m.close ?? { time: m.time }), from: m.close?.from ?? m.from }; const { close: _, ...t } = m; return t }
 /** The same layer, with its references put through `f`. */
 export function relinked<T extends Layer>(l: T, f: (id: string) => string): T { return l.interaction ? { ...l, interaction: { ...l.interaction, ...Object.fromEntries(REFS.flatMap(k => l.interaction![k] === undefined ? [] : [[k, f(l.interaction![k]!)]])) } } : l }
-/** How long a styled property takes to change, as TweenInfo has it. */
-export interface Transition { time: number; style?: string; direction?: string }
+/** How long styled properties take to change: all of them, and some by themselves. */
+export interface Timings extends Partial<Timing> { props?: Record<string, Timing> }
+/** And when it goes to a state, by ":Hover" and so on. As in the engine, what counts is the state it goes to. */
+export interface Transition extends Timings { when?: Record<string, Timings> }
+/** By property, with * for all the others. */
+export type Glides = Record<string, Timing>
+export function glides(t: Timings | undefined): Glides { const out: Glides = {}; if (!t) return out; if (t.time !== undefined) out['*'] = { time: t.time, ...(t.style ? { style: t.style } : {}), ...(t.direction ? { direction: t.direction } : {}), ...(t.delay ? { delay: t.delay } : {}) }; return Object.assign(out, t.props) }
+/** What changes an element from inside it goes by the element's timing, unless it has its own. */
+export const lent = (n: Node, c: Node): Node => n.transition && !c.transition && isModifier(c) ? { ...c, transition: n.transition } : c
+/** One over another. */
+export function timed(a: Transition | undefined, b: Transition | undefined): Transition | undefined {
+  if (!a || !b) return b ?? a
+  const over = (x: Timings, y: Timings): Timings => { const { props: p, ...s } = x, { props: q, ...t } = y, props = { ...p, ...q }; return { ...(t.time === undefined ? s : t), ...(Object.keys(props).length ? { props } : {}) } }
+  const { when: v, ...x } = a, { when: w, ...y } = b, when = { ...v }; for (const [k, t] of Object.entries(w ?? {})) when[k] = over(when[k] ?? {}, t)
+  return { ...over(x, y), ...(Object.keys(when).length ? { when } : {}) }
+}
 export interface Node extends Layer {
   class: string; name?: string; id?: string; /** Only for the editor: not to be picked on the canvas. */ locked?: boolean; children?: Node[]
   /** An instance of a component has its id here, no children, and what it has of its own for what is inside: by id, or "id/id" in an instance inside it. */
   component?: string; over?: Record<string, Layer>
-  /** Only once resolved: this modifier comes from a style. */ styled?: boolean
+  /** Only once resolved: this modifier comes from a style. */ styled?: boolean; /** Only once resolved: how long its changes take. */ glides?: Glides
 }
 
 export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'Rect' | `Enum.${string}`
@@ -158,6 +176,8 @@ export function valid(kind: Kind, v: unknown): boolean {
   }
 }
 
+const lasts = (t: Timing, more: string[] = []) => num(t.time) && t.time >= 0 && t.time <= 10 && (t.delay === undefined || num(t.delay) && t.delay >= 0 && t.delay <= 10) && (t.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, t.style)) && (t.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, t.direction)) && Object.keys(t).every(k => ['time', 'style', 'direction', 'delay', ...more].includes(k))
+const eases = (t: Timings, more: string[] = []) => typeof t === 'object' && t && lasts({ ...t, time: t.time ?? 0 }, ['props', ...more]) && Object.values(t.props ?? {}).every(x => typeof x === 'object' && x && lasts(x))
 /** What is wrong with what it does and how it moves, as far as it can be told without the rest of the file. */
 export function unsound(l: Layer, path: string): string[] {
   const bad: string[] = [], a = l.interaction, m = l.motion
@@ -170,7 +190,8 @@ export function unsound(l: Layer, path: string): string[] {
     if (a.min !== undefined && a.max !== undefined && a.min >= a.max) bad.push(`${path}: max must be more than min`)
     if (a.suffix !== undefined && typeof a.suffix !== 'string') bad.push(`${path}: suffix is text`)
   }
-  if (m && !(FROM.includes(m.from) && num(m.time) && m.time >= 0 && m.time <= 10 && (m.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, m.style)) && (m.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, m.direction)))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out"}, from ${FROM.join(', ')}`)
+  if (m && !(FROM.includes(m.from) && lasts(m, ['from', 'close']) && (m.close === undefined || typeof m.close === 'object' && m.close && lasts(m.close, ['from']) && (m.close.from === undefined || FROM.includes(m.close.from))))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out","delay":0,"close":{"from":"Fade","time":0.15}}, from ${FROM.join(', ')}`)
+  const t = l.transition; if (t && !(eases(t, ['when']) && Object.entries(t.when ?? {}).every(([k, x]) => k.startsWith(':') && parseWhen(k) && eases(x)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out","delay":0}, with "props":{"Size":{"time":0.3}} for some by themselves and "when":{":Hover":{"time":0.05}} for going to a state`)
   return bad
 }
 /** Every property, checked against its class. A misspelt one is refused here rather than lost in Studio. */
@@ -187,7 +208,7 @@ export function check(n: Node, path = n.name ?? n.class): string[] {
     if (!parseWhen(w)) bad.push(`${path}: ${w} is not a variant. Use @Query, :Hover, :Press, :Selected, :NonInteractable, or both as @Query:Hover`)
     for (const [k, v] of Object.entries(props)) if (!Object.hasOwn(kinds, k)) bad.push(`${path}: ${n.class} has no ${k}`); else if (fixed(n.class, k)) bad.push(`${path}: ${n.class}.${k} cannot change in a variant`); else if (!isToken(v) && !valid(kinds[k]!, v)) bad.push(`${path}.${k} (${w}): ${JSON.stringify(v)} is not a ${kinds[k]}`)
   }
-  const t = n.transition; if (t && !(num(t.time) && t.time >= 0 && t.time <= 10 && (t.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, t.style)) && (t.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, t.direction)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out"}`)
   bad.push(...unsound(n, path))
+  for (const t of [n.transition, ...Object.values(n.transition?.when ?? {})]) for (const k of Object.keys(t?.props ?? {})) if (!Object.hasOwn(kinds, k)) bad.push(`${path}: ${n.class} has no ${k}`)
   return bad.concat(...(n.children ?? []).map(c => check(c, `${path}/${c.name ?? c.class}`)))
 }

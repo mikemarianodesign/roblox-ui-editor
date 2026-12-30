@@ -6,9 +6,9 @@ import type { Doc, Query, Token } from './edits.ts'
 import { chosenIn, changed, range, slid } from './live.ts'
 import { settle, stylesOf } from './resolve.ts'
 import { SCRIPT, scriptOf, SELECTED } from './script.ts'
-import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, STATES, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
+import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, glides, isButton, isToken, lent, parseWhen, STATES, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Glides, type Timings, type Transition, type Value } from './model.ts'
 
-export interface Rule { selector: string; cls: string; props: Props; transition?: Transition; priority: number }
+export interface Rule { selector: string; cls: string; props: Props; transition?: Glides; priority: number }
 export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece; /** A LocalScript's code. */ source?: string }
 const piece = (cls: string, name: string, more: Partial<Piece> = {}): Piece => ({ class: cls, name, props: {}, tags: [], children: [], ...more })
 
@@ -32,13 +32,15 @@ function screen(doc: Doc, root: Node): Piece {
   /** What wins over what: queries, then states, then both, as in resolve. */
   const rank = (w: { query?: string; state?: State }) => w.query && w.state ? 2000 + queries.indexOf(w.query) * 10 + states.indexOf(w.state) : w.state ? 1000 + states.indexOf(w.state) : 1 + queries.indexOf(w.query!)
   const say = (l: Layer, cls: string, base: number, t: Transition | undefined, selector: (state?: State) => string | null, always = false) => {
-    if (always || Object.keys(l.props ?? {}).length) rules.push({ selector: selector()!, cls, props: l.props ?? {}, level: base, ...(t ? { transition: t } : {}) })
-    for (const [k, props] of Object.entries(l.when ?? {})) { const w = parseWhen(k)!, to = selector(w.state); if (to && Object.keys(props).length) rules.push({ selector: `${w.query ? `@${w.query} >> ` : ''}${to}`, cls, props, level: base + rank(w), ...(t ? { transition: t } : {}) }) }
+    // A style's timing is for its modifiers too, which have other properties.
+    const add = (to: string | null, props: Props, level: number, time: Timings | undefined, always = false) => { const g = Object.fromEntries(Object.entries(glides(time)).filter(([k]) => k === '*' || Object.hasOwn(CLASSES[cls]!, k))), has = Object.keys(g).length > 0; if (to && (always || has || Object.keys(props).length)) rules.push({ selector: to, cls, props, level, ...(has ? { transition: g } : {}) }) }
+    add(selector(), l.props ?? {}, base, t, always)
+    for (const k of new Set([...Object.keys(l.when ?? {}), ...Object.keys(t?.when ?? {})])) { const w = parseWhen(k)!, to = selector(w.state); add(to && `${w.query ? `@${w.query} >> ` : ''}${to}`, l.when?.[k] ?? {}, base + rank(w), t?.when?.[k]) }
   }
   for (const s of used.styles ?? []) {
     const at = (tail: string) => (state?: State) => `${s.class}.${s.name}${state ? is(state) : ''}${tail}`
     say(s, s.class, 0, s.transition, at(''))
-    const mods = (n: Node, tail: string) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? s.transition, at(t), true); mods(c, t) } }
+    const mods = (n: Node, tail: string, time = s.transition) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? time, at(t), true); mods(c, t, c.transition ?? time) } }
     mods(s, '')
   }
   const chosen = JSON.stringify(doc.screens).includes('"interaction"') || JSON.stringify(doc.components ?? []).includes('"interaction"') ? chosenIn(doc.screens.map(s => settle(doc, expand(doc, s), []))) : new Set<string>()
@@ -48,7 +50,7 @@ function screen(doc: Doc, root: Node): Piece {
     const props: Props = {}, base: Props = {}
     for (const [k, v] of Object.entries(n.props ?? {})) (isToken(v) || changes.has(k) || under.has(k) && isDefault(n.class, k, v) ? base : props)[k] = v
     const out = piece(n.class, n.name ?? n.class, { ...(n.id ? { id: n.id } : {}), props, tags: styles.map(s => s.name!) })
-    if (Object.keys(base).length || changes.size) {
+    if (Object.keys(base).length || changes.size || n.transition && under.size) {
       const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, key = JSON.stringify([n.class, self ? '' : button, mine, n.transition])
       let tag = tagged.get(key)
       if (!tag) {
@@ -59,7 +61,7 @@ function screen(doc: Doc, root: Node): Piece {
       out.tags.push(tag)
     }
     if (chosen.has(n.id!)) out.tags.push(SELECTED)
-    out.children = (n.children ?? []).map(c => walk(c, button)); return out
+    out.children = (n.children ?? []).map(c => walk(lent(n, c), button)); return out
   }
   const tree = started(doc, expand(doc, root)), out = walk(tree, null), code = () => { const at = paths(out), source = scriptOf(doc, tree, id => at.get(id)); if (source) out.children.push(piece('LocalScript', SCRIPT, { source })); return out }
   if (!rules.length) return code()
@@ -122,6 +124,6 @@ function value(o: Bytes, kind: Kind | 'number' | 'token', v: Value) {
 }
 /** Sorted by name, as Studio has them. */
 export function packed(entries: [string, Kind | 'number' | 'token', Value][]): string { const o = new Bytes().u32(entries.length); for (const [k, kind, v] of [...entries].sort((a, b) => a[0] < b[0] ? -1 : 1)) value(o.text(k), kind, v); return o.base64() }
-export const packedTransition = (t: Transition) => new Bytes().u8(2, 0).u32(1).text('*').u8(0x24).f32(t.time, 0).i32(0).u32(ENUMS.EasingStyle![t.style ?? 'Quad']!).u32(ENUMS.EasingDirection![t.direction ?? 'Out']!).u8(0).base64()
+export function packedTransition(g: Glides): string { const all = Object.entries(g).sort((a, b) => a[0] < b[0] ? -1 : 1), o = new Bytes().u8(2, 0).u32(all.length); for (const [k, t] of all) o.text(k).u8(0x24).f32(t.time, t.delay ?? 0).i32(0).u32(ENUMS.EasingStyle![t.style ?? 'Quad']!).u32(ENUMS.EasingDirection![t.direction ?? 'Out']!).u8(0); return o.base64() }
 export const kinds = (r: Rule): [string, Kind | 'token', Value][] => Object.entries(r.props).map(([k, v]) => [k, isToken(v) ? 'token' : CLASSES[r.cls]![k]!, v])
 export const conditions = (q: Query): [string, 'Vector2', Value][] => (['MinSize', 'MaxSize'] as const).flatMap(k => q[k] ? [[k, 'Vector2', q[k]!] as [string, 'Vector2', Value]] : [])

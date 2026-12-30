@@ -1,7 +1,7 @@
 // What a player does to a screen, and what it looks like while that goes on: the editor's Play does with this what the
 // exported script does in Roblox (src/core/script.ts). Without anything done yet, it is how the file starts.
 
-import { get, isButton, isGui, type Interaction, type Node, type Props, type Transition, type UDim2, type Value } from './model.ts'
+import { get, going, isButton, isGui, type Interaction, type Motion, type Node, type Props, type Timing, type UDim2, type Value } from './model.ts'
 
 /** What has been done so far. What is not in here is as the file has it. */
 export interface Live { open: Map<string, boolean>; value: Map<string, boolean | number>; scroll: Map<string, [number, number]> }
@@ -61,9 +61,14 @@ const base: Record<string, (t: number) => number> = {
 export function ease(t: number, style = 'Quad', direction = 'Out'): number { const f = base[style] ?? base.Quad!; t = Math.max(0, Math.min(1, t)); return direction === 'In' ? f(t) : direction === 'InOut' ? t < 0.5 ? f(2 * t) / 2 : 1 - f(2 - 2 * t) / 2 : 1 - f(1 - t) }
 
 const CLEAR = ['BackgroundTransparency', 'TextTransparency', 'ImageTransparency'] as const
-/** Where something is when this much of it has come in: 0 is gone, 1 is at rest. */
-export function moved(n: Node, p: number): { props?: Props; scale?: number } {
-  const from = n.motion!.from; if (from === 'Scale') return { scale: 0.8 + 0.2 * p }
+/** How much of it has come in, by where from: 0 is gone, 1 is at rest. */
+export type Shares = Partial<Record<Motion['from'], number>>
+/** Where something is then. It can come from one side and go to another. */
+export function moved(n: Node, at: Shares): { props?: Props; scale?: number } {
+  let out: { props?: Props; scale?: number } = {}; for (const [from, p] of Object.entries(at)) { const m = shifted({ ...n, props: { ...n.props, ...out.props } }, from as Motion['from'], p); out = { ...out, ...m, ...(m.props ? { props: { ...out.props, ...m.props } } : {}) } } return out
+}
+function shifted(n: Node, from: Motion['from'], p: number): { props?: Props; scale?: number } {
+  if (from === 'Scale') return { scale: 0.8 + 0.2 * p }
   if (from === 'Fade') return { props: Object.fromEntries((n.class === 'CanvasGroup' ? ['GroupTransparency'] : CLEAR.filter(k => get(n, k) !== undefined)).map(k => { const r = get<number>(n, k); return [k, Math.max(0, Math.min(1, 1 + (r - 1) * p))] })) }
   const [xs, xo, ys, yo] = get<UDim2>(n, 'Position'), d = 1 - p; return { props: { Position: from === 'Left' ? [xs - d, xo, ys, yo] : from === 'Right' ? [xs + d, xo, ys, yo] : from === 'Top' ? [xs, xo, ys - d, yo] : [xs, xo, ys + d, yo] } }
 }
@@ -76,8 +81,11 @@ export function between(a: Value | undefined, b: Value | undefined, t: number): 
   return null
 }
 
-interface Run { from: number; to: number; at: number; time: number }
-interface Glide { from: Value; to: Value; at: number; t: Transition }
+/** `was` is where its parts were, when it turned round before it was done. */
+interface Run { open: boolean; at: number; time: number; was?: Map<string, Shares> }
+interface Glide { from: Value; to: Value; at: number; t: Timing }
+const lasting = (t: Timing) => t.time + (t.delay ?? 0)
+const share = (t: Timing, s: number) => { s -= t.delay ?? 0; return s < 0 ? 0 : t.time <= 0 || s >= t.time ? 1 : ease(s / t.time, t.style, t.direction) }
 /** A screen being played. `resolve` gives the settled trees for what has been done; times are in seconds. */
 export class Player {
   live = still()
@@ -89,9 +97,9 @@ export class Player {
   private isOpen(id: string, at: Map<string, { n: Node }>) { const n = at.get(id)?.n; return this.live.open.get(id) ?? (n ? shows(n) : false) }
   open(id: string, on: boolean, now: number) {
     const trees = this.resolve(this.live), at = byId(trees); if (!at.has(id) || this.isOpen(id, at) === on && !this.runs.has(id)) return
-    const parts = windows(trees).get(id) ?? [], time = Math.max(0, ...parts.map(n => n.motion!.time)), was = this.runs.get(id), p = was ? this.part(was, now, undefined) : on ? 0 : 1
+    const parts = windows(trees).get(id) ?? [], time = Math.max(0, ...parts.map(n => lasting(going(n.motion!, on)))), run = this.runs.get(id), was = run && new Map(parts.map(n => [n.id!, this.part(run, now, n)]))
     this.live.open.set(id, on)
-    if (time) this.runs.set(id, { from: p, to: on ? 1 : 0, at: now, time }); else this.runs.delete(id)
+    if (time) this.runs.set(id, { open: on, at: now, time, ...(was ? { was } : {}) }); else this.runs.delete(id)
     // One page at a time.
     if (on) for (const row of tabs(trees)) if (row.some(t => t.interaction!.target === id)) for (const t of row) if (t.interaction!.target !== id && this.isOpen(t.interaction!.target!, at)) this.open(t.interaction!.target!, false, now)
   }
@@ -103,12 +111,16 @@ export class Player {
   }
   /** A slider is held at this share of its width. */
   slide(id: string, f: number) { const n = byId(this.resolve(this.live)).get(id)?.n, a = n?.interaction; if (a?.does !== 'Slider') return; const { min, max } = range(a); this.live.value.set(id, snapped(a, min + f * (max - min))) }
-  private part(r: Run, now: number, n: Node | undefined) { const m = n?.motion, k = m && m.time ? (now - r.at) / m.time : (now - r.at) / r.time; return r.from + (r.to - r.from) * (r.to ? ease(k, m?.style ?? 'Quad', m?.direction ?? 'Out') : ease(k, 'Quad', 'In')) }
+  private part(r: Run, now: number, n: Node): Shares {
+    const in_ = going(n.motion!, true).from, away = going(n.motion!, false).from, k = share(going(n.motion!, r.open), now - r.at), out: Shares = {}
+    for (const f of new Set([in_, away])) { const a = r.was?.get(n.id!)?.[f] ?? (r.open && f === in_ ? 0 : 1), b = !r.open && f === away ? 0 : 1; out[f] = a + (b - a) * k }
+    return out
+  }
   /** How it is at this moment, and whether it still moves. */
   frame(now: number): { trees: Node[]; moving: boolean } {
     for (const [id, r] of this.runs) if (now - r.at >= r.time) this.runs.delete(id)
     // What is closing is still there until it has gone.
-    const closing = new Map([...this.runs].filter(([, r]) => !r.to).map(([id]) => [id, true])), live = closing.size ? { ...this.live, open: new Map([...this.live.open, ...closing]) } : this.live
+    const closing = new Map([...this.runs].filter(([, r]) => !r.open).map(([id]) => [id, true])), live = closing.size ? { ...this.live, open: new Map([...this.live.open, ...closing]) } : this.live
     let trees = this.resolve(this.live), seen = trees
     if (closing.size) { trees = this.resolve(live); const put = new Map<string, Props>(); const at = byId(trees); const chosen = byId(seen); for (const [id, { n }] of chosen) if (isButton(n) || inButton(chosen, id)) put.set(id, n.props ?? {}); for (const id of put.keys()) if (!at.has(id)) put.delete(id); trees = changed(trees, put) }
     trees = this.glide(trees, now)
@@ -124,18 +136,19 @@ export class Player {
     const put = new Map<string, Props>(), had = this.last; this.last = new Map()
     for (const { n } of all(trees)) {
       const id = n.id!, want = n.props ?? {}, was = had.get(id); this.last.set(id, want); let g = this.glides.get(id)
-      if (n.transition?.time && was) for (const k of new Set([...Object.keys(want), ...Object.keys(was)])) {
-        const a = was[k] ?? get(n, k), b = want[k] ?? get(n, k); if (JSON.stringify(a) === JSON.stringify(b)) continue
+      if (n.glides && was) for (const k of new Set([...Object.keys(want), ...Object.keys(was)])) {
+        const bare = get({ class: n.class }, k), a = was[k] ?? bare, b = want[k] ?? bare; if (JSON.stringify(a) === JSON.stringify(b)) continue
+        const t = n.glides[k] ?? n.glides['*']; if (!t || !lasting(t)) { g?.delete(k); continue }
         const run = g?.get(k), from = run ? at(run, now) : a; if (between(from, b, 0.5) === null) { g?.delete(k); continue }
-        if (!g) this.glides.set(id, g = new Map()); g.set(k, { from, to: b, at: now, t: n.transition })
+        if (!g) this.glides.set(id, g = new Map()); g.set(k, { from, to: b, at: now, t })
       }
-      if (g) { const p: Props = {}; for (const [k, x] of g) if (now - x.at >= x.t.time) g.delete(k); else p[k] = at(x, now); if (g.size) put.set(id, p); else this.glides.delete(id) }
+      if (g) { const p: Props = {}; for (const [k, x] of g) if (now - x.at >= lasting(x.t)) g.delete(k); else p[k] = at(x, now); if (g.size) put.set(id, p); else this.glides.delete(id) }
     }
     for (const id of this.glides.keys()) if (!this.last.has(id)) this.glides.delete(id)
     return put.size ? changed(trees, put) : trees
   }
 }
-const at = (g: Glide, now: number): Value => between(g.from, g.to, ease((now - g.at) / g.t.time, g.t.style, g.t.direction)) ?? g.to
+const at = (g: Glide, now: number): Value => between(g.from, g.to, share(g.t, now - g.at)) ?? g.to
 const inButton = (m: Map<string, { n: Node; parent: Node | null }>, id: string) => { for (let p = m.get(id)?.parent; p; p = m.get(p.id!)?.parent) if (isButton(p)) return true; return false }
 function scaled(roots: Node[], by: Map<string, number>): Node[] {
   if (!by.size) return roots

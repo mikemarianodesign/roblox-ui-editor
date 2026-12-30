@@ -79,7 +79,7 @@ export function toLuau(v: Doc | Node, scripts = false): string {
   const root = compile('version' in v ? v : file([v]))[0]!, code = scripts ? undefined : root.children.find(c => c.source !== undefined)?.source, styled = root.children.some(c => c.class === 'StyleSheet'), table = (e: [string, string][]) => `{${e.map(([k, v]) => `${k}=${v}`)}}`
   const val = (kind: string, v: Value) => kind === 'token' ? luaString(`$${(v as { token: string }).token}`) : luaValue(kind === 'number' ? 'float' : kind as Kind, v)
   const one = (n: Piece): string => {
-    if (n.rule) { const t = n.rule.transition; return `Rule(${luaString(n.rule.selector)},${n.rule.priority},${table(kinds(n.rule).map(([k, kind, v]) => [k, val(kind, v)]))}${t ? `,TweenInfo.new(${t.time},Enum.EasingStyle.${t.style ?? 'Quad'},Enum.EasingDirection.${t.direction ?? 'Out'})` : ''})` }
+    if (n.rule) { const t = n.rule.transition; return `Rule(${luaString(n.rule.selector)},${n.rule.priority},${table(kinds(n.rule).map(([k, kind, v]) => [k, val(kind, v)]))}${t ? `,{${Object.entries(t).map(([k, x]) => `[${luaString(k)}]=TweenInfo.new(${x.time},Enum.EasingStyle.${x.style ?? 'Quad'},Enum.EasingDirection.${x.direction ?? 'Out'}${x.delay ? `,0,false,${x.delay}` : ''})`)}}` : ''})` }
     if (n.source !== undefined) return `Script(${luaString(n.name)},${luaString(n.source + START)})`
     if (n.query) return `Query(${luaString(n.name)},${table(conditions(n.query).map(([k, kind, v]) => [k, val(kind, v)]))})`
     if (n.tokens) return `Sheet(${table(n.tokens.map(t => [t.name, val(t.kind, t.value)]))},{${n.children.map(one)}})`
@@ -90,7 +90,7 @@ export function toLuau(v: Doc | Node, scripts = false): string {
   const script = root.children.some(c => c.source !== undefined) ? 'local function Script(name,source)\n\tlocal s=Instance.new("LocalScript")\n\ts.Name=name\n\ts.Source=source\n\treturn s\nend\n' : '', end = code === undefined ? 'return root\n' : `do\n${code}task.defer(run,root)\nend\nreturn root\n`
   if (!styled) return code === undefined ? `${make(false)}${script}return ${one(root)}\n` : `${make(false)}local root=${one(root)}\n${end}`
   root.children = root.children.filter(c => c.class !== 'StyleLink')
-  return `${make(true)}${script}local function Rule(selector,priority,props,transition)\n\tlocal r=Instance.new("StyleRule")\n\tr.Name=selector\n\tr.Selector=selector\n\tr.Priority=priority\n\tr:SetProperties(props)\n\tif transition then r:SetDefaultPropertyTransition(transition) end\n\treturn r\nend
+  return `${make(true)}${script}local function Rule(selector,priority,props,transitions)\n\tlocal r=Instance.new("StyleRule")\n\tr.Name=selector\n\tr.Selector=selector\n\tr.Priority=priority\n\tr:SetProperties(props)\n\tif transitions then r:SetPropertyTransitions(transitions) end\n\treturn r\nend
 local function Query(name,conditions)\n\tlocal q=Instance.new("StyleQuery")\n\tq.Name=name\n\tfor k,v in conditions do q:SetCondition(k,v) end\n\treturn q\nend
 local function Sheet(tokens,rules)\n\tlocal s=Instance.new("StyleSheet")\n\ts.Name="Styles"\n\tfor k,v in tokens do s:SetAttribute(k,v) end\n\tfor _,r in rules do r.Parent=s end\n\treturn s\nend
 local root=${one(root)}\nlocal link=Instance.new("StyleLink")\nlink.StyleSheet=root.Styles\nlink.Parent=root\n${end}`

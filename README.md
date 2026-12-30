@@ -75,6 +75,10 @@ The game's own scripts use attributes, and never have to change `Interactions`:
 
 Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
 
+## Transitions
+
+A button, or what is in one, has a transition for each state: time, delay and easing, and any single property can have its own. They come out as `StyleRule:SetPropertyTransitions`. Measured in Studio, Dec 30 2026: the state it goes **to** decides (so `:Hover` has the way in and the default the way back), a state without a transition uses the default's, a property's own transition comes before the one for all even from a rule of lower priority, and a rule that sets no properties still counts for its transitions. A stroke or another modifier goes by its element's transition unless it has its own. Windows open and close by TweenService, in the `Interactions` script, and can go another way than they came.
+
 ## Does the preview match Studio?
 
     npm test                      # layout against numbers recorded from Studio, and an agent session and a sync with a stand-in for Roblox

@@ -4,7 +4,7 @@ import { fits, flowOf, newId, TOKEN_KINDS, type Edit } from '../core/edits.ts'
 import { detach } from '../core/components.ts'
 import { malformed } from '../core/rich.ts'
 import { parts, target, targets } from '../core/suggest.ts'
-import { FROM, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { FROM, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { addModifier, setAll } from './actions.ts'
 import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
@@ -21,10 +21,12 @@ let refreshers: (() => void)[] = [], shape = ''
 let fonts: { family: string; name: string; weights: number[]; italic: boolean }[] = []
 export const loadFonts = async () => { fonts = await ask('fonts'); shape = '' }
 
+/** Which timings there are, which is what the panel is built from. The numbers in them are filled in. */
+const timedKeys = (t: Transition | undefined) => t && [t, ...STATES.map(s => t.when?.[`:${s}`])].map(x => x && [x.time !== undefined, ...Object.keys(x.props ?? {})]).concat([[String(app.state && t.time !== undefined && secs(t as Timing))]])
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.style, whole(n.id!)!.motion!.direction], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -152,6 +154,8 @@ function build(all: Node[], n: Node): HTMLElement[] {
   const say = (what: 'Position' | 'Size', how: 'offset' | 'scale') => () => commit(t.ids.flatMap(id => { const v = restated(id, what, how); return v ? [{ op: 'set' as const, id, props: { [what]: v } }] : [] }))
   const unit = (what: 'Position' | 'Size') => { const s = el('button', { type: 'button', className: 'unit', textContent: 'Scale', title: `Convert ${what} to Scale`, onclick: say(what, 'scale') }), p = el('button', { type: 'button', className: 'unit', textContent: 'Offset', title: `Convert ${what} to Offset`, onclick: say(what, 'offset') }); return [s, p] }
   if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable')]))
+  // What is in a button follows its state.
+  else if (one && !style && isGui(n) && (written(n.id!)?.transition || varies(n.id!, n.class).length)) out.push(section('Transition', moving(t)))
   if (one && !style) out.push(doing(t)); if (one && !style && (whole(n.id!)?.motion || [n.id!, parent(n.id!)?.id].some(id => id && opened(id).length))) out.push(animated(t))
   if (!flow && !style) out.push(section('Position', [
     div('aligns', ...([['x', 0, 'align_horizontal_left', 'Left'], ['x', 0.5, 'align_horizontal_center', 'Middle'], ['x', 1, 'align_horizontal_right', 'Right'], ['y', 0, 'align_vertical_top', 'Top'], ['y', 0.5, 'align_vertical_center', 'Center'], ['y', 1, 'align_vertical_bottom', 'Bottom']] as const).map(([k, f, i, tip]) => iconButton(i, `Align ${tip.toLowerCase()}`, () => align(k, f)))),
@@ -225,11 +229,29 @@ function states() {
   const all: [string, State | null][] = [['Default', null], ...STATES.map(s => [s, s] as [string, State])], b = all.map(([name, s]) => el('button', { type: 'button', className: 'plain', textContent: name, title: s ? `Show and edit :${s}` : 'Show and edit the default look', onclick: () => { app.state = s; refresh() } }))
   refreshers.push(() => b.forEach((x, i) => { x.ariaPressed = String(app.state === all[i]![1]) })); return div('segments words states', ...b)
 }
+/** Time, delay and easing, for whatever has them. */
+function easing(read: () => Timing | undefined, write: (t: Timing) => void, direction = 'Out') {
+  const set = (v: Partial<Timing>) => { const { delay, ...t } = { time: 0, ...read(), ...v }; write({ ...t, ...(delay ? { delay } : {}) }) }
+  const sec = (k: 'time' | 'delay', name: string) => number(() => read()?.[k] ?? 0, v => { if (!scrubbing) set({ [k]: v }) }, { glyph: k === 'time' ? 's' : '+', tip: name, min: 0, max: 10, step: 0.05 })
+  const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.onchange = () => set({ [k]: s.value }); refreshers.push(() => { s.value = read()?.[k] ?? or }); return s }
+  return [field('Time, delay', sec('time', 'Time, in seconds'), sec('delay', 'DelayTime, in seconds')), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', direction))]
+}
+const link = (textContent: string, onclick: () => void) => el('button', { type: 'button', className: 'link', textContent, onclick })
+const secs = (t: Timing) => `${t.time} s ${t.style ?? 'Quad'}${t.delay ? ` after ${t.delay} s` : ''}`
+/** What its states change, by itself or by its styles. */
+const varies = (id: string, cls: string) => { const n = written(id); return [...new Set([n, ...(app.doc.styles ?? []).filter(s => n?.styles?.includes(s.id!))].flatMap(l => Object.entries(l?.when ?? {}).flatMap(([k, p]) => k.includes(':') ? Object.keys(p) : [])))].filter(k => k in CLASSES[cls]! && /^(int|float|UDim2?|Vector2|Color3|Rect)$/.test(CLASSES[cls]![k]!)) }
+/** How long it takes to get to the state that is being edited. */
 function moving(t: Target): (HTMLElement | null)[] {
-  const now_ = () => written(t.n.id!)?.transition, set = (v: Partial<Transition> | null) => commit(t.ids.map(id => ({ op: 'set', id, transition: v && { time: 0.15, ...written(id)?.transition, ...v } })))
-  if (!now_()) return [el('button', { type: 'button', className: 'link', textContent: 'Add transition', onclick: () => set({}) })]
-  const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.onchange = () => set({ [k]: s.value }); refreshers.push(() => { s.value = now_()?.[k] ?? or }); return s }
-  return [field('Transition', number(() => now_()?.time ?? 0, v => { if (!scrubbing) set({ time: v }) }, { glyph: 's', tip: 'Seconds', min: 0, max: 10, step: 0.05 })), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', 'Out')), el('button', { type: 'button', className: 'link', textContent: 'Remove transition', onclick: () => set(null) })]
+  const state = app.state, key = state ? `:${state}` : undefined, all = (id = t.n.id!) => written(id)?.transition, of = (id?: string): Timings | undefined => key ? all(id)?.when?.[key] : all(id)
+  const put_ = (f: (was: Timings) => Timings) => commit(t.ids.map(id => { const { when, ...was } = (of(id) ?? {}) as Transition, next = f(was); return { op: 'set', id, ...(key ? { when: key } : {}), transition: key ? next : { ...next, ...(when ? { when } : {}) } } }))
+  const now_ = of(), base = all(), one = (k: string) => () => of()?.props?.[k], to = state ? `to :${state}` : 'to Default'
+  const out: (HTMLElement | null)[] = []
+  if (now_?.time === undefined) out.push(link(`Add transition ${to}`, () => put_(w => ({ time: state === 'Press' ? 0.05 : base?.time ?? 0.15, ...w }))), state && base?.time !== undefined ? el('p', { className: 'about', textContent: `Now as Default: ${secs(base as Timing)}.` }) : null)
+  else out.push(el('small', { textContent: `Transition ${to}` }), ...easing(() => of() as Timing | undefined, v => put_(({ props }) => ({ ...v, ...(props ? { props } : {}) }))), link('Remove transition', () => put_(({ props }) => props ? { props } : {})))
+  for (const k of Object.keys(now_?.props ?? {})) out.push(div('stroke', el('small', { textContent: `${k} ${to}` }), ...easing(one(k), v => put_(w => ({ ...w, props: { ...w.props, [k]: v } }))), link(`Remove ${k}`, () => put_(({ props, ...w }) => { const { [k]: _, ...rest } = props ?? {}; return { ...w, ...(Object.keys(rest).length ? { props: rest } : {}) } }))))
+  const more = varies(t.n.id!, t.n.class).filter(k => !now_?.props?.[k])
+  if (more.length) { const s = el('select', { ariaLabel: 'Add a property transition' }, el('option', { value: '', textContent: 'Add property transition…' }), ...more.map(k => el('option', { value: k, textContent: k }))); s.onchange = () => { if (s.value) put_(w => ({ ...w, props: { ...w.props, [s.value]: { time: 0.15, ...(w.time === undefined ? {} : (({ props: _, ...x }) => x)(w)) } } })) }; out.push(s) }
+  return out
 }
 
 // MARK: what it does when it is used
@@ -267,14 +289,20 @@ function doing(t: Target) {
   const by = opened(id); if (by.length) out.push(el('p', { className: 'about', textContent: `Target of ${by.slice(0, 3).map(n => n.name ?? n.class).join(', ')}${by.length > 3 ? ` and ${by.length - 3} more` : ''}.` }))
   return section('Interaction', out)
 }
+const LEAVES: Record<typeof FROM[number], string> = { Fade: 'Fade out', Scale: 'Scale down', Top: 'Slide to top', Bottom: 'Slide to bottom', Left: 'Slide to left', Right: 'Slide to right' }
 const MOVES: Record<typeof FROM[number], string> = { Fade: 'Fade', Scale: 'Scale up', Top: 'Slide from top', Bottom: 'Slide from bottom', Left: 'Slide from left', Right: 'Slide from right' }
-/** How it comes in with the window it is in. */
+/** How it comes in with the window it is in, and how it goes. */
 function animated(t: Target) {
-  const id = t.n.id!, now_ = () => whole(id)?.motion, m = now_(), set = (motion: Motion | null) => commit([{ op: 'set', id, motion }]), from = el('select', { ariaLabel: 'Open animation' }, el('option', { value: '', textContent: 'None' }), ...FROM.map(f => el('option', { value: f, textContent: MOVES[f] }))); from.value = m?.from ?? ''
-  from.onchange = () => set(from.value ? { time: 0.25, ...(from.value === 'Scale' ? { style: 'Back' } : {}), ...m, from: from.value as Motion['from'] } : null)
-  const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.value = m?.[k] ?? or; s.onchange = () => set({ ...m!, [k]: s.value }); return s }
-  refreshers.push(() => { from.value = now_()?.from ?? '' })
-  return section('Open animation', [field('Animation', from), ...(m ? [field('Time', number(() => now_()?.time ?? 0, v => { if (!scrubbing) set({ ...now_()!, time: v }) }, { glyph: 's', tip: 'Seconds', min: 0, max: 10, step: 0.05 })), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', 'Out')), m.from === 'Fade' && t.n.class !== 'CanvasGroup' && t.n.children?.some(isGui) ? el('p', { className: 'about', textContent: 'Fades only this element. To fade what is in it too, make it a CanvasGroup.' }) : null] : [])])
+  const id = t.n.id!, now_ = () => whole(id)?.motion, m = now_(), set = (motion: Motion | null) => commit([{ op: 'set', id, motion }])
+  const pick = (name: string, none: string, value: string, write: (v: string) => void) => { const s = el('select', { ariaLabel: name }, el('option', { value: '', textContent: none }), ...FROM.map(f => el('option', { value: f, textContent: (name === 'Open' ? MOVES : LEAVES)[f] }))); s.value = value; s.onchange = () => write(s.value); return s }
+  const out: (HTMLElement | null)[] = [field('Open', pick('Open', 'None', m?.from ?? '', v => set(v ? { time: 0.25, ...(v === 'Scale' ? { style: 'Back' } : {}), ...now_(), from: v as Motion['from'] } : null)))]
+  if (m) {
+    out.push(...easing(now_, v => set({ ...now_()!, ...v, ...(v.delay ? {} : { delay: undefined }) } as Motion)))
+    out.push(field('Close', pick('Close', 'As it opens', m.close ? m.close.from ?? m.from : '', v => { const { close: was, ...w } = now_()!; set(v ? { ...w, close: { time: w.time, style: 'Quad', direction: 'In', ...was, from: v as Motion['from'] } } : w) })))
+    if (m.close) out.push(...easing(() => now_()?.close, v => { const w = now_()!; set({ ...w, close: { ...(w.close?.from ? { from: w.close.from } : {}), ...v } }) }, 'In'))
+    if ((m.from === 'Fade' || m.close?.from === 'Fade') && t.n.class !== 'CanvasGroup' && t.n.children?.some(isGui)) out.push(el('p', { className: 'about', textContent: 'Fades only this element. To fade what is in it too, make it a CanvasGroup.' }))
+  }
+  return section('Open and close', out)
 }
 
 // MARK: what changes an element from inside it

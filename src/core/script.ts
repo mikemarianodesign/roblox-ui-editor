@@ -5,7 +5,7 @@ import { type Links, type Path, expand, inside } from './components.ts'
 import type { Doc } from './edits.ts'
 import { luaString } from './export.ts'
 import { range, snapped, tabs, windows } from './live.ts'
-import { isButton, type Motion, type Node } from './model.ts'
+import { going, isButton, type Motion, type Node } from './model.ts'
 
 export const SCRIPT = 'Interactions'
 /** The tag of a button that is selected, which :Selected goes by. */
@@ -27,7 +27,7 @@ export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | unde
   const nodes = [root, ...inside(root)], acting = nodes.filter(n => n.interaction)
   const wanted = new Set([...acting.map(n => n.interaction!.target), ...doc.screens.filter(s => s.id !== root.id).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)].map(n => n.interaction?.target) }), ...(doc.links as Links | undefined)?.in ?? []].filter((id): id is string => id !== undefined))
   const mine = [...wanted].filter(id => nodes.some(n => n.id === id)); if (!acting.length && !mine.length) return null
-  const moving = windows([root], mine), far = ways(doc), motion = (n: Node) => { const m = n.motion as Motion; return { at: path(n.id!), from: m.from, time: m.time, style: m.style ?? 'Quad', direction: m.direction ?? 'Out' } }
+  const moving = windows([root], mine), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
   /** Where a button leads: in this screen, or by way of another one. */
   const to = (id: string) => { const p = path(id); if (p) return { to: p }; const f = far.get(id); return f && { screen: f[0], to: f.slice(1) } }
   const rows = tabs([root]).map(r => r.flatMap(t => { const x = to(t.interaction!.target!); return x ? [{ at: path(t.id!), ...x }] : [] })).filter(r => r.length)
@@ -131,88 +131,103 @@ local function run(gui)
 		end
 	end
 
-	-- How one element comes in and goes: which properties, and where they start from.
+	-- How one element comes in and goes: which properties, and where they are when it is not there.
+	local AWAY = {
+		Left = UDim2.fromScale(-1, 0),
+		Right = UDim2.fromScale(1, 0),
+		Top = UDim2.fromScale(0, -1),
+		Bottom = UDim2.fromScale(0, 1),
+	}
+	local function duration(way)
+		return way.time + way.delay
+	end
 	local function mover(m)
-		local on = find(gui, m.at)
-		if not on then
+		local element = find(gui, m.at)
+		if not element then
 			return nil
 		end
-		local props = {}
-		if m.from == "Scale" then
-			on = on:FindFirstChildOfClass("UIScale") or (function()
-				local scale = Instance.new("UIScale")
+		local scale = nil
+		if m.open.from == "Scale" or m.close.from == "Scale" then
+			scale = element:FindFirstChildOfClass("UIScale")
+			if not scale then
+				scale = Instance.new("UIScale")
 				scale.Name = "OpenScale"
-				scale.Parent = on
-				return scale
-			end)()
-			props.Scale = function(v)
-				return v * 0.8
+				scale.Parent = element
 			end
-		elseif m.from == "Fade" then
-			local function gone()
+		end
+		-- The properties that this way of moving is about, each with its value away from rest.
+		local function gone(from)
+			if from == "Scale" then
+				return { Scale = function(v)
+					return v * 0.8
+				end }
+			elseif AWAY[from] then
+				return { Position = function(v)
+					return v + AWAY[from]
+				end }
+			end
+			local function clear()
 				return 1
 			end
-			if on:IsA("CanvasGroup") then
-				props.GroupTransparency = gone
-			else
-				props.BackgroundTransparency = gone
-				if on:IsA("TextLabel") or on:IsA("TextButton") or on:IsA("TextBox") then
-					props.TextTransparency = gone
-				elseif on:IsA("ImageLabel") or on:IsA("ImageButton") then
-					props.ImageTransparency = gone
-				end
+			if element:IsA("CanvasGroup") then
+				return { GroupTransparency = clear }
+			elseif element:IsA("TextLabel") or element:IsA("TextButton") or element:IsA("TextBox") then
+				return { BackgroundTransparency = clear, TextTransparency = clear }
+			elseif element:IsA("ImageLabel") or element:IsA("ImageButton") then
+				return { BackgroundTransparency = clear, ImageTransparency = clear }
 			end
-		else
-			local away = if m.from == "Left" then UDim2.fromScale(-1, 0)
-				elseif m.from == "Right" then UDim2.fromScale(1, 0)
-				elseif m.from == "Top" then UDim2.fromScale(0, -1)
-				else UDim2.fromScale(0, 1)
-			props.Position = function(v)
-				return v + away
-			end
+			return { BackgroundTransparency = clear }
+		end
+		local opening, closing = gone(m.open.from), gone(m.close.from)
+		local names = table.clone(opening)
+		for name in closing do
+			names[name] = true
+		end
+		local function owner(name)
+			return if name == "Scale" then scale else element
 		end
 
 		local rest = nil
-		local tween = nil
+		local tweens = {}
 		local self = {}
+		local function halt()
+			for _, tween in tweens do
+				tween:Cancel()
+			end
+			table.clear(tweens)
+		end
 		-- Remember how it is at rest, and put it at the start.
 		function self.begin(open)
-			if tween then
-				tween:Cancel()
-				tween = nil
-			end
+			halt()
 			if rest then
 				return
 			end
 			rest = {}
-			for name, start in props do
-				local value = on:GetStyled(name)
-				rest[name] = { value = value, own = on:IsPropertyModified(name), start = start(value) }
+			for name in names do
+				rest[name] = { value = owner(name):GetStyled(name), own = owner(name):IsPropertyModified(name) }
 			end
 			for name, r in rest do
-				on[name] = if open then r.start else r.value
+				owner(name)[name] = if open and opening[name] then opening[name](r.value) else r.value
 			end
 		end
 		function self.go(open)
-			local goal = {}
+			local way = if open then m.open else m.close
+			local info = TweenInfo.new(way.time, Enum.EasingStyle[way.style], Enum.EasingDirection[way.direction], 0, false, way.delay)
 			for name, r in rest do
-				goal[name] = if open then r.value else r.start
+				local goal = if not open and closing[name] then closing[name](r.value) else r.value
+				local tween = TweenService:Create(owner(name), info, { [name] = goal })
+				table.insert(tweens, tween)
+				tween:Play()
 			end
-			local info = if open then TweenInfo.new(m.time, Enum.EasingStyle[m.style], Enum.EasingDirection[m.direction]) else TweenInfo.new(m.time, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			tween = TweenService:Create(on, info, goal)
-			tween:Play()
 		end
 		-- Back to how it was, so that styles and other screen sizes still have a say in it.
 		function self.finish()
-			if tween then
-				tween:Cancel()
-				tween = nil
-			end
+			halt()
 			for name, r in rest or {} do
 				if r.own then
-					on[name] = r.value
+					owner(name)[name] = r.value
 				else
-					on:ResetPropertyToDefault(name)
+					owner(name):ResetPropertyToDefault(name)
 				end
 			end
 			rest = nil
@@ -225,12 +240,13 @@ local function run(gui)
 		if not w then
 			return
 		end
-		local parts, time = {}, 0
+		local parts, opens, closes = {}, 0, 0
 		for _, m in info.motion or {} do
 			local part = mover(m)
 			if part then
 				table.insert(parts, part)
-				time = math.max(time, m.time)
+				opens = math.max(opens, duration(m.open))
+				closes = math.max(closes, duration(m.close))
 			end
 		end
 		if w:GetAttribute("Open") == nil then
@@ -264,7 +280,7 @@ local function run(gui)
 			for _, part in parts do
 				part.go(open)
 			end
-			task.delay(time, function()
+			task.delay(if open then opens else closes, function()
 				if turn ~= mine then
 					return
 				end
