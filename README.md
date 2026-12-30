@@ -36,7 +36,7 @@ The key needs the Assets API system with Read and Write, and for places luau-exe
 
 ## Agents
 
-Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads.
+Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
 
 ```bash
 claude mcp add --transport http --scope user roblox-ui-web http://localhost:47620/mcp

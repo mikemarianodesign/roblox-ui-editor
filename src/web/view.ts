@@ -20,7 +20,7 @@ export const camera = { x: 0, y: 0, z: 1, fitted: true }
 
 // MARK: where everything is
 
-interface Seen { box: Box; /** To the device's pixels, from this one's own (with its turn) and from its parent's. */ m: DOMMatrix; pm: DOMMatrix }
+interface Seen { box: Box; /** What clips it, if something does. */ clip: Area | null; /** To the device's pixels, from this one's own (with its turn) and from its parent's. */ m: DOMMatrix; pm: DOMMatrix }
 let seen = new Map<string, Seen>(), roots: Box[] = []
 export const boxOf = (id: string) => seen.get(id)?.box
 const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
@@ -29,8 +29,12 @@ function place() {
 }
 function laid(screens: Node[], v: ReturnType<typeof view>) {
   const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
-  const walk = (b: Box, pm: DOMMatrix) => { const m = b.node.class === 'ScreenGui' ? pm : turned(b, pm); seen.set(b.node.id!, { box: b, m, pm }); for (const c of b.children) walk(c, m) }
-  for (const r of roots) walk(r, new DOMMatrix())
+  const walk = (b: Box, pm: DOMMatrix, clip: Area | null) => {
+    const m = b.node.class === 'ScreenGui' ? pm : turned(b, pm); seen.set(b.node.id!, { box: b, m, pm, clip })
+    if ((get(b.node, 'ClipsDescendants') || b.node.class === 'CanvasGroup') && m.b === 0) { const q = clip ?? b, x = Math.max(q.x, b.x), y = Math.max(q.y, b.y); clip = { x, y, w: Math.max(0, Math.min(q.x + q.w, b.x + b.w) - x), h: Math.max(0, Math.min(q.y + q.h, b.y + b.h) - y) } }
+    for (const c of b.children) walk(c, m, clip)
+  }
+  for (const r of roots) walk(r, new DOMMatrix(), null)
   return { roots, seen }
 }
 const to = (m: DOMMatrix, p: P): P => { const q = m.transformPoint(p); return { x: q.x, y: q.y } }
@@ -109,7 +113,7 @@ function paint() {
 function world(c: CanvasRenderingContext2D, v: { w: number; h: number }) { const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h) }
 /** Where an image goes, while it has none. Not part of the design. */
 function blank(c: CanvasRenderingContext2D, s: Seen, z: number) {
-  const b = s.box; c.save(); c.transform(s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f)
+  const b = s.box; c.save(); if (s.clip) { c.beginPath(); c.rect(s.clip.x, s.clip.y, s.clip.w, s.clip.h); c.clip() } c.transform(s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f)
   c.fillStyle = '#ffffff1f'; c.strokeStyle = '#ffffff99'; c.lineWidth = 1 / z; c.setLineDash([4 / z, 4 / z]); c.fillRect(b.x, b.y, b.w, b.h); c.strokeRect(b.x, b.y, b.w, b.h)
   c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x + b.w, b.y + b.h); c.moveTo(b.x + b.w, b.y); c.lineTo(b.x, b.y + b.h); c.globalAlpha = 0.4; c.stroke(); c.restore()
 }

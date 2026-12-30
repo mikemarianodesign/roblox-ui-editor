@@ -15,7 +15,6 @@
   "GuiButton.PressHapticEffect",
   "GuiButton.Selected",
   "GuiButton.Style",
-  "GuiObject.Active",
   "GuiObject.BorderColor3",
   "GuiObject.BorderMode",
   "GuiObject.InputSink",

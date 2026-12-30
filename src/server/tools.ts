@@ -5,14 +5,15 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { describe, edits, find, howTo, outline, TOKEN_KINDS, type Said } from '../core/agent.ts'
+import { describe, edits, find, hidden, howTo, outline, revealed, TOKEN_KINDS, type Said } from '../core/agent.ts'
 import { DEVICES, DEVICE } from '../core/devices.ts'
 import { inside, slim } from '../core/components.ts'
 import { blank } from '../core/edits.ts'
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { LOCAL, localId, resolved, used, type Picture } from '../core/images.ts'
 import { CLASSES, DEFAULTS, ENUMS, STATES } from '../core/model.ts'
-import { instructions } from './instructions.ts'
+import { grouped } from '../core/review.ts'
+import { GUIDE, instructions, type Topic } from './instructions.ts'
 import { SHAPES, type Shape } from './maker.ts'
 import type { Jobs, Page } from './page.ts'
 import type { Sync } from './sync.ts'
@@ -23,7 +24,7 @@ const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, da
 /** Shorter than any agent's own limit on a call. */
 const PATIENCE = 40
 
-export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () => { family: string; weights: number[] }[]): McpServer {
+export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (name: string, to: string) => { name: string }, fonts: () => { family: string; weights: number[] }[]): McpServer {
   const { store, library, settings } = work
   const mcp = new McpServer({ name: 'roblox-ui-web', version: '0.1.0' }, { instructions })
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
@@ -36,10 +37,15 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () 
   const slow = async (work: Promise<any[]>, what: string) => { const id = jobs.start(work); return finished(id, await jobs.wait(id, PATIENCE), what) }
   const finished = (id: string, end: { value?: unknown; error?: string } | null, what: string) => { if (!end) return [text(`${what} Not done yet: call job_status with ${id}.`)]; if (end.error) throw new Error(end.error); return end.value as any[] }
 
+  const TOPICS = Object.keys(GUIDE) as [Topic, ...Topic[]]
+  tool('guide', 'How to build here. Call it once, without a topic, before you make or change anything: value formats, newer Roblox properties, fitting every screen, popups, tokens, styles, variants, components, copying between files, images and sending to Roblox.', { topic: z.enum(TOPICS).optional() }, a => a.topic ? GUIDE[a.topic as Topic] : TOPICS.map(t => `# ${t}\n${GUIDE[t]}`).join('\n\n'), LOOK)
   tool('list_files', 'The person\'s files, the newest first, and which one they have open.', {}, () => ({ open: page.showing || null, files: store.list().map(f => f.name) }), LOOK)
   tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(80), empty: z.boolean().optional() }, a => { const s = store.create(a.name, a.empty ? { version: 1, screens: [] } : blank()); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.\n${outline(s.doc.screens)}` })
   tool('open_file', 'Show a file in the browser. The other tools then use it by default.', { name: z.string() }, a => { const s = store.read(a.name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${describe(s.doc, 3)}` })
-  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have.', { name: FILE }, a => { const s = store.duplicate(at(a.name).name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.` })
+  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have. To keep a copy of the old one and go on in the original, give stay.', { name: FILE, to: z.string().max(80).optional().describe('What to call the copy.'), stay: z.boolean().optional().describe('Keep the original open.') }, a => {
+    const was = page.showing, from = at(a.name).name, s = store.duplicate(from, a.to), open = a.stay ? was || from : s.name; page.showing = open; page.tell({ type: 'open', name: open }); return `Made “${s.name}”. “${open}” is open.`
+  })
+  tool('rename_file', 'Give a file another name.', { file: FILE, name: z.string().min(1).max(80) }, a => { const from = at(a.file).name, open = page.showing === from, s = rename(from, a.name); if (open) page.tell({ type: 'open', name: s.name }); return `“${from}” is now “${s.name}”.` })
 
   tool('get_document', 'A file: its tokens, queries, styles and components, then its screens, one line for each instance: class, name, #id and what is set. What is in an instance of a component is listed with the component.', { file: FILE, element: z.string().optional().describe('Only this one and what is in it.'), depth: z.number().int().min(0).max(50).optional() },
     a => { const s = at(a.file), one = a.element ? find(s.doc, a.element) : null; return `“${s.name}”\n${one ? outline([one], a.depth, s.doc) : describe(s.doc, a.depth)}` }, LOOK)
@@ -51,8 +57,8 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () 
   tool('list_fonts', 'The font families the preview can show, with their weights.', {}, () => fonts().map(f => `${f.family} ${f.weights.join(' ')}`).join('\n'), LOOK)
 
   const PROPS = z.record(z.string(), z.any()), MOVE = z.object({ time: z.number(), style: z.string().optional(), direction: z.string().optional() }).strict()
-  const NODE: z.ZodType = z.lazy(() => z.object({ class: z.string().optional(), component: z.string().optional().describe('Make an instance of this component, instead of giving class and children.'), name: z.string().max(100).optional(), id: z.string().optional(), props: PROPS.optional(), styles: z.array(z.string()).optional(), when: z.record(z.string(), PROPS).optional().describe('What is different in a variant: {":Hover":{…},"@Short":{…}}.'), transition: MOVE.optional(), children: z.array(NODE).optional() }).strict())
-  tool('apply_edits', 'Change a file: all of these, or none if one is wrong. One call is one undo step for the person. ops: add {in, node, before?}, set {id, props?, name?} (null puts a property back to its default), move {id, in?, before?}, duplicate {id, name?, newId?}, delete {id}, component {id, name} (turn an element into a component, with an instance in its place), detach {id} (an instance back into plain elements), token {name, kind, value}, query {name, MinSize?, MaxSize?}. set can also take when (a variant such as ":Hover" or "@Short", which the props are then for), styles and transition. It answers with the ids of what was added.', {
+  const NODE: z.ZodType = z.lazy(() => z.object({ class: z.string().optional(), component: z.string().optional().describe('Make an instance of this component, instead of giving class and children.'), name: z.string().max(100).optional(), id: z.string().optional(), props: PROPS.optional(), parts: z.record(z.string(), PROPS).optional().describe('Of an instance: what is different in it, by name or path: {"Label":{"Text":"Sound"}}.'), styles: z.array(z.string()).optional(), when: z.record(z.string(), PROPS).optional().describe('What is different in a variant: {":Hover":{…},"@Short":{…}}.'), transition: MOVE.optional(), children: z.array(NODE).optional() }).strict())
+  tool('apply_edits', 'Change a file: all of these, or none if one is wrong. One call is one undo step for the person. ops: add {in, node, before?}, set {id, props?, name?} (null puts a property back to its default), move {id, in?, before?}, duplicate {id, name?, newId?} (lands right after it), delete {id}, copy {from, id, in?} (from another file, with what it uses), theme {from, replace?} (another file\'s tokens, styles, queries and components), convert {id, to} (another class), component {id, name} (turn an element into a component, with an instance in its place), detach {id} (an instance back into plain elements), token {name, kind, value, link?}, query {name, MinSize?, MaxSize?}. set can also take when (a variant such as ":Hover" or "@Short", which the props are then for), styles and transition. It answers with the ids of what was added.', {
     file: FILE, note: z.string().max(120).optional().describe('A few words the person sees, such as "Added the shop grid".'),
     edits: z.array(z.discriminatedUnion('op', [
       z.object({ op: z.literal('add'), in: z.string().optional().describe('The parent: id, name or path. Leave out for a ScreenGui.'), to: z.enum(['components', 'styles']).optional().describe('Add a component, or a style (class: what it is for; name; props; when; children: modifiers), instead of an element.'), before: z.string().optional().describe('The sibling to go in front of. Default: last.'), node: NODE }).strict(),
@@ -60,27 +66,33 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () 
       z.object({ op: z.literal('move'), id: z.string(), in: z.string().optional(), before: z.string().optional() }).strict(),
       z.object({ op: z.literal('duplicate'), id: z.string(), name: z.string().optional(), newId: z.string().optional() }).strict(),
       z.object({ op: z.literal('delete'), id: z.string() }).strict(),
+      z.object({ op: z.literal('copy'), from: z.string().describe('The other file.'), id: z.union([z.string(), z.array(z.string()).min(1)]).describe('What to copy there: ids, names or paths.'), in: z.string().optional().describe('The parent here. Leave out for a ScreenGui, a style or a component.'), before: z.string().optional(), name: z.string().max(100).optional() }).strict(),
+      z.object({ op: z.literal('theme'), from: z.string(), replace: z.boolean().optional().describe('Tokens in both files take the other file\'s values.') }).strict(),
+      z.object({ op: z.literal('convert'), id: z.string(), to: z.string() }).strict(),
       z.object({ op: z.literal('component'), id: z.string(), name: z.string().max(100) }).strict(),
       z.object({ op: z.literal('detach'), id: z.string() }).strict(),
-      z.object({ op: z.literal('token'), name: z.string(), kind: z.enum(TOKEN_KINDS).optional(), value: z.any().optional(), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
+      z.object({ op: z.literal('token'), name: z.string(), kind: z.enum(TOKEN_KINDS).optional(), value: z.any().optional(), link: z.boolean().optional().describe('Everything in the file that has this value now takes the token.'), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
       z.object({ op: z.literal('query'), name: z.string(), MinSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when the ScreenGui is at least this [width, height]; 0 for either.'), MaxSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when it is smaller than this [width, height]; 0 for no limit.'), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
     ])).min(1).max(500),
   }, a => {
-    const s = at(a.file), r = edits(s.doc, a.edits as Said[])
+    const s = at(a.file), r = edits(s.doc, a.edits as Said[], file => store.read(file).doc)
     for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
     if (r.edits.length) store.edit(s.name, r.edits)
     if (a.note && page.showing === s.name) page.say(a.note)
-    return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}`
+    return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`
   })
 
-  tool('get_screenshot', `What a file looks like on one or more devices, with a list of what is wrong there: text that does not fit, things cut off or under a notch, buttons too small to tap. Devices: ${DEVICES.map(d => `${d.id} (${d.name}, ${d.w} × ${d.h})`).join(', ')}.`, {
-    file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up. A component by its name or id is shown on its own.'), state: z.enum(STATES).optional().describe('Show the buttons in this state, or only the element if one is given.'), guides: z.boolean().optional().describe('Draw the safe area and Roblox\'s own buttons. Default true, except close up.'),
+  tool('get_screenshot', `What a file looks like on one or more devices, with a list of what is wrong there: text that does not fit, things cut off or under a notch, text too small to read, buttons too small to tap. show and hide are for this picture only: use them for popups, tabs and screens that are off. Devices: ${DEVICES.map(d => `${d.id} (${d.name}, ${d.w} × ${d.h})`).join(', ')}.`, {
+    file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up, also if it is hidden. A component by its name or id is shown on its own.'), show: z.array(z.string()).optional().describe('Show these as if they were on, with what they are in.'), hide: z.array(z.string()).optional().describe('Leave these out, such as the page another tab has.'), screen: z.string().optional().describe('Only this ScreenGui, also if it is off.'), state: z.enum(STATES).optional().describe('Show the buttons in this state, or only the element if one is given.'), guides: z.boolean().optional().describe('Draw the safe area and Roblox\'s own buttons. Default true, except close up.'),
   }, async a => {
     const s = at(a.file), devices = (a.devices ?? ['iphone_16_pro', 'hd_1080']).map((d: string) => { const [id, up] = d.split(':'); const v = DEVICE[id!]; if (!v) throw new Error(`There is no device ${id}. These are: ${DEVICES.map(x => x.id).join(', ')}`); if (up && !v.port) throw new Error(`${v.name} is not held upright`); return { id: v.id, upright: !!up } })
     const el = a.element ? find(s.doc, a.element).id! : null, component = el && s.doc.components?.find(c => [c, ...inside(c)].some(x => x.id === el.split('/')[0]))?.id
     if (el && s.doc.styles?.some(x => x.id === el)) throw new Error('A style has no looks of its own: take an element that has it')
-    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc: s.doc, devices, element: el, component: component ?? null, state: a.state ?? null, guides: a.guides ?? !a.element }, 45)
-    return shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])
+    const only = a.screen ? find(s.doc, a.screen) : null; if (only && only.class !== 'ScreenGui') throw new Error(`${a.screen} is not a ScreenGui`)
+    const own = el && !component ? el : null, doc = revealed(s.doc, [...(a.show ?? []), ...(only ? [only.id!] : []), ...(own ? [own] : [])], a.hide ?? [], only?.id ?? own ?? undefined), gone = el ? [] : hidden(doc)
+    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc, devices, element: el, component: component ?? null, state: a.state ?? null, guides: a.guides ?? !a.element }, 45)
+    for (const x of shots) x.problems = grouped(x.problems)
+    return [...(gone.length ? [text(`Hidden here: ${gone.slice(0, 12).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])]
   }, LOOK)
 
   tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)
@@ -125,7 +137,7 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () 
     if (r.without.length && !a.without_images) throw new Error(`${r.without.length} images are not on Roblox yet: ${r.without.map(id => library.has(id) ? library.get(id).name : id).join(', ')}. Use upload_images first, or without_images to leave them out.`)
     const dir = join(store.folder, 'Exports'), path = join(dir, `${s.name}${a.screen ? ` ${roots[0]!.name!.replace(/[/\\:*?"<>|\0]/g, ' ')}` : ''}.${format}`); mkdirSync(dir, { recursive: true })
     writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.doc) : format === 'rbxlx' ? toRbxlx(r.doc) : toLuau(r.doc))
-    return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}`
+    return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}${roots.some(x => x.props?.Enabled === false) ? ` These start with Enabled off: ${roots.filter(x => x.props?.Enabled === false).map(x => x.name).join(', ')}.` : ''}${format !== 'luau' && s.doc.tokens?.length ? ' Each ScreenGui has a StyleSheet called Styles; the tokens are its attributes, so a color can be changed there too. Change it here as well, or the next export undoes it.' : ''}`
   })
   tool('sync', 'Send a file to Roblox without Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['place', 'packages']) }, async a => {
     const s = at(a.file), st = await sync.state(s.name), free = settings.now.syncs

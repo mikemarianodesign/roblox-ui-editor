@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { edits, find, findAll, outline, type Said } from '../src/core/agent.ts'
+import { edits, find, findAll, hidden, outline, revealed, type Said } from '../src/core/agent.ts'
 import { apply, index, shown, type Doc } from '../src/core/edits.ts'
 import { layoutScreen } from '../src/core/layout.ts'
-import { review } from '../src/core/review.ts'
+import { grouped, review } from '../src/core/review.ts'
+import { GUIDE, instructions } from '../src/server/instructions.ts'
 import type { Node } from '../src/core/model.ts'
 import { resolved, used } from '../src/core/images.ts'
 import { bleed, clearness, decode, encode, measure, shrink, trim, type Raster } from '../src/server/png.ts'
@@ -15,6 +16,7 @@ const names = (d: Doc, id: string) => shown(index(d).get(id)!.node).map(n => n.n
 
 test('elements are found by id, by name and by path', () => {
   const d = base(); assert.equal(find(d, 'a').id, 'a'); assert.equal(find(d, 'List').id, 'list'); assert.equal(find(d, 'Other/A').id, 'a2'); assert.equal(find(d, 'Shop/List/A').id, 'a')
+  assert.equal(find(d, 'Shop/B').id, 'b', 'a level left out'); assert.equal(find(d, 's/B').id, 'b'); assert.throws(() => find(d, 'Shop/A'), /2 elements.*a \(Shop\/List\/A\)/); assert.throws(() => find(d, 'Nope/A'), /There is Shop\/List\/A/)
   assert.throws(() => find(d, 'A'), /2 elements are called A/); assert.throws(() => find(d, 'Nope'), /no element Nope/)
 })
 test('an agent\'s edits come out as plain edits, in order, with a sane start', () => {
@@ -72,4 +74,49 @@ test('an agent shares and varies: a component, a style, a state and a query', ()
   assert.throws(() => run({ op: 'delete', id: 'Two/Buy' }), /part of an instance/)
   assert.throws(() => run({ op: 'set', id: 'Two', styles: ['Nope'] }), /no style Nope/)
   run({ op: 'detach', id: 'Two' }); assert.equal(doc.screens[0]!.children!.find(n => n.name === 'Two')!.children![0]!.props!.Text, '$9')
+})
+
+test('the instructions are short enough to arrive whole, and lead to the guide', () => {
+  assert.ok(instructions.length < 2000, `${instructions.length} characters`); assert.match(instructions, /FIRST call guide/)
+  const all = Object.values(GUIDE).join(' '); for (const x of ['"token"', ':Hover', '"component"', '"copy"', 'UIShadow', 'show']) assert.ok(all.includes(x), x)
+})
+test('a copy from another file brings what it uses', () => {
+  const from: Doc = { version: 1, tokens: [{ name: 'Main', kind: 'Color3', value: '#ff0000' }, { name: 'Unused', kind: 'number', value: 1 }], queries: [{ name: 'Short', MaxSize: [100000, 500] }], styles: [{ class: 'TextButton', id: 'st', name: 'Primary', props: { BackgroundColor3: { token: 'Main' } } }],
+    components: [{ class: 'Frame', id: 'card', name: 'Card', children: [{ class: 'TextButton', id: 'cb', name: 'Buy', styles: ['st'] }] }],
+    screens: [{ class: 'ScreenGui', id: 's', name: 'Shop', children: [{ class: 'Frame', id: 'w', name: 'Window', when: { '@Short': { Visible: false } }, children: [{ class: 'Frame', id: 'one', name: 'One', component: 'card', over: { cb: { props: { Text: 'Hi' } } } }] }] }] }
+  const read = (f: string) => { if (f !== 'Old') throw new Error(`There is no file called ${f}`); return from }
+  const r = edits(base(), [{ op: 'token', name: 'Main', kind: 'Color3', value: '#00ff00' }, { op: 'copy', from: 'Old', id: 'Window', in: 'List', before: 'b' }], read)
+  assert.deepEqual(names(r.doc, 'list'), ['A', 'Window', 'B']); assert.equal(find(r.doc, 'List/Window/One/Buy').props!.Text, 'Hi'); assert.notEqual(find(r.doc, 'Window').id, 'w')
+  assert.deepEqual(r.doc.tokens, [{ name: 'Main', kind: 'Color3', value: '#00ff00' }]); assert.match(r.notes.join(), /already had Main/); assert.equal(r.doc.styles!.length, 1); assert.equal(r.doc.queries!.length, 1)
+  const again = edits(r.doc, [{ op: 'copy', from: 'Old', id: 'Shop' }, { op: 'theme', from: 'Old', replace: true }], read).doc
+  assert.equal(again.screens.length, 2); assert.equal(again.components!.length, 1); assert.deepEqual(again.tokens!.map(t => t.value), ['#ff0000', 1])
+  assert.equal(edits(base(), [{ op: 'copy', from: 'Old', id: 'Card' }], read).doc.components!.length, 1)
+  assert.throws(() => edits(base(), [{ op: 'copy', from: 'New', id: 'x' }], read), /no file called New/); assert.throws(() => edits(base(), [{ op: 'copy', from: 'Old', id: 'One/Buy', in: 'List' }], read), /part of an instance there/)
+})
+test('hidden things can be looked at without opening them in the file', () => {
+  const d: Doc = { version: 1, queries: [{ name: 'Short', MaxSize: [100000, 500] }], screens: [{ class: 'ScreenGui', id: 's', name: 'Shop', props: { Enabled: false }, children: [{ class: 'Frame', id: 'p', name: 'Popup', props: { Visible: false }, when: { '@Short': { Visible: false } }, children: [{ class: 'Frame', id: 'x', name: 'Inner' }] }, { class: 'Frame', id: 'e', name: 'Eggs' }] }, { class: 'ScreenGui', id: 't', name: 'Hud' }] }, was = structuredClone(d)
+  assert.deepEqual(hidden(d), ['Shop']); const r = revealed(d, ['Inner'], ['Eggs'], 'x')
+  assert.deepEqual(d, was, 'the file is as it was'); assert.deepEqual(r.screens.map(s => s.name), ['Shop']); assert.equal(r.screens[0]!.props!.Enabled, true); assert.equal(find(r, 'p').props!.Visible, true); assert.equal(find(r, 'p').when!['@Short']!.Visible, true); assert.equal(find(r, 'e').props!.Visible, false)
+})
+test('an element can change its class, a path can start at an id, and a token has a hint', () => {
+  const r = edits(base(), [{ op: 'set', id: 'list', props: { BackgroundColor3: '#112233' } }, { op: 'convert', id: 'list', to: 'ScrollingFrame' }, { op: 'convert', id: 'o/A', to: 'TextLabel' }]), l = find(r.doc, 'list')
+  assert.equal(l.class, 'ScrollingFrame'); assert.equal(l.children!.length, 3); assert.equal(l.props!.BackgroundColor3, '#112233'); assert.equal(find(r.doc, 'a2').class, 'TextLabel'); assert.equal(r.doc.screens[0]!.children![0]!.id, 'list', 'where it was')
+  assert.throws(() => edits(base(), [{ op: 'set', id: 'a', props: { BackgroundColor3: '$Main' } }]), /\{"token":"Name"\}/); assert.throws(() => edits(base(), [{ op: 'convert', id: 'l', to: 'Frame' }]), /not an element/)
+})
+test('the check knows a popup covers what is behind it, and finds text too small for the screen', () => {
+  const words = () => 60, label = (id: string, props = {}): Node => ({ class: 'TextLabel', name: id, id, props: { Text: 'Day', TextSize: 16, FontFace: { family: 'BuilderSans' }, BackgroundTransparency: 1, Size: [0, 100, 0, 30], Position: [0, 300, 0, 200], ...props } })
+  const see = (children: Node[], kind: 'Computer' | 'Phone' = 'Phone', h = 500) => { const v = { w: 900, h, insets: { left: 0, right: 0, top: 0, bottom: 0 } } as any; return review([layoutScreen({ class: 'ScreenGui', id: 's', props: { ZIndexBehavior: 'Sibling' }, children }, v.w, v.h, v.insets, words)], { kind, ...v }, () => ({ w: 100, h: 100 })) }
+  const panel = (props = {}): Node => ({ class: 'Frame', name: 'P', id: 'p', props: { Size: [0, 400, 0, 200], Position: [0, 200, 0, 100], ...props } }), dim: Node = { class: 'TextButton', name: 'Dim', id: 'dim', props: { Text: '', AnchorPoint: [0.5, 0.5], Position: [0.5, 0, 0.5, 0], Size: [1, 400, 1, 400], BackgroundTransparency: 0.5 } }
+  assert.match(see([label('a'), label('b')]).join(), /runs over the text of a/); assert.deepEqual(see([label('a'), panel(), label('b')]), []); assert.deepEqual(see([label('a'), dim, label('b')]), [], 'a backdrop is meant to be larger than the screen')
+  assert.match(see([label('a'), panel({ BackgroundTransparency: 0.6 }), label('b')]).join(), /runs over/, 'seen through it')
+  assert.deepEqual(see([label('a', { TextSize: 13 })]), []); assert.match(see([label('a', { TextSize: 13 })], 'Computer', 1080).join(), /13 px, small to read here; 15/)
+  assert.deepEqual(grouped(['A #a: it has no image', 'B #b: it has no image', 'C #c: x']), ['2 elements (A #a, B #b): it has no image', 'C #c: x'])
+})
+
+test('an instance says what is different as it is added, a token takes over a color, and null leaves it to the style', () => {
+  const d = edits(base(), [{ op: 'token', name: 'Edge', kind: 'Color3', value: '#aabbcc' }, { op: 'add', to: 'styles', node: { class: 'TextLabel', name: 'Big', props: { TextSize: 40 } } },
+    { op: 'add', to: 'components', node: { class: 'Frame', name: 'Row', props: { BackgroundColor3: '#AABBCC' }, children: [{ class: 'Frame', name: 'Slider', children: [{ class: 'TextLabel', name: 'Value', styles: ['Big'], props: { Text: '1', TextSize: null as any, FontFace: null as any } }] }] } },
+    { op: 'add', in: 'List', node: { component: 'Row', name: 'Sound', class: undefined as any, parts: { Value: { Text: '90%', TextColor3: '#aabbcc' } } } }, { op: 'token', name: 'Edge', link: true }]).doc
+  const v = find(d, 'Sound/Value'), row = d.components![0]!; assert.equal(v.props!.Text, '90%'); assert.deepEqual(v.props!.TextColor3, { token: 'Edge' }); assert.deepEqual(row.props!.BackgroundColor3, { token: 'Edge' })
+  assert.ok(!('TextSize' in row.children![0]!.children![0]!.props!)); assert.ok(!('FontFace' in row.children![0]!.children![0]!.props!)); assert.throws(() => edits(d, [{ op: 'add', in: 'List', node: { component: 'Row', class: undefined as any, parts: { Nope: { Text: 'x' } } } }]), /no element/)
 })

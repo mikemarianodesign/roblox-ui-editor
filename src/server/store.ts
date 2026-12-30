@@ -54,7 +54,7 @@ export class Store {
 
   private free(name: string) { let n = name, i = 2; while (existsSync(this.path(n))) n = `${name} ${i++}`; return n }
   create(name = 'Untitled', doc: Doc = blank()): Snapshot { const n = this.free(name.trim() || 'Untitled'); this.write(n, parse(structuredClone(doc))); this.tell({ type: 'files' }); return this.read(n) }
-  duplicate(name: string): Snapshot { return this.create(`${name} copy`, this.at(name).doc) }
+  duplicate(name: string, to = `${name} copy`): Snapshot { return this.create(to, this.at(name).doc) }
   rename(name: string, to: string): Snapshot {
     to = to.trim(); this.save(name)
     const from = this.path(name), dest = this.path(to)

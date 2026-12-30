@@ -63,7 +63,7 @@ export const ENUMS: Record<string, Record<string, number>> = {
 
 const GUI: Record<string, Kind> = {
   Position: 'UDim2', Size: 'UDim2', AnchorPoint: 'Vector2', Rotation: 'float', AutomaticSize: 'Enum.AutomaticSize', SizeConstraint: 'Enum.SizeConstraint',
-  LayoutOrder: 'int', ZIndex: 'int', Visible: 'bool', Interactable: 'bool', ClipsDescendants: 'bool', BackgroundColor3: 'Color3', BackgroundTransparency: 'float', BorderSizePixel: 'int',
+  LayoutOrder: 'int', ZIndex: 'int', Visible: 'bool', Interactable: 'bool', Active: 'bool', ClipsDescendants: 'bool', BackgroundColor3: 'Color3', BackgroundTransparency: 'float', BorderSizePixel: 'int',
 }
 const TEXT: Record<string, Kind> = {
   Text: 'string', RichText: 'bool', TextSize: 'float', TextColor3: 'Color3', TextTransparency: 'float', FontFace: 'Font', TextWrapped: 'bool', TextScaled: 'bool', LineHeight: 'float',
@@ -123,7 +123,7 @@ export interface When { query?: string; state?: State }
 export function parseWhen(key: string): When | null { const m = /^(?:@([A-Za-z]\w*))?(?::(Hover|Press|NonInteractable))?$/.exec(key); return m && key ? { ...(m[1] ? { query: m[1] } : {}), ...(m[2] ? { state: m[2] as State } : {}) } : null }
 export const whenKey = (w: When) => `${w.query ? `@${w.query}` : ''}${w.state ? `:${w.state}` : ''}`
 /** What a style, a variant or a token cannot set. */
-export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'TextBox' && k === 'Text' || k === 'Interactable'
+export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'TextBox' && k === 'Text' || k === 'Interactable' || k === 'Active'
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num), hex = (v: unknown) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 const seq = (v: unknown, ok: (x: unknown) => boolean) => Array.isArray(v) && v.length >= 2 && v.length <= 20 && v.every((k, i) => Array.isArray(k) && k.length === 2 && num(k[0]) && ok(k[1]) && (i ? k[0] >= v[i - 1][0] : k[0] === 0)) && v.at(-1)[0] === 1

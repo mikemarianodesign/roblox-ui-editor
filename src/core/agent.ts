@@ -1,18 +1,25 @@
 // What an agent says, made into edits. It may name elements instead of using ids, and leaves out what Studio would get wrong.
 
-import { componentize, detach, expand } from './components.ts'
-import { apply, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type TokenKind } from './edits.ts'
-import { CLASSES, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Transition, type Value } from './model.ts'
+import { bring, carried, componentize, detach, expand, type Pack } from './components.ts'
+import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
+import { CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Transition, type Value } from './model.ts'
 
+/** An instance can say at once what is different about its parts: {"Label":{"Text":"Sound"}}. Null leaves a property to its style or to Roblox. */
+export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<string, Value | null>>; children?: Said1[] }
 export type Said =
-  | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Node }
+  | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
   | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; name?: string }
   | { op: 'move'; id: string; in?: string; before?: string }
   | { op: 'duplicate'; id: string; name?: string; newId?: string }
   | { op: 'delete'; id: string }
+  /** From another file, with what it uses. */
+  | { op: 'copy'; from: string; id: string | string[]; in?: string; before?: string; name?: string }
+  /** Another file's tokens, queries, styles and components. With replace, tokens in both take its values. */
+  | { op: 'theme'; from: string; replace?: boolean }
+  | { op: 'convert'; id: string; to: string }
   | { op: 'component'; id: string; name: string }
   | { op: 'detach'; id: string }
-  | { op: 'token'; name: string; kind?: TokenKind; value?: Value; rename?: string; remove?: boolean }
+  | { op: 'token'; name: string; kind?: TokenKind; value?: Value; rename?: string; remove?: boolean; /** Whatever has this value now takes the token. */ link?: boolean }
   | { op: 'query'; name: string; MinSize?: [number, number] | null; MaxSize?: [number, number] | null; rename?: string; remove?: boolean }
 
 const HOW: Partial<Record<Kind, string>> = { UDim: '[scale, offset]', UDim2: '[xScale, xOffset, yScale, yOffset]', Vector2: '[x, y]', Color3: '"#rrggbb"', Rect: '[left, top, right, bottom]', Font: '{"family":"BuilderSans","weight":700}', ColorSequence: '[[0,"#rrggbb"],[1,"#rrggbb"]]', NumberSequence: '[[0,0],[1,1]]' }
@@ -29,7 +36,7 @@ export function findAll(doc: Doc, refs: string | string[]): Node[] {
   for (const ref of [refs].flat()) {
     if (!ref.includes('*')) { out.add(find(doc, ref)); continue }
     const all = new Map(everything(doc).flatMap(m => [...m])), parts = ref.split('/').map(p => new RegExp(`^${p.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)), was = out.size
-    for (const p of all.values()) { let at: typeof p | undefined = p, i = parts.length - 1; for (; i >= 0 && at && parts[i]!.test(at.node.name ?? at.node.class); i--) at = at.parent ? all.get(at.parent.id!) : undefined; if (i < 0) out.add(p.node) }
+    for (const p of all.values()) { let at: typeof p | undefined = p, i = parts.length - 1; for (; i >= 0 && at && (parts[i]!.test(at.node.name ?? at.node.class) || i === 0 && at.node.id === ref.split('/')[0]); i--) at = at.parent ? all.get(at.parent.id!) : undefined; if (i < 0) out.add(p.node) }
     if (out.size === was) throw new Error(`Nothing matches ${ref}`)
   }
   return [...out]
@@ -40,9 +47,14 @@ export function find(doc: Doc, ref: string): Node {
   // On a screen before in a component or a style of the same name.
   const all = maps.find(m => at(m).length) ?? maps[0]!, hits = at(all)
   if (hits.length === 1) return hits[0]!.node
-  throw new Error(hits.length ? `${hits.length} elements are called ${ref}: use one of these ids: ${hits.slice(0, 8).map(h => `${h.node.id} (${full(all, h.node.id!).join('/')})`).join(', ')}` : `There is no element ${ref}. get_document lists them.`)
+  // A level or two left out is fine, while only one fits.
+  const loose = (m: Map<string, Place>) => { const parts = ref.split('/'); return parts.length < 2 ? [] : [...m.values()].filter(p => { if ((p.node.name ?? p.node.class) !== parts.at(-1)) return false; let i = parts.length - 2; for (let q = p.parent && m.get(p.parent.id!); q && i >= 0; q = q.parent && m.get(q.parent.id!)) if ((q.node.name ?? q.node.class) === parts[i] || i === 0 && q.node.id === parts[0]) i--; return i < 0 }) }
+  if (!hits.length) for (const m of maps) { const near = loose(m); if (near.length === 1) return near[0]!.node; if (near.length) { hits.push(...near); break } }
+  const last = ref.split('/').at(-1)!, alike = hits.length ? [] : maps.flatMap(m => [...m.values()].filter(p => (p.node.name ?? p.node.class) === last).map(p => full(m, p.node.id!).join('/')))
+  if (alike.length) throw new Error(`There is no element ${ref}. There is ${alike.slice(0, 6).join(', ')}`)
+  throw new Error(hits.length ? `${hits.length} elements are called ${ref}: use one of these ids: ${hits.slice(0, 8).map(h => `${h.node.id} (${full(maps.find(m => m.get(h.node.id!) === h)!, h.node.id!).join('/')})`).join(', ')}` : `There is no element ${ref}. get_document lists them.`)
   function full(all: Map<string, Place>, id: string): string[] { const p = all.get(id)!; return [...(p.parent ? full(all, p.parent.id!) : []), p.node.name ?? p.node.class] }
-  function at(all: Map<string, Place>) { const parts = ref.split('/'); return [...all.values()].filter(p => { if ((p.node.name ?? p.node.class) !== parts.at(-1)) return false; const f = full(all, p.node.id!); return parts.every((x, i) => f[f.length - parts.length + i] === x) }) }
+  function at(all: Map<string, Place>) { const parts = ref.split('/'), top = parts.length > 1 ? all.get(parts[0]!) : undefined; if (top) return [...all.values()].filter(p => { let q: Place | undefined = p; for (let i = parts.length - 1; i > 0; i--) { if (!q || (q.node.name ?? q.node.class) !== parts[i]) return false; q = q.parent ? all.get(q.parent.id!) : undefined } return q === top }); return [...all.values()].filter(p => { if ((p.node.name ?? p.node.class) !== parts.at(-1)) return false; const f = full(all, p.node.id!); return parts.every((x, i) => f[f.length - parts.length + i] === x) }) }
 }
 /** The element itself and not a view of it, for what cannot be done inside an instance. */
 function real(doc: Doc, n: Node): Place { const p = index(doc).get(n.id!); if (!p) throw new Error(`${n.name ?? n.class} is part of an instance: change its component, or detach the instance first`); return p }
@@ -65,6 +77,7 @@ function started(doc: Doc, n: Node, parent: Node | null, at: number): Node {
   if (isButton(n) && stated(n)) p.AutoButtonColor ??= false
   if (isText(n)) { p.FontFace ??= { family: 'BuilderSans', weight: 500 }; if (p.TextSize === undefined && !p.TextScaled) p.TextSize = 18; p.Text ??= ''; p.TextColor3 ??= '#ffffff' }
   if (n.class === 'UIListLayout' || n.class === 'UIGridLayout') p.SortOrder ??= 'LayoutOrder'
+  for (const [k, v] of Object.entries(own)) if (v === null) delete p[k]
   // Not over what its styles say.
   for (const s of doc.styles ?? []) if (n.styles?.includes(s.id!)) for (const k of Object.keys(s.props ?? {})) if (!Object.hasOwn(own, k)) delete p[k]
   const out: Node = { ...n, props: p }; let i = 0
@@ -73,30 +86,55 @@ function started(doc: Doc, n: Node, parent: Node | null, at: number): Node {
   if (kids) { out.children = kids; out.children = kids.map(c => started(doc, c, out, isGui(c) ? ++i : 0)) }
   return out
 }
+/** Without the nulls, which were there to keep a start from being given. */
+function bare(n: Node): Node { const no = (p: Props) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null)); return { ...n, ...(n.props ? { props: no(n.props) } : {}), ...(n.when ? { when: Object.fromEntries(Object.entries(n.when).map(([k, p]) => [k, no(p)])) } : {}), ...(n.children ? { children: n.children.map(bare) } : {}) } }
+/** Every place that has the token's value, linked to it. */
+function linked(doc: Doc, t: Token): Edit[] {
+  const out: Edit[] = [], same = JSON.stringify(t.value).toLowerCase(), by = new Map(everything(doc).flatMap(m => [...m])), of = (id: string, cls: string, l: Layer) => {
+    for (const [when, p] of [[undefined, l.props], ...Object.entries(l.when ?? {})] as [string | undefined, Props | undefined][]) { const props = Object.fromEntries(Object.entries(p ?? {}).filter(([k, v]) => CLASSES[cls]?.[k] && fits(CLASSES[cls]![k]!, t) && !fixed(cls, k) && JSON.stringify(v).toLowerCase() === same).map(([k]) => [k, { token: t.name }])); if (Object.keys(props).length) out.push({ op: 'set', id, props, ...(when ? { when } : {}) }) }
+  }
+  for (const { node: n } of index(doc).values()) { of(n.id!, n.class, n); for (const [path, l] of Object.entries(n.over ?? {})) { const x = by.get(`${n.id}/${path}`); if (x) of(`${n.id}/${path}`, x.node.class, l) } }
+  return out
+}
 /** Whether it says anything of its own for a state. Roblox's own darkening would then come on top of that. */
 const stated = (l: Layer) => Object.keys(l.when ?? {}).some(k => parseWhen(k)?.state)
 const next = (p: Node | null) => Math.max(0, ...(p?.children ?? []).filter(isGui).map(c => (c.props?.LayoutOrder as number | undefined) ?? 0)) + 1
 
 /** What there is instead of a property that there is not. */
 function hint(m: string): string {
+  const bad = /: "\$?[A-Za-z]\w*" is not a (Color3|UDim2?|Vector2|Font|float|int)$/.exec(m); if (bad) return `. Give ${howTo(bad[1] as Kind)}, or for a token {"token":"Name"}`
   const x = /(\w+) has no (\w+)/.exec(m), has = x && Object.hasOwn(CLASSES, x[1]!) ? Object.keys(CLASSES[x[1]!]!) : null; if (!x || !has) return ''
   const by = Object.keys(CLASSES).filter(c => Object.hasOwn(CLASSES[c]!, x[2]!))
   return `${/^TextStroke/.test(x[2]!) ? '. For an outline add a UIStroke in it' : by.length ? `, which belongs to ${by.slice(0, 6).join(', ')}` : ''}. It has ${has.join(', ')}`
 }
 
-/** The edits, and the elements they made. Each sees what those before it did. */
-export function edits(doc: Doc, said: Said[]): { edits: Edit[]; made: { id: string; name: string }[]; doc: Doc } {
-  const out: Edit[] = [], made: { id: string; name: string }[] = []; let d = doc
+/** The same element as another class, with what both have. */
+function converted(n: Node, to: string): Node {
+  if (!Object.hasOwn(CLASSES, to) || !isGui({ class: to })) throw new Error(`${to} is not a class an element can have`)
+  if (n.component) throw new Error('This is an instance: detach it first')
+  const keep = (p: Props) => Object.fromEntries(Object.entries(p).filter(([k]) => Object.hasOwn(CLASSES[to]!, k) && CLASSES[to]![k] === CLASSES[n.class]![k]))
+  const { styles: _, when, ...rest } = structuredClone(n), w = Object.entries(when ?? {}).map(([k, p]) => [k, keep(p)] as const).filter(([, p]) => Object.keys(p).length)
+  return { ...rest, class: to, props: keep(n.props ?? {}), ...(n.name === n.class ? { name: to } : {}), ...(w.length ? { when: Object.fromEntries(w) } : {}) }
+}
+
+/** The edits, and the elements they made. Each sees what those before it did. `read` gives another file. */
+export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { edits: Edit[]; made: { id: string; name: string }[]; notes: string[]; doc: Doc } {
+  const out: Edit[] = [], notes: string[] = [], other = (file: string) => { if (!read) throw new Error('There are no other files here'); return read(file) }
+  /** What is in both by name but not the same is worth a word: this file's stays. */
+  const differ = (pack: Pack) => { const t = (pack.tokens ?? []).filter(t => d.tokens?.some(x => x.name === t.name && JSON.stringify(x.value) !== JSON.stringify(t.value))).map(t => t.name); if (t.length) notes.push(`This file already had ${t.join(', ')} with another value, which it keeps.`) }
+  const made: { id: string; name: string }[] = []; let d = doc
   const run = (e: Edit[]) => { if (e.length) { d = apply(d, e); out.push(...e) } }
   said.forEach((s, i) => {
     try {
       if (s.op === 'add') {
         const into = s.in === undefined ? null : find(d, s.in)
         if (!s.node) throw new Error('Give a node'); if (s.to && into) throw new Error('Give in or to, not both')
-        const said = plain(d, s.node), n = s.to === 'styles' || into && index(d).get(into.id!)?.in === 'styles' ? { ...said, ...(isButton(said) && stated(said) ? { props: { AutoButtonColor: false, ...said.props } } : {}) } : started(d, said, s.to ? null : into, next(into)), before = s.before === undefined ? undefined : find(d, s.before)
+        const parts: [Node, Record<string, Record<string, Value | null>>][] = [], take = (c: Said1): Node => { const { parts: p, children, ...rest } = c, out: Node = { ...rest, ...(children ? { children: children.map(take) } : {}) }; if (p) { if (c.component === undefined) throw new Error('parts is for an instance of a component; give children instead'); out.id ??= newId(); parts.push([out, p]) } return out }
+        const said = plain(d, take(s.node)), n = bare(s.to === 'styles' || into && index(d).get(into.id!)?.in === 'styles' ? { ...said, ...(isButton(said) && stated(said) ? { props: { AutoButtonColor: false, ...said.props } } : {}) } : started(d, said, s.to ? null : into, next(into))), before = s.before === undefined ? undefined : find(d, s.before)
         const ids = (c: Node) => { c.id ??= newId(); if (!/^[\w-]{1,40}$/.test(c.id)) throw new Error(`${JSON.stringify(c.id)} is not an id: use letters, digits, _ and -`); c.children?.forEach(ids) }; ids(n)
         run([{ op: 'add', node: n, parent: into?.id ?? null, ...(s.to ? { to: s.to } : {}), index: isGui(n) || !into ? undefined : 0 }])
         if (before) run(reorder(d, [n.id!], into && find(d, into.id!), before.id!))
+        for (const [c, p] of parts) for (const [path, props] of Object.entries(p)) for (const x of findAll(d, `${c.id}/${path}`)) run([{ op: 'set', id: x.id!, props: Object.fromEntries(Object.entries(props).map(([k, v]) => [k, v === null ? v : enumed(x.class, k, v)])) }])
         made.push({ id: n.id!, name: n.name ?? n.class })
       } else if (s.op === 'set') {
         for (const n of findAll(d, s.id)) run([{ op: 'set', id: n.id!, ...(s.when !== undefined ? { when: s.when } : {}), ...(s.styles !== undefined ? { styles: s.styles && s.styles.map(x => style(d, x)) } : {}), ...(s.transition !== undefined ? { transition: s.transition } : {}), ...(s.props ? { props: Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, v === null ? v : enumed(n.class, k, v)])) } : {}), ...(s.name !== undefined ? { name: s.name } : {}) }, ...(s.when && parseWhen(s.when)?.state && isButton(n) && n.props?.AutoButtonColor === undefined && !d.styles?.some(x => n.styles?.includes(x.id!) && x.props?.AutoButtonColor !== undefined) ? [{ op: 'set', id: n.id!, props: { AutoButtonColor: false } } as Edit] : [])])
@@ -111,15 +149,55 @@ export function edits(doc: Doc, said: Said[]): { edits: Edit[]; made: { id: stri
         const order = p ? shown(p) : d[top] ?? [], after = order[order.findIndex(x => x.id === n.id) + 1]
         run([{ op: 'add', node: c, parent: p?.id ?? null, ...(p ? {} : { to: top }) }]); if (isGui(n) || !p) run(reorder(d, [c.id!], p && find(d, p.id!), after?.id ?? null))
         made.push({ id: c.id!, name: c.name ?? c.class })
+      } else if (s.op === 'copy') {
+        const from = other(s.from), into = s.in === undefined ? null : find(d, s.in), all = index(from), before = s.before === undefined ? null : find(d, s.before).id!
+        for (const n of findAll(from, s.id)) {
+          const p = all.get(n.id!); if (!p) throw new Error(`${n.name ?? n.class} is part of an instance there: copy the instance, or its component`)
+          if (p.in === 'styles' || p.in === 'components' && !p.parent) { const pack: Pack = carried(from, [p.node]), whole = { ...pack, [p.in]: [...(pack[p.in] ?? []).filter(x => x.id !== n.id), p.node] }; differ(whole); run(bring(d, whole)); made.push({ id: n.id!, name: n.name ?? n.class }); continue }
+          const pack = carried(from, [p.node]); differ(pack); run(bring(d, pack))
+          const c = fresh(p.node); if (s.name) c.name = s.name
+          run([{ op: 'add', node: c, parent: into?.id ?? null, ...(isGui(c) || !into ? {} : { index: 0 }) }]); if (isGui(c) || !into) run(reorder(d, [c.id!], into && find(d, into.id!), before))
+          made.push({ id: c.id!, name: c.name ?? c.class })
+        }
+      } else if (s.op === 'theme') {
+        const from = other(s.from), { tokens, queries, styles, components } = from, pack: Pack = { ...(tokens ? { tokens } : {}), ...(queries ? { queries } : {}), ...(styles ? { styles } : {}), ...(components ? { components } : {}) }
+        if (!Object.keys(pack).length) throw new Error(`${s.from} has no tokens, queries, styles or components. Give it tokens first, or use copy for its elements`)
+        if (s.replace) for (const t of tokens ?? []) if (d.tokens?.some(x => x.name === t.name)) run([{ op: 'token', name: t.name, to: { kind: t.kind, value: t.value } }])
+        differ(pack); run(bring(d, pack))
+      } else if (s.op === 'convert') {
+        const p = real(d, find(d, s.id)), n = converted(p.node, s.to); if (p.in !== 'screens' && !p.parent) throw new Error('Only an element in a screen or in a component can change its class')
+        if (!isGui(p.node)) throw new Error(`A ${p.node.class} is not an element`)
+        const lost = Object.keys(p.node.props ?? {}).filter(k => !Object.hasOwn(n.props!, k)); if (lost.length || p.node.styles) notes.push(`${n.name ?? n.class} lost ${[...lost, ...(p.node.styles ? ['its styles'] : [])].join(', ')}.`)
+        run([{ op: 'delete', id: n.id! }, { op: 'add', node: n, parent: p.parent?.id ?? null, index: p.index }])
       } else if (s.op === 'delete') run([{ op: 'delete', id: find(d, s.id).id! }])
       else if (s.op === 'component') { const n = find(d, s.id), id = newId(); real(d, n); run(componentize(d, n.id!, s.name, id)); made.push({ id, name: s.name }) }
       else if (s.op === 'detach') run(detach(d, real(d, find(d, s.id)).node.id!))
-      else if (s.op === 'token') run([{ op: 'token', name: s.name, to: s.remove ? null : { ...(s.kind ? { kind: s.kind } : {}), ...(s.value !== undefined ? { value: s.value } : {}), ...(s.rename ? { name: s.rename } : {}) } }])
+      else if (s.op === 'token') run([{ op: 'token', name: s.name, to: s.remove ? null : { ...(s.kind ? { kind: s.kind } : {}), ...(s.value !== undefined ? { value: s.value } : {}), ...(s.rename ? { name: s.rename } : {}) } }]), s.link && run(linked(d, d.tokens!.find(t => t.name === (s.rename ?? s.name))!))
       else if (s.op === 'query') run([{ op: 'query', name: s.name, to: s.remove ? null : { ...(s.MinSize !== undefined ? { MinSize: s.MinSize } : {}), ...(s.MaxSize !== undefined ? { MaxSize: s.MaxSize && [s.MaxSize[0] || NO_MAX, s.MaxSize[1] || NO_MAX] } : {}), ...(s.rename ? { name: s.rename } : {}) } }])
       else throw new Error(`${JSON.stringify((s as any).op)} is not an op`)
-    } catch (e) { const m = (e as Error).message; throw new Error(`Edit ${i + 1} (${s.op}): ${m}${hint(m)}. Nothing was changed.`) }
+    } catch (e) { const m = (e as Error).message; throw new Error(`Edit ${i + 1} (${s.op}): ${(m + hint(m)).replace(/\.$/, '')}. Nothing was changed.`) }
   })
-  return { edits: out, made, doc: d }
+  return { edits: out, made, notes: [...new Set(notes)], doc: d }
+}
+
+/** The file as if these were showing, or not: for looking at a popup without opening it in the file. With `only`, no other ScreenGui is there. */
+export function revealed(doc: Doc, show: string[], hide: string[], only?: string): Doc {
+  let d = doc; const set = (n: Node, on: boolean) => {
+    if (n.class === 'ScreenGui') { d = apply(d, [{ op: 'set', id: n.id!, props: { Enabled: on } }]); return }
+    if (!isGui(n)) throw new Error(`${n.name ?? n.class} is a ${n.class}, which has no Visible`)
+    d = apply(d, [{ op: 'set', id: n.id!, props: { Visible: on } }, ...Object.entries(n.when ?? {}).filter(([, p]) => 'Visible' in p).map(([when]): Edit => ({ op: 'set', id: n.id!, when, props: { Visible: on } }))])
+  }
+  const up = (id: string): Node[] => { const all = everything(d)[0]!, out: Node[] = []; for (let p = all.get(id); p; p = p.parent ? all.get(p.parent.id!) : undefined) out.push(p.node); return out }
+  for (const n of findAll(d, hide)) set(n, false)
+  for (const n of findAll(d, show)) for (const p of up(n.id!)) if (off(p)) set(p, true)
+  if (only) { const s = up(only).at(-1); if (s) d = { ...d, screens: d.screens.filter(x => x.id === s.id) } }
+  return d
+}
+const off = (n: Node) => n.class === 'ScreenGui' ? get(n, 'Enabled') === false : isGui(n) && (get(n, 'Visible') === false || Object.values(n.when ?? {}).some(p => p.Visible === false))
+/** What is not showing, each by its path: the outermost only. */
+export function hidden(doc: Doc): string[] {
+  const walk = (n: Node, at: string): string[] => { const path = at + (n.name ?? n.class); return (n.class === 'ScreenGui' ? get(n, 'Enabled') : !isGui(n) || get(n, 'Visible')) === false ? [path] : (n.children ?? []).flatMap(c => walk(c, `${path}/`)) }
+  return doc.screens.flatMap(s => walk(expand(doc, s), ''))
 }
 
 /** The tree in as few words as say it all: one line each, with only what is set. */
@@ -132,7 +210,7 @@ export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
 /** A whole file: what is shared first, then the screens. */
 export function describe(doc: Doc, depth?: number): string {
   const part = (title: string, body: string) => body ? `${title}\n${body}\n` : ''
-  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize)}` : ''}`).join('\n'))
+  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}`).join('\n'))
     + part('Styles', outline(doc.styles ?? [], undefined, doc)) + part('Components', outline(doc.components ?? [], undefined, doc)) + (doc.styles || doc.components || doc.tokens || doc.queries ? 'Screens\n' : '') + (outline(doc.screens, depth, doc) || '(empty: add a ScreenGui)')
 }
 export { TOKEN_KINDS }

@@ -35,7 +35,7 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
 
   const c = new Client({ name: 'test', version: '1' }); await c.connect(new StreamableHTTPClientTransport(new URL(`${at}/mcp`)))
   const call = async (name: string, args: object = {}) => { const r = await c.callTool({ name, arguments: args as any }) as any, said = r.content.filter((x: any) => x.type === 'text').map((x: any) => x.text).join('\n'); if (r.isError) throw new Error(said); return said as string }
-  assert.ok((await c.listTools()).tools.length >= 15); assert.match(c.getInstructions()!, /real Roblox instances/)
+  assert.ok((await c.listTools()).tools.length >= 15); assert.match(c.getInstructions()!, /FIRST call guide/); assert.match(await call('guide'), /real Roblox instances[\s\S]*local:\/\//); assert.match(await call('guide', { topic: 'sharing' }), /^Sharing/)
 
   await call('new_file', { name: 'Shop', empty: true })
   await call('apply_edits', { note: 'Coins', edits: [{ op: 'add', node: { class: 'ScreenGui', name: 'Hud' } }, { op: 'add', in: 'Hud', node: { class: 'ImageLabel', name: 'Coin', props: { Size: [0, 48, 0, 48] } } }] })
@@ -60,6 +60,10 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
   assert.equal(uploads.length, 2, 'the one that was turned away for being too many was sent again'); assert.match(uploads[1]!, /"displayName":"Gold coin"/); assert.match(uploads[1]!, /"userId":"77"/)
   assert.match(await call('upload_images'), /already has all/)
   assert.match(await call('get_screenshot', { devices: ['iphone_7:portrait'] }), /Problems:\n- x/); assert.equal(asked.at(-1).devices[0].upright, true)
+  // A second file: the coin copied into it, looked at though it is off, and the file renamed.
+  await call('new_file', { name: 'Two' }); assert.match(await call('apply_edits', { edits: [{ op: 'copy', from: 'Shop', id: 'Coin', in: 'Screen' }, { op: 'set', id: 'Coin', props: { Visible: false } }] }), /Added: Coin/)
+  assert.match(await call('get_screenshot'), /Hidden here: Screen\/Coin/); await call('get_screenshot', { element: 'Coin' }); assert.equal(asked.at(-1).doc.screens[0].children[0].props.Visible, true); assert.match(await call('get_document'), /"Visible":false/)
+  await call('rename_file', { name: 'Coins' }); assert.match(await call('list_files'), /"open": ?"Coins"/); assert.match(await call('duplicate_file', { to: 'Coins old', stay: true }), /“Coins” is open/); await call('open_file', { name: 'Shop' })
   const wrote = /Wrote (.*\.rbxmx)\./.exec(await call('export'))![1]!, file = readFileSync(wrote, 'utf8'); assert.match(file, /rbxassetid:\/\/4242/); assert.ok(!file.includes('local://'))
 
   await post('settings', { agents: false }); await assert.rejects(call('list_files'), /turned off/)

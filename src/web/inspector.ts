@@ -158,7 +158,7 @@ function build(all: Node[], n: Node): HTMLElement[] {
   const grid = flow?.class === 'UIGridLayout'
   if (style) out.push(section('Size', [udim(t, 'Size', 0, 'W', 'Width'), udim(t, 'Size', 2, 'H', 'Height'), field('AutomaticSize', choice(t, 'AutomaticSize'))]))
   else out.push(section('Size', grid ? [el('p', { className: 'about', textContent: 'Set by the parent UIGridLayout (CellSize).' })] : [udim(t, 'Size', 0, 'W', 'Width'), udim(t, 'Size', 2, 'H', 'Height'), field('AutomaticSize', choice(t, 'AutomaticSize'))], ...(grid ? [] : unit('Size'))))
-  out.push(section('Layout & visibility', [flow ? field('LayoutOrder', num(t, 'LayoutOrder', { tip: 'LayoutOrder' })) : null, field('Rotation', num(t, 'Rotation', { glyph: '°', tip: 'Rotation' })), field('ZIndex', num(t, 'ZIndex', { tip: 'ZIndex: higher is in front of its siblings' })), toggle(t, 'Visible'), toggle(t, 'ClipsDescendants')]))
+  out.push(section('Layout & visibility', [flow ? field('LayoutOrder', num(t, 'LayoutOrder', { tip: 'LayoutOrder' })) : null, field('Rotation', num(t, 'Rotation', { glyph: '°', tip: 'Rotation' })), field('ZIndex', num(t, 'ZIndex', { tip: 'ZIndex: higher is in front of its siblings' })), toggle(t, 'Visible'), toggle(t, 'ClipsDescendants'), toggle(t, 'Active')]))
   if (every(isText)) out.push(typed(t))
   if (every(isImage)) out.push(pictured(t))
   out.push(section('Background', [field('Color', color(t, 'BackgroundColor3')), field('Transparency', clear(t, 'BackgroundTransparency'))]))

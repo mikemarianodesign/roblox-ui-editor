@@ -70,9 +70,11 @@ const body = (req: IncomingMessage) => new Promise<any>((ok, no) => {
   req.on('data', (d: Buffer) => { n += d.length; if (n > 30e6) { no(new Error('That is too much at once')); req.destroy() } else b.push(d) })
   req.on('end', () => { try { ok(JSON.parse(Buffer.concat(b).toString() || '{}')) } catch { no(new Error('Not JSON')) } }); req.on('error', no)
 })
+/** Another name for a file, wherever it is known by the old one. */
+function renamed(name: string, to: string) { const s = store.rename(name, to); sync.renamed(name, s.name); if (page.showing === name) page.showing = s.name; return s }
 const does: Record<string, (b: any) => unknown> = {
   edit: b => store.edit(b.name, b.edits), undo: b => store.undo(b.name), redo: b => store.redo(b.name),
-  create: b => store.create(b.name, b.doc), duplicate: b => store.duplicate(b.name), rename: b => { const s = store.rename(b.name, b.to); sync.renamed(b.name, s.name); return s }, trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
+  create: b => store.create(b.name, b.doc), duplicate: b => store.duplicate(b.name), rename: b => renamed(b.name, b.to), trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
   showing: b => { store.read(b.name); page.showing = b.name; return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },
   import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
@@ -85,7 +87,7 @@ async function agents(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') return no(405, 'POST only')
   if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Web, under Settings')
   agentAt = Date.now()
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, fonts)
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, renamed, fonts)
   res.on('close', () => { void transport.close(); void mcp.close() })
   try { await mcp.connect(transport as any); await transport.handleRequest(req, res) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
 }
