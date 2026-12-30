@@ -92,6 +92,8 @@ Measured in Studio, Dec 30 2026: a script run over MCP is one undo step; its ans
 
 An element that gets its first `:Hover` or `:Press` state, by itself or from a style, gets AnchorPoint 0.5, 0.5 and a Position that keeps it where it is (`src/core/anchor.ts`). Not if the same edit sets its AnchorPoint, or if its size depends on the screen or its content (AutomaticSize, UIAspectRatioConstraint, UISizeConstraint). Setting it to something else afterwards stays.
 
+A button's own UIScale on `:Press` also shrinks where it can be tapped, and a tap near the edge is lost (measured in Studio, Dec 30 2026: `Activated` does not fire). So the agent guide puts the shrink, and the looks, on a `Face` inside a button of a fixed size.
+
 ## Does the preview match Studio?
 
     npm test                      # layout against numbers recorded from Studio, and an agent session and a sync with a stand-in for Roblox

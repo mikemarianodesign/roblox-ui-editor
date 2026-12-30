@@ -80,6 +80,14 @@ test('the instructions are short enough to arrive whole, and lead to the guide',
   assert.ok(instructions.length < 2000, `${instructions.length} characters`); assert.match(instructions, /FIRST call guide/)
   const all = Object.values(GUIDE).join(' '); for (const x of ['"token"', ':Hover', '"component"', '"copy"', 'UIShadow', 'show']) assert.ok(all.includes(x), x)
 })
+test('the guide\'s pressed button works as written, also as a component', () => {
+  const said = /give an element in it, Face, .*?: (\{"op".*?\}\]\}\]\}\})\. /.exec(GUIDE.sharing)![1]!
+  const d = edits({ version: 1, screens: [{ class: 'ScreenGui', name: 'Screen', id: 's', children: [{ class: 'Frame', name: 'Window', id: 'w' }] }] }, [JSON.parse(said) as Said,
+    { op: 'component', id: 'Buy', name: 'BuyButton' }, { op: 'add', in: 'Window', node: { component: 'BuyButton', name: 'Sell', parts: { Face: { Text: 'Sell' } } } as unknown as Node }]).doc
+  const c = d.components![0]!, face = c.children!.find(n => n.name === 'Face')!
+  assert.ok(!c.children!.some(n => n.class === 'UIScale')); assert.equal(face.children!.find(n => n.class === 'UIScale')!.when![':Press']!.Scale, 0.94)
+  assert.equal(find(d, 'Sell/Face').props!.Text, 'Sell'); assert.equal(find(d, 'Buy/Face').props!.Text, 'Buy')
+})
 test('a copy from another file brings what it uses', () => {
   const from: Doc = { version: 1, tokens: [{ name: 'Main', kind: 'Color3', value: '#ff0000' }, { name: 'Unused', kind: 'number', value: 1 }], queries: [{ name: 'Short', MaxSize: [100000, 500] }], styles: [{ class: 'TextButton', id: 'st', name: 'Primary', props: { BackgroundColor3: { token: 'Main' } } }],
     components: [{ class: 'Frame', id: 'card', name: 'Card', children: [{ class: 'TextButton', id: 'cb', name: 'Buy', styles: ['st'] }] }],
