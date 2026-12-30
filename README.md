@@ -26,3 +26,9 @@ What the engine does that its docs do not say:
 ## Does sync work without Studio?
 
 Needs an Open Cloud API key; see the top of `scripts/sync-test.ts`.
+
+Results, Dec 30 2026, with a key that has only assets read and write:
+- **Image:** works, 2 s, asset ID usable at once. An image can't be updated, so changed art gets a new ID.
+- **Package:** a .rbxmx we wrote ourselves uploads as a Model in 2 s, and loads in Studio whole (`spike/roundtrip.ts`). Uploading again
+  to the same ID makes version 2, though the usage guide says only .fbx can be updated.
+- **Place:** not run. Needs a key with Luau execution and an empty test place.
