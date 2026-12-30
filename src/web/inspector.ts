@@ -4,6 +4,7 @@ import { flowOf, newId, type Edit } from '../core/edits.ts'
 import { child, CLASSES, ENUMS, get, isGui, isImage, isText, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { addModifier, setAll } from './actions.ts'
 import { icon, iconButton } from './icons.ts'
+import { assetOf, chooser, imageOf } from './images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
 import { app, ask, chosen, commit, node, parent, preview, rewind, watch } from './state.ts'
@@ -170,11 +171,11 @@ function typed(t: Target) {
 }
 function pictured(t: Target) {
   const about = el('small'), i = text(t, 'Image')
-  refreshers.push(() => { const v = get<string>(now(t), 'Image'), p = picture(v); about.textContent = !v ? 'Paste an asset ID, or rbxasset:// for a picture that comes with Studio.' : !imageUrl(v) ? 'This is not an asset ID, so Studio may not find it.' : v.startsWith('rbxasset://') ? p ? `${p.naturalWidth} × ${p.naturalHeight}` : 'Not found in Studio' : 'Shown here from a small preview; Studio has the full one.' })
+  refreshers.push(() => { const v = get<string>(now(t), 'Image'), p = picture(v), own = imageOf(v); about.textContent = !v ? 'Choose an image, or paste an asset ID.' : own ? `${own.name}, ${own.w} × ${own.h}. ${assetOf(own.id) ? 'On Roblox.' : 'Uploaded to Roblox when you export.'}` : !imageUrl(v) ? 'This is not an asset ID, so Studio may not find it.' : v.startsWith('rbxasset://') ? p ? `${p.naturalWidth} × ${p.naturalHeight}` : 'Not found in Studio' : 'Shown here from a small preview; Studio has the full one.' })
   // A bare number is what people have on hand.
   i.onblur = () => { const v = i.value.trim(), u = /^\d+$/.test(v) ? `rbxassetid://${v}` : v; if (u !== get(now(t), 'Image') && !(mixed(t, 'Image') && !u)) put(t, { Image: u }); i.value = u }
   const how = get(t.n, 'ScaleType')
-  return section('Image', [i, about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
+  return section('Image', [div('pair wide', i, chooser(v => put(t, { Image: v }))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
 }
 
 // MARK: what changes an element from inside it

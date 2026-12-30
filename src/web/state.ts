@@ -76,20 +76,24 @@ export async function open(name: string) {
   app.selected.clear(); take(s); remember()
 }
 export async function opened(p: Promise<Snapshot>) { app.selected.clear(); take(await p); remember() }
-function remember() { keep('file', app.name); history.replaceState(null, '', `?file=${encodeURIComponent(app.name)}`); document.title = `${app.name} · Roblox UI Web` }
+function remember() { void ask('showing', { name: app.name }).catch(() => {}); keep('file', app.name); history.replaceState(null, '', `?file=${encodeURIComponent(app.name)}`); document.title = `${app.name} · Roblox UI Web` }
 
 export let onFiles = () => {}
 export const setOnFiles = (f: () => void) => { onFiles = f }
+/** What else the server may send: jobs for this tab, words to show, files to open. */
+export let onOther: (m: any) => void = () => {}
+export const setOnOther = (f: (m: any) => void) => { onOther = f }
 export function connect() {
-  const s = new EventSource('/api/events')
+  const s = new EventSource(matchMedia('(max-width: 760px)').matches ? '/api/events?phone' : '/api/events')
   let lost = false
   s.onerror = () => { lost = true }
-  s.onopen = () => { if (lost) { lost = false; onFiles(); if (app.name && !waiting) void ask<Snapshot>(`file?name=${encodeURIComponent(app.name)}`).then(take, () => {}) } }
+  s.onopen = () => { if (lost) { lost = false; onFiles(); onOther({ type: 'images' }); if (app.name) void ask('showing', { name: app.name }).catch(() => {}); if (app.name && !waiting) void ask<Snapshot>(`file?name=${encodeURIComponent(app.name)}`).then(take, () => {}) } }
   s.onmessage = e => {
     const m = JSON.parse(e.data)
     if (m.type === 'files') onFiles()
+    else if (m.type !== 'doc') onOther(m)
     // Not over what is being dragged here: that ends in an answer from the server anyway.
-    else if (m.type === 'doc' && m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) take(m.doc)
+    else if (m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) take(m.doc)
   }
 }
 

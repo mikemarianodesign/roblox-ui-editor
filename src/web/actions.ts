@@ -24,8 +24,8 @@ export function named(want: string, p: Node | null) {
 }
 const last = (p: Node | null) => Math.max(0, ...(p?.children ?? []).map(c => (c.props?.LayoutOrder as number | undefined) ?? 0)) + 1
 
-export function make(cls: string, into: Node, at?: { x: number; y: number; w?: number; h?: number }) {
-  const n = NEW[cls]!, id = newId(), w = at?.w ?? n.size[0], h = at?.h ?? n.size[1], flow = flowOf(into)
+export function make(cls: string, into: Node, at?: { x: number; y: number; w?: number; h?: number }, own?: { name: string; size: [number, number]; props: Record<string, Value> }) {
+  const n = own ? { ...NEW[cls]!, ...own, props: { ...NEW[cls]!.props, ...own.props } } : NEW[cls]!, id = newId(), w = at?.w ?? n.size[0], h = at?.h ?? n.size[1], flow = flowOf(into)
   const spot: Record<string, Value> = flow ? { LayoutOrder: last(into) } : at ? { Position: [0, Math.round(at.x), 0, Math.round(at.y)] } : { AnchorPoint: [0.5, 0.5], Position: [0.5, 0, 0.5, 0] }
   commit([{ op: 'add', parent: into.id!, node: { class: cls, id, name: named(n.name, into), props: { Size: [0, Math.round(w), 0, Math.round(h)], ...spot, BorderSizePixel: 0, ...n.props }, children: (n.children ?? []).map(fresh) } }], [id])
 }

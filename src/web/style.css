@@ -71,3 +71,15 @@ button.danger { background: #d5483f; color: #fff } button.danger:hover { backgro
   .toggle { opacity: .7 !important } input, select, textarea { font-size: 16px }
 }
 #tools #units { width: 58px; font-size: 11px }
+
+dialog.pictures { width: 640px } dialog.settings { width: 520px } dialog .bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; max-height: 52vh; overflow: auto; scrollbar-width: thin } .grid.small { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); max-height: 40vh; margin-bottom: 10px }
+figure { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0 } figure :is(.shot, img, > i, small) { grid-column: 1 / -1 } figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0 } figure .plain { width: 24px; height: 24px }
+button.shot { padding: 0; height: auto; border-radius: 8px; overflow: hidden } figure img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: repeating-conic-gradient(#3a3f4a 0 25%, #2c3039 0 50%) 0 0 / 16px 16px }
+.making > i { aspect-ratio: 1; border-radius: 8px; background: linear-gradient(100deg, var(--field) 30%, var(--hover) 50%, var(--field) 70%) 0 0 / 300% 100%; animation: sheen 1.6s linear infinite } @keyframes sheen { from { background-position: 100% 0 } to { background-position: -50% 0 } }
+.good { color: #6fd6a0 } small.bad { color: #ff8b80 } dialog section { padding: 10px 0 14px; border-top: 1px solid var(--line); display: grid; gap: 8px } dialog h3 { margin: 0; font-size: 13px } dialog p.note { margin: 0 } dialog p.note:not(.good) { color: var(--dim) }
+.stack { display: grid; gap: 4px; color: var(--dim) } .stack > * { color: var(--text) } dialog textarea { height: auto; padding: 6px 8px; resize: vertical } dialog form { display: grid; gap: 10px } dialog form h2, dialog form p { margin: 0 }
+.code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; align-items: center } .code small { grid-column: 1 / -1 } .code code { background: var(--bg); border-radius: 5px; padding: 7px 9px; font: 11px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all }
+.pair.wide { grid-template-columns: minmax(0, 1fr) auto }
+@media (prefers-reduced-motion: reduce) { .making > i { animation: none } }
+@media (max-width: 760px) { #images, #settings { display: none } }

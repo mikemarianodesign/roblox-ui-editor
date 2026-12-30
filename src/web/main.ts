@@ -4,11 +4,14 @@ import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { DEVICE, DEVICES } from '../core/devices.ts'
 import type { Node } from '../core/model.ts'
 import { shopScene } from '../../spike/scenes.ts'
-import { above, app, ask, commit, connect, keep, node, open, opened, redo, refresh, select, setOnFiles, settled, single, tops, undo, watch } from './state.ts'
-import { addScreen, copied, duplicate, pasteText, remove, stack, wrap } from './actions.ts'
-import { bounds, camera, editText, nudge, ready, snapshot, toolNow, useTool, zoomTo } from './view.ts'
+import { above, app, ask, commit, connect, keep, node, open, opened, redo, refresh, select, setOnFiles, setOnOther, settled, single, tops, undo, watch } from './state.ts'
+import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
+import { bounds, camera, editText, nudge, ready, shoot, snapshot, toolNow, useTool, zoomTo } from './view.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
+import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
+import { settings } from './settings.ts'
+import { LOCAL, resolved } from '../core/images.ts'
 import { keys } from './icons.ts'
 import { $, ago, ask as prompt, attempt, confirm, menu, toast } from './ui.ts'
 
@@ -41,6 +44,8 @@ $('new').onclick = () => menu($('new'), [
   ['category', 'Example: hat shop', () => attempt(() => start('Hat shop', example()))],
 ])
 $('filemenu').onclick = () => menu($('filemenu'), [
+  // These have no room of their own on a small screen.
+  ...(matchMedia('(max-width: 760px)').matches ? [['image', 'Images…', () => images()], ['settings', 'Settings…', () => void settings()], null] as Parameters<typeof menu>[1] : []),
   ['edit', 'Rename…', async () => { const to = await prompt('Rename file', app.name, 'Rename'); if (to && to !== app.name) await attempt(async () => { await settled(); await opened(ask('rename', { name: app.name, to })) }) }],
   ['content_copy', 'Duplicate', () => attempt(async () => { await settled(); await opened(ask('duplicate', { name: app.name })) })],
   null,
@@ -85,15 +90,17 @@ function save(name: string, data: Blob | string, type = 'application/octet-strea
 }
 /** What is exported: the screens that are selected or hold what is selected, or all of them. */
 function roots(): Node[] { const ids = new Set(tops(app.selected).map(id => (above(id).at(-1) ?? node(id)!).id)); return ids.size ? app.doc.screens.filter(s => ids.has(s.id)) : app.doc.screens }
+/** Roblox only knows its own ids, so images go up first and their ids go in. */
+const out = (some: Node[], f: (roots: Node[]) => unknown) => attempt(async () => { if (await onRoblox(some)) await f(resolved(some, assetOf).roots) })
 $('export').onclick = () => {
   const some = roots(), what = some.length === app.doc.screens.length ? some.length === 1 ? 'the screen' : `all ${some.length} screens` : some.length === 1 ? `“${some[0]!.name}”` : `${some.length} screens`
   if (!some.length) return toast('There is no screen to export')
   menu($('export'), [
-    ['download', `Roblox model of ${what} (.rbxmx)`, () => { save(`${app.name}.rbxmx`, toRbxmx(some)); toast('In Studio, right-click StarterGui and choose Insert from File') }],
-    ['download', `Place to open in Studio (.rbxlx)`, () => { save(`${app.name}.rbxlx`, toRbxlx(some)); toast('Open it in Studio: the screens are in StarterGui') }],
-    ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => attempt(async () => { await navigator.clipboard.writeText(toLuau(some[0]!)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
+    ['download', `Roblox model of ${what} (.rbxmx)`, () => out(some, r => { save(`${app.name}.rbxmx`, toRbxmx(r)); toast('In Studio, right-click StarterGui and choose Insert from File') })],
+    ['download', `Place to open in Studio (.rbxlx)`, () => out(some, r => { save(`${app.name}.rbxlx`, toRbxlx(r)); toast('Open it in Studio: the screens are in StarterGui') })],
+    ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => out(some, async r => { await navigator.clipboard.writeText(toLuau(r[0]!)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
     null,
-    ['image', 'Picture of this preview (.png)', () => attempt(async () => save(`${app.name}.png`, await snapshot()))],
+    ['image', 'Image of this preview (.png)', () => attempt(async () => save(`${app.name}.png`, await snapshot()))],
   ])
 }
 
@@ -121,13 +128,41 @@ addEventListener('keydown', e => {
 })
 addEventListener('copy', e => { if (typing(e) || !app.selected.size || getSelection()?.toString()) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()) })
 addEventListener('cut', e => { if (typing(e) || !app.selected.size) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()); remove() })
-addEventListener('paste', e => { if (typing(e)) return; if (pasteText(e.clipboardData!.getData('text/plain'))) e.preventDefault() })
+addEventListener('paste', e => { if (typing(e) || document.querySelector('dialog[open]')) return; const fs = [...e.clipboardData!.files]; if (fs.length) { e.preventDefault(); return void dropped(fs) } if (pasteText(e.clipboardData!.getData('text/plain'))) e.preventDefault() })
+
+// MARK: images and agents
+
+$('images').onclick = () => images(); $('settings').onclick = () => void settings()
+/** Files dropped or pasted on the canvas, each as an ImageLabel no bigger than a third of the screen. */
+async function dropped(files: File[]) {
+  const ps = await bring(files); if (!ps.length) return toast('Drop PNG or JPEG images')
+  for (const p of ps) { const into = home(); if (!into) return; const k = Math.min(1, 240 / Math.max(p.w, p.h)); make('ImageLabel', into, undefined, { name: p.name, size: [p.w * k, p.h * k], props: { Image: LOCAL + p.id } }) }
+}
+$('stage').addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
+$('stage').addEventListener('drop', e => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); void dropped([...e.dataTransfer.files]) })
+// Not open the file instead, when a drop misses the canvas.
+for (const k of ['dragover', 'drop'] as const) addEventListener(k, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
+
+const jobs = new Map<string, AbortController>()
+/** What the server asks this tab to do for an agent. */
+async function work(m: any): Promise<unknown> {
+  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc.screens, DEVICE[d.id]!, d.upright, m.element, m.guides)); return r }
+  if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
+  throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)
+}
+setOnOther(m => {
+  if (m.type === 'job') void work(m).then(value => ask('answer', { id: m.id, value }), e => ask('answer', { id: m.id, error: (e as Error).message })).catch(() => {})
+  else if (m.type === 'drop') jobs.get(m.id)?.abort()
+  else if (m.type === 'say') toast(m.text)
+  else if (m.type === 'images') void loadImages().then(refresh, () => {})
+  else if (m.type === 'open' && m.name !== app.name) void attempt(async () => { await list(); await open(m.name); zoomTo('fit') })
+})
 
 // MARK: begin
 
 setOnFiles(() => void list().catch(() => {}))
 async function begin() {
-  await list(); connect()
+  await list(); connect(); void loadImages().then(refresh, () => {})
   // The page still works without Studio's fonts, but says why its text is missing.
   await Promise.all([ready().catch(e => toast(`Text can't be shown: ${e.message}`, true)), loadFonts()])
   const want = new URLSearchParams(location.search).get('file') ?? localStorage.getItem('rbxui.file'), have = listed.find(f => f.name === want) ?? listed[0]

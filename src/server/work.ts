@@ -1,0 +1,49 @@
+// Making and uploading images, for the page and for agents alike.
+
+import type { Picture } from '../core/images.ts'
+import { used } from '../core/images.ts'
+import type { Library } from './library.ts'
+import { make, type Asked } from './maker.ts'
+import { keyInfo, moderation, upload } from './roblox.ts'
+import type { Settings } from './settings.ts'
+import type { Store } from './store.ts'
+
+export class Work {
+  readonly store: Store; readonly library: Library; readonly settings: Settings
+  private going = new Map<string, Promise<string>>()
+  private checked = 0
+  constructor(store: Store, library: Library, settings: Settings) { this.store = store; this.library = library; this.settings = settings }
+
+  async make(name: string, a: Omit<Asked, 'like'> & { like?: string[] }): Promise<{ picture: Picture; by: string; note?: string }> {
+    const like = (a.like ?? []).map(id => this.library.path(id))
+    const r = await make(this.settings, { ...a, like }); return { picture: this.library.add(name, r.png, a.prompt), by: r.by, note: r.note }
+  }
+
+  /** Which of these Roblox does not have yet, for whoever uploads belong to now. */
+  async missing(ids: string[]): Promise<string[]> { const o = (await keyInfo(this.settings)).owner; return ids.filter(id => !o || !this.library.get(id).uploads[o]) }
+  /** Roblox's ids for them. Without a key there is no owner, and whatever was uploaded last will do. */
+  async ids(): Promise<(id: string) => string | undefined> {
+    const o = (await keyInfo(this.settings)).owner
+    return id => { try { const u = this.library.get(id).uploads; return (o ? u[o] : Object.values(u).at(-1))?.id } catch { return undefined } }
+  }
+  /** Each on its own: one that is turned down does not stop the rest. */
+  async upload(ids: string[]): Promise<{ id: string; name: string; asset?: string; error?: string }[]> {
+    const info = await keyInfo(this.settings); if (!info.ready) throw new Error(info.note)
+    const out: { id: string; name: string; asset?: string; error?: string }[] = [], line = [...new Set(ids)]
+    const next = async () => { for (let id = line.shift(); id; id = line.shift()) { const p = this.library.get(id); try { out.push({ id, name: p.name, asset: await this.one(p, info.owner!) }) } catch (e) { out.push({ id, name: p.name, error: (e as Error).message }) } } }
+    await Promise.all([next(), next(), next()]); return out
+  }
+  private one(p: Picture, owner: string): Promise<string> {
+    const have = p.uploads[owner]; if (have) return Promise.resolve(have.id)
+    const k = `${owner} ${p.id}`, now = this.going.get(k); if (now) return now
+    const go = (async () => { const r = await upload(this.settings, p.name, this.library.read(p.id), p.ext); this.library.uploaded(p.id, r.owner, r.uploaded); return r.uploaded.id })()
+    this.going.set(k, go); const end = () => { this.going.delete(k) }; go.then(end, end); return go
+  }
+  used(name: string) { return used(this.store.read(name).doc.screens).filter(id => this.library.has(id)) }
+  /** Ask after those that moderation had not decided, at most once a minute. */
+  async recheck() {
+    if (Date.now() - this.checked < 60_000) return; this.checked = Date.now()
+    const o = (await keyInfo(this.settings)).owner; if (!o) return
+    for (const p of this.library.list()) { const u = p.uploads[o]; if (u && !/approved|rejected/i.test(u.state ?? '') && Date.now() - u.at < 14 * 864e5) { const state = await moderation(this.settings, u.id).catch(() => undefined); if (state && state !== u.state) this.library.uploaded(p.id, o, { ...u, state }) } }
+  }
+}

@@ -3,6 +3,9 @@
 import { flowOf, reorder, shown, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT } from '../core/layout.ts'
 import { get, isContainer, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { localId } from '../core/images.ts'
+import { review } from '../core/review.ts'
+import type { Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
 import { above, app, chosen, commit, node, parent, preview, refresh, rewind, select, single, tops, view, watch } from './state.ts'
@@ -20,10 +23,13 @@ let seen = new Map<string, Seen>(), roots: Box[] = []
 export const boxOf = (id: string) => seen.get(id)?.box
 const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
 function place() {
-  const v = view(); seen = new Map()
-  roots = app.doc.screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
+  ({ roots, seen } = laid(app.doc.screens, view()))
+}
+function laid(screens: Node[], v: ReturnType<typeof view>) {
+  const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
   const walk = (b: Box, pm: DOMMatrix) => { const m = b.node.class === 'ScreenGui' ? pm : turned(b, pm); seen.set(b.node.id!, { box: b, m, pm }); for (const c of b.children) walk(c, m) }
   for (const r of roots) walk(r, new DOMMatrix())
+  return { roots, seen }
 }
 const to = (m: DOMMatrix, p: P): P => { const q = m.transformPoint(p); return { x: q.x, y: q.y } }
 const holds = (b: Area, p: P, by = 0) => p.x >= b.x - by && p.y >= b.y - by && p.x <= b.x + b.w + by && p.y <= b.y + b.h + by
@@ -49,17 +55,22 @@ function pick(p: P, deep = false, further = false): Node | undefined {
   return h[i]
 }
 
-// MARK: pictures and fonts, fetched as they are met
+// MARK: images and fonts, fetched as they are met
 
-const images: Images = new Map(), asked = new Set<string>()
-export const imageUrl = (v: string): string | null => { const id = /^(?:rbxassetid:\/\/|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=)?(\d+)$/.exec(v.trim())?.[1]; return id ? `/api/image?id=${id}` : v.startsWith('rbxasset://') ? v.replace('rbxasset://', '/rbxcontent/') : null }
-function fetchNeeded(n: Node) {
-  if (isText(n)) { const f = get<any>(n, 'FontFace') as FontFace, k = `font ${JSON.stringify(f)}`; if (!hasFont(f) && !asked.has(k)) { asked.add(k); loadFont(f).then(refresh, e => toast((e as Error).message)) } }
-  if (isImage(n)) {
-    const v = get<string>(n, 'Image')
-    if (v && !asked.has(v)) { asked.add(v); const u = imageUrl(v); if (u) { const i = new Image(); i.onload = () => { images.set(v, i); refresh() }; i.onerror = () => { asked.delete(v); if (!missing.has(v)) toast(`There is no picture to show for ${v}`); missing.add(v); asked.add(v); refresh() }; i.src = u } else missing.add(v) }
-  }
-  n.children?.forEach(fetchNeeded)
+const images: Images = new Map()
+export const imageUrl = (v: string): string | null => { const own = localId(v); if (own) return `/api/picture?id=${own}`; const id = /^(?:rbxassetid:\/\/|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=)?(\d+)$/.exec(v.trim())?.[1]; return id ? `/api/image?id=${id}` : v.startsWith('rbxasset://') ? v.replace('rbxasset://', '/rbxcontent/') : null }
+const coming = new Map<string, Promise<void>>()
+/** Get an image, once. It resolves either way: what is missing is drawn as missing. */
+function fetchPicture(v: string): Promise<void> {
+  const have = coming.get(v); if (have) return have
+  const u = imageUrl(v), p = !u ? Promise.resolve(void missing.add(v)) : new Promise<void>(ok => { const i = new Image(); i.onload = () => { images.set(v, i); missing.delete(v); refresh(); ok() }; i.onerror = () => { if (!missing.has(v)) toast(localId(v) ? 'An image this file uses is not in Images any more' : `There is no image to show for ${v}`); missing.add(v); refresh(); ok() }; i.src = u })
+  coming.set(v, p); return p
+}
+const fetchFont = (f: FontFace) => { const k = JSON.stringify(f), have = coming.get(k); if (have) return have; const p = loadFont(f).then(refresh, e => toast((e as Error).message)); coming.set(k, p); return p }
+/** The fonts and images of these that are not here yet. */
+function needed(n: Node): Promise<void>[] {
+  const v = isImage(n) ? get<string>(n, 'Image') : ''
+  return [...(isText(n) && !hasFont(get<any>(n, 'FontFace')) ? [fetchFont(get<any>(n, 'FontFace'))] : []), ...(v && !images.has(v) ? [fetchPicture(v)] : []), ...(n.children ?? []).flatMap(needed)]
 }
 const missing = new Set<string>()
 export const picture = (v: string) => images.get(v)
@@ -76,7 +87,7 @@ let guides: [P, P][] = [], marquee: Area | null = null, drop: Area | null = null
 
 function paint() {
   if (!app.name) return
-  app.doc.screens.forEach(fetchNeeded)
+  app.doc.screens.forEach(needed)
   if (camera.fitted) fit()
   place()
   const r = stage.getBoundingClientRect(), d = devicePixelRatio, W = Math.round(r.width * d), H = Math.round(r.height * d), v = view()
@@ -85,22 +96,23 @@ function paint() {
   c.resetTransform(); c.clearRect(0, 0, W, H); c.setTransform(d * z, 0, 0, d * z, d * camera.x, d * camera.y)
   c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h)
   c.fillStyle = '#74879b'; c.fill(); c.clip()
-  const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h)
+  world(c, v)
   draw(c, roots, images)
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(c, s, z)
-  if (app.safe) safe(c, z)
+  if (app.safe) safe(c, z, view())
   c.restore()
   marks()
 }
-/** Where a picture goes, while it has none. Not part of the design. */
+/** Something like a game behind it. */
+function world(c: CanvasRenderingContext2D, v: { w: number; h: number }) { const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h) }
+/** Where an image goes, while it has none. Not part of the design. */
 function blank(c: CanvasRenderingContext2D, s: Seen, z: number) {
   const b = s.box; c.save(); c.transform(s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f)
   c.fillStyle = '#ffffff1f'; c.strokeStyle = '#ffffff99'; c.lineWidth = 1 / z; c.setLineDash([4 / z, 4 / z]); c.fillRect(b.x, b.y, b.w, b.h); c.strokeRect(b.x, b.y, b.w, b.h)
   c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x + b.w, b.y + b.h); c.moveTo(b.x + b.w, b.y); c.lineTo(b.x, b.y + b.h); c.globalAlpha = 0.4; c.stroke(); c.restore()
 }
 /** What the device and Roblox keep for themselves. */
-function safe(c: CanvasRenderingContext2D, z: number) {
-  const { w, h, insets: i } = view()
+function safe(c: CanvasRenderingContext2D, z: number, { w, h, insets: i }: ReturnType<typeof view>) {
   c.save(); c.fillStyle = '#ff5fa21c'; c.beginPath(); c.rect(0, 0, w, h); c.rect(i.left, i.top, w - i.left - i.right, h - i.top - i.bottom); c.fill('evenodd')
   c.strokeStyle = '#ff5fa2'; c.lineWidth = 1 / z; c.setLineDash([5 / z, 4 / z]); c.strokeRect(i.left, i.top + TOPBAR.height, w - i.left - i.right, h - i.top - i.bottom - TOPBAR.height); c.setLineDash([])
   // Roblox's own buttons.
@@ -388,10 +400,28 @@ export function align(k: 'x' | 'y', f: 0 | 0.5 | 1) {
     return { op: 'set', id: b.node.id!, props: { Position: v } } }))
 }
 
-/** One screen as it would be in a game, as a picture. */
+/** One screen as it would be in a game, as an image. */
 export async function snapshot(scale = 2): Promise<Blob> {
   const v = view(), c = document.createElement('canvas'); c.width = v.w * scale; c.height = v.h * scale; const x = c.getContext('2d')!; x.scale(scale, scale); draw(x, roots, images)
   return new Promise(ok => c.toBlob(b => ok(b!), 'image/png'))
+}
+
+/** For an agent: a file on a device, or one element close up, and what is wrong there. */
+export async function shoot(screens: Node[], d: Device, upright: boolean, element: string | null, guides: boolean) {
+  await Promise.race([Promise.all([loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
+  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, { roots, seen } = laid(screens, v)
+  let a: Area = { x: 0, y: 0, w: v.w, h: v.h }
+  if (element) {
+    const s = seen.get(element); if (!s) throw new Error('That element does not show: it, or something it is in, has Visible or Enabled off')
+    const k = [[s.box.x, s.box.y], [s.box.x + s.box.w, s.box.y], [s.box.x + s.box.w, s.box.y + s.box.h], [s.box.x, s.box.y + s.box.h]].map(([x, y]) => to(s.m, { x: x!, y: y! })), x = k.map(p => p.x), y = k.map(p => p.y), x0 = Math.min(...x) - 12, y0 = Math.min(...y) - 12
+    a = { x: x0, y: y0, w: Math.max(...x) + 12 - x0, h: Math.max(...y) + 12 - y0 }
+  }
+  const z = Math.min(1400 / Math.max(a.w, a.h), element ? 4 : 2), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(a.w * z)); c.height = Math.max(1, Math.round(a.h * z))
+  const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v); draw(x, roots, images)
+  for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
+  if (guides) safe(x, z, v)
+  const all = review(roots, { kind: d.kind, ...v }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
+  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}` }
 }
 
 watch(paint)

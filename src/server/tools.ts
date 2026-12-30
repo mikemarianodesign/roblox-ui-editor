@@ -1,0 +1,123 @@
+// What an agent can do here, as MCP tools.
+
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, extname, isAbsolute, join } from 'node:path'
+import { z } from 'zod'
+import { edits, find, howTo, outline, type Said } from '../core/agent.ts'
+import { DEVICES, DEVICE } from '../core/devices.ts'
+import { blank } from '../core/edits.ts'
+import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
+import { LOCAL, localId, resolved, used, type Picture } from '../core/images.ts'
+import { CLASSES, DEFAULTS, ENUMS } from '../core/model.ts'
+import { instructions } from './instructions.ts'
+import { SHAPES, type Shape } from './maker.ts'
+import type { Jobs, Page } from './page.ts'
+import type { Work } from './work.ts'
+
+const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
+const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, data: typeof b === 'string' ? b : b.toString('base64'), mimeType: ext === 'png' ? 'image/png' : 'image/jpeg' })
+/** Shorter than any agent's own limit on a call. */
+const PATIENCE = 40
+
+export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family: string; weights: number[] }[]): McpServer {
+  const { store, library, settings } = work
+  const mcp = new McpServer({ name: 'roblox-ui-web', version: '0.1.0' }, { instructions })
+  const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
+    try { const r = await run(a); return { content: (Array.isArray(r) ? r : [text(r)]) as any } } catch (e) { return { isError: true, content: [text((e as Error).message)] } }
+  })
+  const LOOK = { readOnlyHint: true }
+  const FILE = z.string().optional().describe('Its name. Default: the file open in the browser.')
+  const at = (name?: string) => { const n = name ?? (page.showing || store.list()[0]?.name); if (!n) throw new Error('There are no files yet: use new_file'); return store.read(n) }
+  const about = (p: Picture) => ({ image: LOCAL + p.id, name: p.name, size: `${p.w} × ${p.h}`, ...(p.prompt ? { prompt: p.prompt.slice(0, 120) } : {}), roblox: Object.entries(p.uploads).map(([owner, u]) => ({ owner, asset: `rbxassetid://${u.id}`, ...(u.state ? { moderation: u.state } : {}) })) })
+  const slow = async (work: Promise<any[]>, what: string) => { const id = jobs.start(work); return finished(id, await jobs.wait(id, PATIENCE), what) }
+  const finished = (id: string, end: { value?: unknown; error?: string } | null, what: string) => { if (!end) return [text(`${what} Not done yet: call job_status with ${id}.`)]; if (end.error) throw new Error(end.error); return end.value as any[] }
+
+  tool('list_files', 'The person\'s files, the newest first, and which one they have open.', {}, () => ({ open: page.showing || null, files: store.list().map(f => f.name) }), LOOK)
+  tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(80), empty: z.boolean().optional() }, a => { const s = store.create(a.name, a.empty ? { version: 1, screens: [] } : blank()); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.\n${outline(s.doc.screens)}` })
+  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', { name: z.string() }, a => { const s = store.read(a.name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${outline(s.doc.screens, 3)}` })
+  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have.', { name: FILE }, a => { const s = store.duplicate(at(a.name).name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.` })
+
+  tool('get_document', 'The tree of a file, one line for each instance: class, name, #id and the properties that are set.', { file: FILE, element: z.string().optional().describe('Only this one and what is in it.'), depth: z.number().int().min(0).max(50).optional() },
+    a => { const s = at(a.file), roots = a.element ? [find(s.doc, a.element)] : s.doc.screens; return `“${s.name}”\n${outline(roots, a.depth) || '(empty: add a ScreenGui)'}` }, LOOK)
+  tool('get_properties', 'What a class supports: each property with its kind and Roblox\'s default. Without a class, the classes there are.', { class: z.string().optional() }, a => {
+    if (!a.class) return { classes: Object.keys(CLASSES) }
+    if (!Object.hasOwn(CLASSES, a.class)) throw new Error(`${a.class} is not supported. These are: ${Object.keys(CLASSES).join(', ')}`)
+    return Object.entries(CLASSES[a.class]!).map(([k, kind]) => `${k}: ${kind.startsWith('Enum.') ? Object.keys(ENUMS[kind.slice(5)]!).join(' | ') : howTo(kind)} = ${JSON.stringify(DEFAULTS[a.class]?.[k])}`).join('\n')
+  }, LOOK)
+  tool('list_fonts', 'The font families the preview can show, with their weights.', {}, () => fonts().map(f => `${f.family} ${f.weights.join(' ')}`).join('\n'), LOOK)
+
+  const NODE: z.ZodType = z.lazy(() => z.object({ class: z.string(), name: z.string().max(100).optional(), id: z.string().optional(), props: z.record(z.string(), z.any()).optional(), children: z.array(NODE).optional() }).strict())
+  tool('apply_edits', 'Change a file: all of these, or none if one is wrong. One call is one undo step for the person. ops: add {in, node, before?}, set {id, props?, name?} (null puts a property back to its default), move {id, in?, before?}, duplicate {id, name?, newId?}, delete {id}. It answers with the ids of what was added.', {
+    file: FILE, note: z.string().max(120).optional().describe('A few words the person sees, such as "Added the shop grid".'),
+    edits: z.array(z.discriminatedUnion('op', [
+      z.object({ op: z.literal('add'), in: z.string().optional().describe('The parent: id, name or path. Leave out for a ScreenGui.'), before: z.string().optional().describe('The sibling to go in front of. Default: last.'), node: NODE }).strict(),
+      z.object({ op: z.literal('set'), id: z.union([z.string(), z.array(z.string()).min(1)]).describe('One, a list, or a path with * for many alike, such as "Day*/Icon".'), props: z.record(z.string(), z.any()).optional(), name: z.string().optional() }).strict(),
+      z.object({ op: z.literal('move'), id: z.string(), in: z.string().optional(), before: z.string().optional() }).strict(),
+      z.object({ op: z.literal('duplicate'), id: z.string(), name: z.string().optional(), newId: z.string().optional() }).strict(),
+      z.object({ op: z.literal('delete'), id: z.string() }).strict(),
+    ])).min(1).max(500),
+  }, a => {
+    const s = at(a.file), r = edits(s.doc, a.edits as Said[])
+    for (const id of used(r.doc.screens)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
+    if (r.edits.length) store.edit(s.name, r.edits)
+    if (a.note && page.showing === s.name) page.say(a.note)
+    return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}`
+  })
+
+  tool('get_screenshot', `What a file looks like on one or more devices, with a list of what is wrong there: text that does not fit, things cut off or under a notch, buttons too small to tap. Devices: ${DEVICES.map(d => `${d.id} (${d.name}, ${d.w} × ${d.h})`).join(', ')}.`, {
+    file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up.'), guides: z.boolean().optional().describe('Draw the safe area and Roblox\'s own buttons. Default true, except close up.'),
+  }, async a => {
+    const s = at(a.file), devices = (a.devices ?? ['iphone_16_pro', 'hd_1080']).map((d: string) => { const [id, up] = d.split(':'); const v = DEVICE[id!]; if (!v) throw new Error(`There is no device ${id}. These are: ${DEVICES.map(x => x.id).join(', ')}`); if (up && !v.port) throw new Error(`${v.name} is not held upright`); return { id: v.id, upright: !!up } })
+    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc: s.doc, devices, element: a.element ? find(s.doc, a.element).id : null, guides: a.guides ?? !a.element }, 45)
+    return shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])
+  }, LOOK)
+
+  tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => library.list().map(about), LOOK)
+  tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional() }, a => {
+    if (!a.path === !a.data) throw new Error('Give a path or data, one of them')
+    let file: Buffer
+    if (a.path) { const p = a.path.replace(/^~(?=\/)/, homedir()); if (!isAbsolute(p)) throw new Error('Give the whole path'); if (statSync(p).size > 20e6) throw new Error('Roblox takes images up to 20 MB'); file = readFileSync(p) } else file = Buffer.from(a.data.replace(/^data:[^,]*,/, ''), 'base64')
+    const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); return [text(about(p)), image(library.read(p.id), p.ext)]
+  })
+  tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT or OpenAI account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {
+    name: z.string().max(50).describe('What it is, such as "Gold coin". Roblox shows it as the asset\'s name.'),
+    prompt: z.string().min(8).max(4000).describe('The subject, the style (materials, shading, outline, light) and the colors. Do not ask for words in it.'),
+    transparent: z.boolean().optional().describe('Cut out on a transparent background, and trimmed. For icons, items and characters. Default true.'), shape: z.enum(Object.keys(SHAPES) as [Shape, ...Shape[]]).optional(),
+    size: z.number().int().min(32).max(1024).optional().describe('The longer side in pixels: about twice the largest it is shown. Default 512 for a transparent one, 1024 otherwise.'),
+    like: z.array(z.string()).max(3).optional().describe('References (local://…) of images to match the style of.'), text: z.boolean().optional().describe('Allow lettering, for a logo.'), draft: z.boolean().optional().describe('Quicker and cheaper; only with an OpenAI key.'),
+    use_in: z.string().optional().describe('An ImageLabel or ImageButton in the open file to put it in when it is done.'),
+  }, a => {
+    const clear = a.transparent ?? true, like = (a.like ?? []).map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id })
+    const into = a.use_in ? (() => { const s = at(), n = find(s.doc, a.use_in); if (!('Image' in CLASSES[n.class]!)) throw new Error(`${a.use_in} is a ${n.class}, which shows no image`); return { file: s.name, id: n.id! } })() : null
+    page.say(`Generating an image: ${a.name}`)
+    return slow(work.make(a.name, { prompt: a.prompt, shape: a.shape, clear, size: a.size ?? (clear ? 512 : 1024), text: a.text, like, draft: a.draft }).then(r => {
+      let put = ''; if (into) try { store.edit(into.file, [{ op: 'set', id: into.id, props: { Image: LOCAL + r.picture.id } }]); put = ` It is in ${a.use_in}.` } catch (e) { put = ` It could not be put in ${a.use_in}: ${(e as Error).message}.` }
+      return [text({ ...about(r.picture), note: `${r.note ?? ''}${put}`.trim() || undefined }), image(library.read(r.picture.id), r.picture.ext)]
+    }), `Generating “${a.name}”.`)
+  }, { openWorldHint: true })
+
+  tool('upload_images', 'Put images on Roblox, so an export can use them. By default, those the open file uses that are not there yet. The person is asked in the browser first, unless they turned that off.', { file: FILE, images: z.array(z.string()).max(50).optional().describe('References (local://…).') }, async a => {
+    const all = a.images ? a.images.map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id }) : work.used(at(a.file).name)
+    const ids = await work.missing(all); if (!ids.length) return all.length ? 'Roblox already has all of them.' : 'The file uses no images of the person\'s own.'
+    const { keyInfo } = await import('./roblox.ts'), info = await keyInfo(settings); if (!info.ready) throw new Error(info.note)
+    return slow((async () => {
+      if (!settings.now.uploads && await page.ask('approve', { ids, owner: info.owner, minutes: 15 }, 900) !== true) throw new Error('The person said no to uploading. Nothing was uploaded; do not ask again unless they bring it up.')
+      const r = await work.upload(ids); return [text(r.map(x => x.asset ? `${x.name}: rbxassetid://${x.asset}` : `${x.name}: failed. ${x.error}`).join('\n'))]
+    })(), settings.now.uploads ? 'Uploading.' : 'The person is being asked in the browser.')
+  }, { openWorldHint: true, destructiveHint: false })
+
+  tool('export', 'Write a file for Roblox Studio in the Exports folder: rbxmx (a model, to insert in StarterGui), rbxlx (a place to open) or luau (a ModuleScript that returns the ScreenGui). Images must be on Roblox first: see upload_images.', { file: FILE, format: z.enum(['rbxmx', 'rbxlx', 'luau']).optional(), screen: z.string().optional().describe('Only this ScreenGui.'), without_images: z.boolean().optional().describe('Export even if some images are not on Roblox; they are left empty.') }, async a => {
+    const s = at(a.file), roots = a.screen ? [find(s.doc, a.screen)] : s.doc.screens, format = a.format ?? 'rbxmx'
+    if (!roots.length) throw new Error('There is no screen to export'); if (roots.some(r => r.class !== 'ScreenGui')) throw new Error(`${a.screen} is not a ScreenGui`)
+    if (format === 'luau' && roots.length > 1) throw new Error('Luau is one screen at a time: give screen')
+    const r = resolved(roots, await work.ids())
+    if (r.without.length && !a.without_images) throw new Error(`${r.without.length} images are not on Roblox yet: ${r.without.map(id => library.has(id) ? library.get(id).name : id).join(', ')}. Use upload_images first, or without_images to leave them out.`)
+    const dir = join(store.folder, 'Exports'), path = join(dir, `${s.name}${a.screen ? ` ${roots[0]!.name!.replace(/[/\\:*?"<>|\0]/g, ' ')}` : ''}.${format}`); mkdirSync(dir, { recursive: true })
+    writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.roots) : format === 'rbxlx' ? toRbxlx(r.roots) : toLuau(r.roots[0]!))
+    return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}`
+  })
+  tool('job_status', 'What came of slow work, waiting for it if it is still going.', { job: z.string(), seconds: z.number().min(0).max(600).optional().describe(`How long to wait. Default ${PATIENCE}.`) }, async a => finished(a.job, await jobs.wait(a.job, a.seconds ?? PATIENCE), ''), LOOK)
+  return mcp
+}

@@ -1,0 +1,94 @@
+// Images made from a description: by ChatGPT, through the Codex app and the person's own sign-in, or by the OpenAI
+// API with a key from Settings. From Media Stitch Web. Neither is required: without one, asking says what to set up.
+
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import type { Settings } from './settings.ts'
+import { clearness, decode, encode, shrink, trim } from './png.ts'
+
+export const SHAPES = { square: [1024, 1024], portrait: [1024, 1536], landscape: [1536, 1024] } as const
+export type Shape = keyof typeof SHAPES
+export interface Asked { prompt: string; shape?: Shape; /** Cut out, with nothing behind it. */ clear?: boolean; /** The longer side, in pixels. */ size?: number; text?: boolean; /** Images to follow the look of. */ like?: string[]; draft?: boolean }
+export interface MakerStatus { chatgpt: { ready: boolean; note: string }; openai: { ready: boolean; note: string }; using: 'chatgpt' | 'openai' | null; why: string }
+
+const WIN = process.platform === 'win32'
+const PATH = [process.env.PATH ?? '', ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.local/bin')])].join(delimiter)
+/** npm's codex.cmd on Windows needs a shell, which would read the prompt as commands. Its script is run with Node instead. */
+function command(): [string, string[]] {
+  if (process.env.RBXUI_CODEX) return [process.env.RBXUI_CODEX, []]
+  // codex-retry, where it is installed, tries other models when the default one is busy.
+  const retry = join(homedir(), '.local/bin/codex-retry'); if (!WIN) return existsSync(retry) ? [retry, []] : ['codex', []]
+  for (const dir of PATH.split(delimiter)) { const script = join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js'); if (dir && existsSync(join(dir, 'codex.cmd')) && existsSync(script)) return [process.execPath, [script]] }
+  return ['codex', []]
+}
+const running = new Set<ReturnType<typeof spawn>>()
+/** Stops it and whatever it started. */
+function stop(p: ReturnType<typeof spawn>) {
+  if (p.pid === undefined || p.exitCode !== null) return
+  if (WIN) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); else try { process.kill(-p.pid, 'SIGTERM') } catch { p.kill('SIGTERM') }
+}
+export const stopAll = () => { for (const p of running) stop(p) }
+const run = (cmd: string, args: string[], seconds: number, cwd?: string) => new Promise<{ code: number | null; out: string }>(done => {
+  let out = ''; const p = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: { ...process.env, PATH } })
+  running.add(p); const timer = setTimeout(() => stop(p), seconds * 1000), end = (code: number | null) => { clearTimeout(timer); running.delete(p); done({ code, out }) }
+  const add = (d: Buffer) => { out = (out + d).slice(-20_000) }
+  p.stdout.on('data', add); p.stderr.on('data', add); p.on('error', e => { out = e.message; end(null) }); p.on('close', end)
+})
+
+let codexSeen: { at: number; ready: boolean; note: string } | null = null
+async function codex(again: boolean) {
+  if (!again && codexSeen && Date.now() - codexSeen.at < 60_000) return codexSeen
+  const [cmd, pre] = command(), r = await run(cmd.endsWith('codex-retry') ? 'codex' : cmd, [...pre, 'login', 'status'], 15), ready = r.code === 0 && /chatgpt/i.test(r.out)
+  const note = r.code === null ? 'Codex is not installed. Install it (npm install -g @openai/codex), then run codex login and sign in with ChatGPT.'
+    : ready ? 'Signed in through Codex. Images count toward your ChatGPT plan’s image limit.'
+    : /api key/i.test(r.out) ? 'Codex is signed in with an API key, not ChatGPT. Run codex login and choose Sign in with ChatGPT, or add the key below.'
+    : 'Codex is installed but not signed in. Run codex login in a terminal and sign in with ChatGPT.'
+  return (codexSeen = { at: Date.now(), ready, note })
+}
+export async function makerStatus(s: Settings, again = false): Promise<MakerStatus> {
+  const c = await codex(again), k = s.openaiKey, chatgpt = { ready: c.ready, note: c.note }
+  const openai = { ready: !!k, note: k ? `Key ending ${k.slice(-4)}. OpenAI bills each image to it.` : 'No key. Make one at platform.openai.com under API keys.' }
+  const want = s.now.images, using = want === 'off' ? null : want === 'chatgpt' ? c.ready ? 'chatgpt' : null : want === 'openai' ? k ? 'openai' : null : c.ready ? 'chatgpt' : k ? 'openai' : null
+  const why = using ? '' : want === 'off' ? 'Image generation is turned off in Settings.' : want === 'chatgpt' ? c.note : want === 'openai' ? openai.note : 'Nothing is set up to generate images. In Settings, sign in to ChatGPT through Codex or add an OpenAI API key.'
+  return { chatgpt, openai, using, why }
+}
+
+/** One image, ready to use: cut out, trimmed and made small enough if that was asked. */
+export async function make(s: Settings, a: Asked): Promise<{ png: Buffer; by: string; note?: string }> {
+  const st = await makerStatus(s); if (!st.using) throw new Error(st.why)
+  const shape = a.shape ?? 'square', [w, h] = SHAPES[shape]
+  const prompt = [a.prompt.trim().replace(/[.\s]*$/, '.'), a.clear ? 'One subject, whole and centered, on a genuinely transparent background: no backdrop, no floor, no cast shadow, no checkerboard drawn in.' : '',
+    a.text ? 'Only the lettering asked for.' : 'No text, letters or numbers.', 'Wholly original: no logos, brand names or watermark.', `${shape}, ${w}x${h}.`].filter(Boolean).join(' ')
+  const got = st.using === 'openai' ? await viaAPI(s.openaiKey, prompt, `${w}x${h}`, a) : await viaChatGPT(prompt, a)
+  let r = decode(got); if (!r) return { png: got, by: st.using }
+  const cut = clearness(r) > 0.02
+  if (cut && a.clear) r = trim(r)
+  return { png: encode(shrink(r, a.size ?? 1024)), by: st.using, ...(a.clear && !cut ? { note: 'It came back with a background, not cut out. Look at it, and make it again if that matters.' } : {}) }
+}
+
+async function viaAPI(key: string, prompt: string, size: string, a: Asked): Promise<Buffer> {
+  // gpt-image-1.5 is the one that can leave the background clear.
+  const model = process.env.RBXUI_IMAGE_MODEL || 'gpt-image-1.5', quality = a.draft ? 'low' : 'high', background = a.clear ? 'transparent' : 'opaque'
+  let body: FormData | string, path = 'generations'
+  if (a.like?.length) { const f = new FormData(); for (const [k, v] of Object.entries({ model, size, quality, background, output_format: 'png', prompt: `Match the style of the images given. ${prompt}` })) f.set(k, v); for (const p of a.like) f.append('image[]', new Blob([await readFile(p) as BlobPart], { type: p.endsWith('.jpg') ? 'image/jpeg' : 'image/png' }), p.endsWith('.jpg') ? 'like.jpg' : 'like.png'); body = f; path = 'edits' }
+  else body = JSON.stringify({ model, prompt, size, quality, background, output_format: 'png', n: 1 })
+  const r = await fetch(`https://api.openai.com/v1/images/${path}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}) }, body, signal: AbortSignal.timeout(300_000) })
+  const j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 401 ? 'OpenAI turned the key down. Check it in Settings.' : `OpenAI said: ${j?.error?.message ?? r.statusText}`)
+  const b64 = j?.data?.[0]?.b64_json; if (!b64) throw new Error('OpenAI sent back no image'); return Buffer.from(b64, 'base64')
+}
+/** ChatGPT's image tool, run by Codex in a folder of its own, from which the image is collected. */
+async function viaChatGPT(prompt: string, a: Asked): Promise<Buffer> {
+  const dir = await mkdtemp(join(tmpdir(), 'rbxui-image-'))
+  try {
+    const [cmd, pre] = command(), like = a.like ?? []
+    const r = await run(cmd, [...pre, 'exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', ...like.flatMap(p => ['-i', p]), '--', `Use $imagegen to generate ONE image${like.length ? ', matching the style of the attached images' : ''}: ${prompt} Copy the PNG as it is, with its alpha, into the current directory as picture.png`], 600, dir)
+    const all = await readdir(dir), png = all.find(f => f === 'picture.png') ?? all.find(f => f.toLowerCase().endsWith('.png'))
+    if (png) return await readFile(join(dir, png))
+    if (/too many requests|429|usage limit|rate limit/i.test(r.out)) throw new Error('ChatGPT is busy or its image limit was reached. Try again in a few minutes, or add an OpenAI API key in Settings.')
+    if (/not logged in|not signed in|codex login|log in again|session (has )?expired/i.test(r.out)) { codexSeen = null; throw new Error('Codex is no longer signed in to ChatGPT. Run codex login in a terminal.') }
+    throw new Error(`ChatGPT made no image: ${r.out.trim().split('\n').slice(-3).join(' ').slice(0, 300) || 'it took too long'}`)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}

@@ -1,0 +1,44 @@
+// The person's own images, beside their files, and which of them Roblox has.
+
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Owner, Picture, Uploaded } from '../core/images.ts'
+import { bleed, decode, encode, measure } from './png.ts'
+
+export class Library {
+  readonly folder: string
+  private all: Picture[] = []
+  private tell: () => void
+  constructor(folder: string, tell: () => void) {
+    this.folder = join(folder, 'Images'); this.tell = tell
+    if (existsSync(this.index)) {
+      const raw = JSON.parse(readFileSync(this.index, 'utf8')); if (!Array.isArray(raw)) throw new Error(`${this.index} is not a list of images`)
+      this.all = raw.filter((p: any) => /^[a-z0-9]{12}$/.test(p?.id) && /^(png|jpg)$/.test(p.ext) && typeof p.name === 'string').map((p: any) => ({ ...p, uploads: p.uploads ?? {} }))
+    }
+  }
+  private get index() { return join(this.folder, 'images.json') }
+  private save() { mkdirSync(this.folder, { recursive: true }); writeFileSync(this.index + '.tmp', JSON.stringify(this.all, null, 1)); renameSync(this.index + '.tmp', this.index); this.tell() }
+
+  list(): Picture[] { return [...this.all].sort((a, b) => b.added - a.added) }
+  get(id: string): Picture { const p = this.all.find(x => x.id === id); if (!p) throw new Error(`There is no image ${id}`); return p }
+  has(id: string) { return this.all.some(x => x.id === id) && existsSync(this.path(id)) }
+  path(id: string) { const p = this.get(id); return join(this.folder, `${p.id}.${p.ext}`) }
+  read(id: string) { return readFileSync(this.path(id)) }
+
+  /** The same image twice is one picture: its id comes from what is in it. */
+  add(name: string, file: Buffer, prompt?: string): Picture {
+    if (file.length > 20e6) throw new Error('Roblox takes images up to 20 MB')
+    let data = file; const r = decode(file); if (r && r.px.some((v, i) => i % 4 === 3 && v < 255)) data = encode(bleed(r))
+    const m = measure(data), id = createHash('sha256').update(data).digest('hex').slice(0, 12), have = this.all.find(p => p.id === id)
+    if (have) { if (!existsSync(this.path(id))) writeFileSync(this.path(id), data); return have }
+    const p: Picture = { id, name: called(name), ...m, bytes: data.length, added: Date.now(), ...(prompt ? { prompt } : {}), uploads: {} }
+    mkdirSync(this.folder, { recursive: true }); writeFileSync(join(this.folder, `${id}.${m.ext}`), data)
+    this.all.push(p); this.save(); return p
+  }
+  rename(id: string, name: string) { this.get(id).name = called(name); this.save() }
+  /** Into the Trash folder: a file may still use it. */
+  remove(id: string) { const p = this.path(id), dir = join(this.folder, '..', 'Trash'); mkdirSync(dir, { recursive: true }); if (existsSync(p)) renameSync(p, join(dir, `${this.get(id).name.replace(/[/\\:*?"<>|\0]/g, ' ')} ${id}.${this.get(id).ext}`)); this.all = this.all.filter(x => x.id !== id); this.save() }
+  uploaded(id: string, owner: Owner, u: Uploaded) { this.get(id).uploads[owner] = u; this.save() }
+}
+const called = (s: string) => String(s).replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 50) || 'Image'

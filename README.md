@@ -3,7 +3,7 @@
 An editor for Roblox UI that runs on your own computer: design in the browser, with your own AI agent if you like, and
 send it to Roblox. The document is a tree of real Roblox instances with real property names, so nothing is converted on the way out.
 
-The editor works. Agent tools, image generation, syncing to Roblox from the editor, and components come next.
+The editor, agent tools, image generation and image upload work. Components, styles and states, and syncing packages and places, come next.
 
 ## Use it
 
@@ -19,17 +19,40 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview.
 
+- **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Roblox images can't be changed, so new art gets a new id.
+
+## Agents
+
+Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads.
+
+```bash
+claude mcp add --transport http --scope user roblox-ui-web http://localhost:47620/mcp
+codex mcp add roblox-ui-web --url http://localhost:47620/mcp
+```
+
+The second one is for ChatGPT, through Codex. The ChatGPT website can't reach tools on your computer. Codex asks before each kind of edit unless you allow the tools.
+
+Every `apply_edits` call is one undo step. Screenshots come with a list of what is wrong: text that doesn't fit or runs into something, things cut off, under a notch or under Roblox's buttons, and buttons too small to tap.
+
+Settings (the gear) holds the rest:
+- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading unless you turn that off.
+- **Image generation:** ChatGPT through Codex, or an OpenAI API key.
+
+Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, and never sent to the page or to an agent.
+
 The panel uses Roblox's names for things (UIStroke, ClipsDescendants, AutomaticSize). Keep it that way: the people using this know them.
 
 Not covered: RichText, fonts Studio downloads when needed, and Roblox's top bar in portrait, whose size is assumed to be the landscape one.
 
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
+- `src/core/agent.ts`: what an agent says, made into edits · `review.ts`: the list of problems
+- `src/server/`: files, images, Roblox, and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
 - `spike/scenes.ts`: the test screens
 
 ## Does the preview match Studio?
 
-    npm test                      # layout against numbers recorded from Studio
+    npm test                      # layout against numbers recorded from Studio, and an agent session with a stand-in for Roblox
     node spike/make-place.ts      # then open spike/out/fidelity.rbxlx in Studio
     node scripts/capture.ts       # rectangles, properties and pictures from Studio (--rebuild tests the Luau export)
     node scripts/fidelity.ts      # the same screens in Chrome, compared
