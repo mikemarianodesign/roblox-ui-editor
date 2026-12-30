@@ -1,16 +1,21 @@
 // Where everything lands, worked out the way the engine does. Pure: text is measured by whoever calls.
 
-import { child, isGui, isText, prop, type FontFace, type Node, type UDim, type UDim2, type Vec2 } from './model.ts'
+import { child, get, isGui, isText, prop, type FontFace, type Node, type UDim, type UDim2, type Vec2 } from './model.ts'
 
 export interface Line { text: string; width: number }
 export interface Measured { width: number; height: number; lines: Line[]; size: number }
 /** Text at a TextSize; `wrap` is the width to break at, if any. */
 export type Measure = (text: string, font: FontFace, size: number, wrap?: number) => Line[]
 
-export interface Box { node: Node; x: number; y: number; w: number; h: number; /** UIScale so far */ k: number; text?: Measured; children: Box[] }
-interface Area { x: number; y: number; w: number; h: number }
+export interface Box { node: Node; x: number; y: number; w: number; h: number; /** UIScale so far */ k: number; text?: Measured; children: Box[]
+  /** What Position and Size are fractions of, and the scale their offsets have. */ area: Area; pk: number
+  /** Of a ScrollingFrame: its whole canvas, how far it is scrolled, and the bars it shows. */ canvas?: { w: number; h: number; x: number; y: number; v: boolean; hz: boolean; bar: number }
+  /** Where its background is drawn, if that is past the safe area. */ bleed?: Area }
+export interface Area { x: number; y: number; w: number; h: number }
 
 export const FONT: FontFace = { family: 'LegacyArial' }
+/** The font a new label has in Studio is drawn this much bigger than its TextSize says. Measured with spike/legacy.ts. */
+const LEGACY = 1.5
 const udim = (u: UDim, of: number, k: number) => u[0] * of + u[1] * k
 const kids = (n: Node) => (n.children ?? []).filter(c => isGui(c) && prop(c, 'Visible', true))
 
@@ -19,13 +24,16 @@ function pad(n: Node, w: number, h: number, k: number) {
   return { l: udim(prop(p, 'PaddingLeft', z), w, k), r: udim(prop(p, 'PaddingRight', z), w, k), t: udim(prop(p, 'PaddingTop', z), h, k), b: udim(prop(p, 'PaddingBottom', z), h, k) }
 }
 
+/** What a label says; an empty TextBox says its placeholder. */
+export const words = (n: Node) => { const s = get<string>(n, 'Text'); return n.class === 'TextBox' && !s ? get<string>(n, 'PlaceholderText') : s }
+
 function text(n: Node, w: number, h: number, k: number, measure: Measure): Measured {
-  const s = prop(n, 'Text', 'Label'), font = prop<any>(n, 'FontFace', FONT) as FontFace, lh = prop(n, 'LineHeight', 1)
+  const s = words(n), font = prop<any>(n, 'FontFace', FONT) as FontFace, lh = prop(n, 'LineHeight', 1)
   const at = (size: number, wrap: boolean): Measured => {
     const lines = measure(s, font, size, wrap ? w : undefined)
     return { lines, size, width: Math.max(0, ...lines.map(l => l.width)), height: lines.length ? size * (1 + (lines.length - 1) * lh) : 0 }
   }
-  if (!prop(n, 'TextScaled', false)) return at(prop(n, 'TextSize', 14) * k, prop(n, 'TextWrapped', false))
+  if (!prop(n, 'TextScaled', false)) return at(get<number>(n, 'TextSize') * k * (font.family.startsWith('Legacy') ? LEGACY : 1), prop(n, 'TextWrapped', false))
   const c = child(n, 'UITextSizeConstraint')
   let lo = Math.max(1, prop(c, 'MinTextSize', 1)), hi = Math.min(100, prop(c, 'MaxTextSize', 100))
   const fits = (z: number) => { const m = at(z, true); return m.height <= h && m.width <= w && !broken(m, s) }
@@ -72,7 +80,7 @@ function extent(n: Node, area: { w: number; h: number }, k: number, measure: Mea
   return { w: Math.max(0, ...placed.map(p => p.x + p.w)), h: Math.max(0, ...placed.map(p => p.y + p.h)) }
 }
 
-interface Placed extends Area { node: Node; k: number }
+interface Placed extends Area { node: Node; k: number; area?: Area; pk?: number }
 
 function arrange(n: Node, area: Area, k: number, measure: Measure, natural = false): Placed[] {
   const nodes = kids(n), list = child(n, 'UIListLayout'), grid = child(n, 'UIGridLayout')
@@ -81,7 +89,7 @@ function arrange(n: Node, area: Area, k: number, measure: Measure, natural = fal
     return { node: c, k: s.k, w: s.w, h: s.h, x: area.x + p[0] * area.w + p[1] * k - a[0] * s.w, y: area.y + p[2] * area.h + p[3] * k - a[1] * s.h }
   })
   const flow = (list ?? grid)!
-  const by = prop(flow, 'SortOrder', 'LayoutOrder')
+  const by = get<string>(flow, 'SortOrder')
   const order = nodes.map((c, i) => ({ c, i })).sort((a, b) => (by === 'Name' ? (a.c.name ?? a.c.class) < (b.c.name ?? b.c.class) ? -1 : (a.c.name ?? a.c.class) > (b.c.name ?? b.c.class) ? 1 : 0 : prop(a.c, 'LayoutOrder', 0) - prop(b.c, 'LayoutOrder', 0)) || a.i - b.i).map(o => o.c)
   const hx = natural ? 0 : { Left: 0, Center: 0.5, Right: 1 }[prop(flow, 'HorizontalAlignment', 'Left')]!
   const vy = natural ? 0 : { Top: 0, Center: 0.5, Bottom: 1 }[prop(flow, 'VerticalAlignment', 'Top')]!
@@ -145,17 +153,65 @@ function arrange(n: Node, area: Area, k: number, measure: Measure, natural = fal
   return out
 }
 
+/** A ScrollingFrame's canvas. Its CanvasSize is a fraction of the frame's parent, not of the frame. */
+function canvas(p: Placed, measure: Measure): NonNullable<Box['canvas']> {
+  const n = p.node, cs = get<UDim2>(n, 'CanvasSize'), auto = get<string>(n, 'AutomaticCanvasSize'), dir = get<string>(n, 'ScrollingDirection'), bar = get<number>(n, 'ScrollBarThickness') * p.k
+  const area = p.area ?? p, given = [cs[0] * area.w + cs[1] * p.k, cs[2] * area.h + cs[3] * p.k] as const
+  let w = Math.max(p.w, given[0]), h = Math.max(p.h, given[1]), v = false, hz = false, ww = p.w, wh = p.h
+  // A bar can take room, and with less room another bar can be needed.
+  for (let i = 0; i < 3; i++) {
+    const vi = get<string>(n, 'VerticalScrollBarInset'), hi = get<string>(n, 'HorizontalScrollBarInset')
+    ww = Math.max(0, p.w - (vi === 'Always' || (vi === 'ScrollBar' && v) ? bar : 0)); wh = Math.max(0, p.h - (hi === 'Always' || (hi === 'ScrollBar' && hz) ? bar : 0))
+    w = Math.max(ww, given[0]); h = Math.max(wh, given[1])
+    if (auto !== 'None') {
+      const q = pad(n, w, h, p.k), e = extent(n, { w: Math.max(0, w - q.l - q.r), h: Math.max(0, h - q.t - q.b) }, p.k, measure)
+      if (auto.includes('X')) w = Math.max(w, e.w + q.l + q.r)
+      if (auto.includes('Y')) h = Math.max(h, e.h + q.t + q.b)
+    }
+    v = dir.includes('Y') && h > wh + 0.5; hz = dir.includes('X') && w > ww + 0.5
+  }
+  const at = get<Vec2>(n, 'CanvasPosition')
+  return { w, h, v, hz, bar, x: Math.max(0, Math.min(w - ww, at[0] * p.k)), y: Math.max(0, Math.min(h - wh, at[1] * p.k)) }
+}
+
 function build(p: Placed, measure: Measure): Box {
-  const i = pad(p.node, p.w, p.h, p.k)
-  const area = { x: p.x + i.l, y: p.y + i.t, w: Math.max(0, p.w - i.l - i.r), h: Math.max(0, p.h - i.t - i.b) }
-  const box: Box = { node: p.node, x: p.x, y: p.y, w: p.w, h: p.h, k: p.k, children: arrange(p.node, area, p.k, measure).map(c => build(c, measure)) }
+  const c = p.node.class === 'ScrollingFrame' ? canvas(p, measure) : undefined, w = c?.w ?? p.w, h = c?.h ?? p.h
+  const i = pad(p.node, w, h, p.k)
+  const area = { x: p.x - (c?.x ?? 0) + i.l, y: p.y - (c?.y ?? 0) + i.t, w: Math.max(0, w - i.l - i.r), h: Math.max(0, h - i.t - i.b) }
+  const box: Box = { node: p.node, x: p.x, y: p.y, w: p.w, h: p.h, k: p.k, area: p.area ?? p, pk: p.pk ?? p.k, children: arrange(p.node, area, p.k, measure).map(c => build({ ...c, area, pk: p.k }, measure)) }
+  if (c) box.canvas = c
   if (isText(p.node)) box.text = text(p.node, area.w, area.h, p.k, measure)
   return box
 }
 
 /** A ScreenGui in a viewport that has no insets. */
-export function layout(screen: Node, w: number, h: number, measure: Measure): Box {
-  return build({ node: screen, x: 0, y: 0, w, h, k: prop(child(screen, 'UIScale'), 'Scale', 1) }, measure)
+export const layout = (screen: Node, w: number, h: number, measure: Measure): Box => place(screen, { x: 0, y: 0, w, h }, measure)
+const place = (screen: Node, a: Area, measure: Measure) => build({ node: screen, ...a, k: prop(child(screen, 'UIScale'), 'Scale', 1) }, measure)
+
+/** What the device keeps for itself at each edge. */
+export interface Insets { left: number; top: number; right: number; bottom: number }
+/** The strip Roblox keeps for its own buttons, and how far along it those reach. Measured in a playtest, Dec 2026. */
+export const TOPBAR = { height: 58, buttons: 164 }
+
+/** Where a ScreenGui lies on a device, by its ScreenInsets. */
+export function screenArea(how: string, w: number, h: number, i: Insets): Area {
+  if (how === 'None') return { x: 0, y: 0, w, h }
+  const a = { x: i.left, y: i.top, w: w - i.left - i.right, h: h - i.top - i.bottom }
+  if (how === 'CoreUISafeInsets') return { ...a, y: a.y + TOPBAR.height, h: a.h - TOPBAR.height }
+  if (how === 'TopbarSafeInsets') return { ...a, x: a.x + TOPBAR.buttons, w: a.w - TOPBAR.buttons, h: TOPBAR.height }
+  return a
+}
+export function layoutScreen(screen: Node, w: number, h: number, insets: Insets, measure: Measure): Box {
+  const how = get<string>(screen, 'ScreenInsets'), box = place(screen, screenArea(how, w, h, insets), measure)
+  if (how !== 'None' && how !== 'TopbarSafeInsets' && get(screen, 'SafeAreaCompatibility') !== 'None')
+    for (const c of box.children) if (!prop(c.node, 'Rotation', 0) && c.x <= box.x + 0.5 && c.y <= box.y + 0.5 && c.x + c.w >= box.x + box.w - 0.5 && c.y + c.h >= box.y + box.h - 0.5) c.bleed = { x: 0, y: 0, w, h }
+  return box
+}
+
+/** Children from the back to the front. */
+export function painted(b: Box): Box[] {
+  const z = (c: Box) => prop(c.node, 'ZIndex', 1), at = new Map(b.node.children?.map((c, i) => [c, i]))
+  return [...b.children].sort((p, q) => z(p) - z(q) || at.get(p.node)! - at.get(q.node)!)
 }
 
 /** Break text at spaces, or inside a word that is wider than a line on its own. `width` measures a run. */

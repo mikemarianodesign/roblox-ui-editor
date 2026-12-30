@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Roblox UI Web</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23335fff'/><path d='M8 9h16v14H8z' fill='none' stroke='white' stroke-width='2.500'/><path d='M12 18h8' stroke='white' stroke-width='2.500'/></svg>">
+<link rel="stylesheet" href="/src/web/style.css">
+</head>
+<body>
+<header>
+  <div class="file"><select id="files" aria-label="File"></select><button class="plain" id="filemenu" title="This file" data-icon="more_vert"></button><button class="plain" id="new" title="New file" data-icon="note_add"></button></div>
+  <span class="rule"></span>
+  <button class="plain" id="undo" title="Undo ⌘Z" data-icon="undo"></button><button class="plain" id="redo" title="Redo ⇧⌘Z" data-icon="redo"></button>
+  <span class="grow"></span>
+  <select id="device" aria-label="Device"></select><button class="plain" id="turn" title="Turn the device" data-icon="rotate_right"></button><button class="plain" id="safe" title="Safe areas and Roblox's own buttons" data-icon="safe"></button>
+  <button id="zoom" title="Zoom"></button>
+  <span class="grow"></span>
+  <button class="primary" id="export" data-icon="download">Export</button>
+</header>
+<aside id="layers" aria-label="Elements">
+  <h2><span>Elements</span><button class="plain" id="addscreen" title="Add a screen" data-icon="add"></button></h2>
+  <div class="box find" data-icon="search"><input id="find" type="search" placeholder="Find" aria-label="Find an element"></div>
+  <div id="layerlist"></div>
+</aside>
+<main id="stage">
+  <canvas id="canvas"></canvas><svg id="overlay"></svg><textarea id="words" hidden aria-label="Text" spellcheck="false"></textarea>
+  <div id="tools" role="toolbar" aria-label="Tools">
+    <button class="plain" data-tool="" aria-pressed="true" title="Select V" data-icon="pointer"></button>
+    <button class="plain" data-tool="Frame" title="Frame F" data-icon="crop_square"></button>
+    <button class="plain" data-tool="TextLabel" title="TextLabel T" data-icon="text_fields"></button>
+    <button class="plain" data-tool="TextButton" title="TextButton B" data-icon="button"></button>
+    <button class="plain" data-tool="ImageLabel" title="ImageLabel I" data-icon="image"></button>
+    <button class="plain" data-tool="TextBox" title="TextBox N" data-icon="input"></button>
+    <button class="plain" data-tool="ScrollingFrame" title="ScrollingFrame S" data-icon="scroll"></button>
+    <span class="rule"></span><button class="plain" id="units" title="Drag edits Offset or Scale">Offset</button>
+  </div>
+  <p id="toast" role="status" hidden></p><p id="busy" hidden><i></i><span></span></p>
+</main>
+<aside id="inspector" aria-label="Properties"></aside>
+<nav id="phonetabs"><button data-sheet="layers" data-icon="dashboard">Elements</button><button data-sheet="inspector" data-icon="palette">Properties</button></nav>
+<div id="boot"><i></i>Opening…</div>
+<script type="module" src="/src/web/main.ts"></script>
+</body>
+</html>

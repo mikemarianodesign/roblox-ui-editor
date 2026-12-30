@@ -12,9 +12,12 @@ const key = (f: FontFace) => `${f.family}/${f.weight ?? 400}/${!!f.italic}`
 /** Load what Studio would use for this: the nearest weight the family has. `base` serves Studio's content/fonts folder. */
 export async function loadFont(f: FontFace, base = '/rbxfonts') {
   if (faces.has(key(f))) return
-  const family: Family = await (await fetch(`${base}/families/${f.family}.json`)).json()
+  const got = await fetch(`${base}/families/${f.family}.json`)
+  if (!got.ok) throw new Error(`${f.family} is not one of Studio's fonts`)
+  const family: Family = await got.json()
   const want = f.weight ?? 400, style = f.italic ? 'italic' : 'normal'
   family.faces = family.faces.filter(x => x.assetId.startsWith('rbxasset://')) // the rest are downloads
+  if (!family.faces.length) throw new Error(`${f.family} is a download in Studio, so it can't be shown here`)
   const pool = family.faces.some(x => x.style === style) ? family.faces.filter(x => x.style === style) : family.faces
   const face = pool.reduce((a, b) => Math.abs(b.weight - want) < Math.abs(a.weight - want) ? b : a)
   const css = `rbx-${key(f).replace(/[^a-z0-9]/gi, '-')}`
@@ -27,7 +30,9 @@ export async function loadFont(f: FontFace, base = '/rbxfonts') {
 }
 const FontFace_ = window.FontFace
 
-export const face = (f: FontFace): Face => { const x = faces.get(key(f)); if (!x) throw new Error(`${key(f)} is not loaded`); return x }
+export const hasFont = (f: FontFace) => faces.has(key(f))
+/** Until its own has come, text is set in the first one that was loaded. */
+export const face = (f: FontFace): Face => { const x = faces.get(key(f)) ?? faces.values().next().value; if (!x) throw new Error('No font is loaded'); return x }
 /** The engine sets glyphs half a pixel bigger than TextSize asks for, at every size, and leaves the line height alone.
  *  Measured in Studio with spike/probe.ts. */
 export const cssFont = (f: FontFace, size: number) => `${(size + 0.5) * face(f).em}px "${face(f).css}"`

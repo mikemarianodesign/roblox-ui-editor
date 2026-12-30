@@ -1,0 +1,137 @@
+// The page: header, tools, menus, keys and files.
+
+import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
+import { DEVICE, DEVICES } from '../core/devices.ts'
+import type { Node } from '../core/model.ts'
+import { shopScene } from '../../spike/scenes.ts'
+import { above, app, ask, commit, connect, keep, node, open, opened, redo, refresh, select, setOnFiles, settled, single, tops, undo, watch } from './state.ts'
+import { addScreen, copied, duplicate, pasteText, remove, stack, wrap } from './actions.ts'
+import { bounds, camera, editText, nudge, ready, snapshot, toolNow, useTool, zoomTo } from './view.ts'
+import { rename } from './layers.ts'
+import { loadFonts } from './inspector.ts'
+import { keys } from './icons.ts'
+import { $, ago, ask as prompt, attempt, confirm, menu, toast } from './ui.ts'
+
+// MARK: files
+
+const files = $<HTMLSelectElement>('files')
+let listed: { name: string; changed: number }[] = [], folder = ''
+async function list() { const r = await ask('files'); listed = r.files; folder = r.folder; show() }
+function show() {
+  files.replaceChildren(...listed.map(f => new Option(f.name, f.name))); files.value = app.name; files.title = `Files are in ${folder}`
+  $<HTMLButtonElement>('undo').disabled = !app.canUndo; $<HTMLButtonElement>('redo').disabled = !app.canRedo
+}
+watch(() => {
+  if (files.value !== app.name) show()
+  $<HTMLButtonElement>('undo').disabled = !app.canUndo; $<HTMLButtonElement>('redo').disabled = !app.canRedo
+  $('zoom').textContent = `${Math.round(camera.z * 100)}%`
+  const d = $<HTMLSelectElement>('device'); d.value = app.device.id; $<HTMLButtonElement>('turn').disabled = !app.device.port; $('safe').ariaPressed = String(app.safe)
+  $('units').textContent = app.units === 'scale' ? 'Scale' : 'Offset'
+})
+files.onchange = () => attempt(() => open(files.value))
+const start = async (name: string, doc?: object) => { await settled(); await opened(ask('create', { name, doc })); zoomTo('fit') }
+/** The shop the preview was tested with, at a size that fits a phone. */
+function example() {
+  const s = structuredClone(shopScene); s.props = { ZIndexBehavior: 'Sibling', ResetOnSpawn: false }
+  s.children![0]!.children!.find(c => c.name === 'Window')!.children!.unshift({ class: 'UIScale', props: { Scale: 0.75 } })
+  return { version: 1, screens: [s] }
+}
+$('new').onclick = () => menu($('new'), [
+  ['note_add', 'Empty file', () => attempt(() => start('Untitled'))],
+  ['category', 'Example: hat shop', () => attempt(() => start('Hat shop', example()))],
+])
+$('filemenu').onclick = () => menu($('filemenu'), [
+  ['edit', 'Rename…', async () => { const to = await prompt('Rename file', app.name, 'Rename'); if (to && to !== app.name) await attempt(async () => { await settled(); await opened(ask('rename', { name: app.name, to })) }) }],
+  ['content_copy', 'Duplicate', () => attempt(async () => { await settled(); await opened(ask('duplicate', { name: app.name })) })],
+  null,
+  ['delete', 'Move to Trash', async () => {
+    const f = listed.find(x => x.name === app.name)
+    if (!await confirm(`Move “${app.name}” to Trash?`, `Changed ${f ? ago(f.changed) : 'lately'}. It goes in the Trash folder next to your files, so you can still get it back.`, 'Move to Trash')) return
+    await attempt(async () => { await settled(); await ask('trash', { name: app.name }); await list(); const next = listed[0]; await (next ? open(next.name) : start('Untitled')) })
+  }, true],
+])
+
+// MARK: device, zoom, tools
+
+const device = $<HTMLSelectElement>('device')
+for (const kind of ['Phone', 'Tablet', 'Computer', 'Console'] as const) { const g = document.createElement('optgroup'); g.label = kind; g.append(...DEVICES.filter(d => d.kind === kind).map(d => new Option(`${d.name}  ${d.w} × ${d.h}`, d.id))); device.append(g) }
+device.onchange = () => { app.device = DEVICE[device.value]!; keep('device', app.device.id); zoomTo('fit') }
+$('turn').onclick = () => { app.upright = !app.upright; keep('upright', app.upright ? '1' : ''); zoomTo('fit') }
+$('safe').onclick = () => { app.safe = !app.safe; keep('safe', app.safe ? '1' : '0'); refresh() }
+$('zoom').onclick = () => menu($('zoom'), [['fit_screen', 'Fit the screen', () => zoomTo('fit')], ['search', 'Actual size', () => zoomTo(1)], ['zoom_in', '200%', () => zoomTo(2)], ['zoom_in', '400%', () => zoomTo(4)]])
+$('units').onclick = () => { app.units = app.units === 'scale' ? 'offset' : 'scale'; keep('units', app.units); refresh(); toast(app.units === 'scale' ? 'Drag edits Scale' : 'Drag edits Offset') }
+for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.onclick = () => useTool(toolNow() === b.dataset.tool ? null : b.dataset.tool || null)
+$('undo').onclick = undo; $('redo').onclick = redo
+$('addscreen').onclick = addScreen
+for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => { const on = document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!; document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
+
+export function elementMenu(under: HTMLElement) {
+  const s = single(), screen = s?.class === 'ScreenGui', any = app.selected.size > 0
+  if (!any) return
+  menu(under, [
+    ...(s ? [['edit', 'Rename', () => rename(s.id!)] as [string, string, () => void]] : []),
+    ['content_copy', keys('Duplicate  ⌘D'), duplicate],
+    ...(screen ? [['visibility', 'Show only this screen', () => commit(app.doc.screens.map(x => ({ op: 'set', id: x.id!, props: { Enabled: x.id === s!.id } })))] as [string, string, () => void]]
+      : [['crop_square', keys('Wrap in Frame  ⌘G'), group] as [string, string, () => void], ...(s ? [['flip_to_front', keys('Bring to front  ⌘]'), () => stack(1, true)], ['flip_to_back', keys('Send to back  ⌘['), () => stack(-1, true)]] as [string, string, () => void][] : [])]),
+    null, ['delete', 'Delete', remove, true],
+  ])
+}
+const group = () => { const b = bounds(); wrap(b.box, b.rects) }
+
+// MARK: export
+
+function save(name: string, data: Blob | string, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data), a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+/** What is exported: the screens that are selected or hold what is selected, or all of them. */
+function roots(): Node[] { const ids = new Set(tops(app.selected).map(id => (above(id).at(-1) ?? node(id)!).id)); return ids.size ? app.doc.screens.filter(s => ids.has(s.id)) : app.doc.screens }
+$('export').onclick = () => {
+  const some = roots(), what = some.length === app.doc.screens.length ? some.length === 1 ? 'the screen' : `all ${some.length} screens` : some.length === 1 ? `“${some[0]!.name}”` : `${some.length} screens`
+  if (!some.length) return toast('There is no screen to export')
+  menu($('export'), [
+    ['download', `Roblox model of ${what} (.rbxmx)`, () => { save(`${app.name}.rbxmx`, toRbxmx(some)); toast('In Studio, right-click StarterGui and choose Insert from File') }],
+    ['download', `Place to open in Studio (.rbxlx)`, () => { save(`${app.name}.rbxlx`, toRbxlx(some)); toast('Open it in Studio: the screens are in StarterGui') }],
+    ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => attempt(async () => { await navigator.clipboard.writeText(toLuau(some[0]!)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
+    null,
+    ['image', 'Picture of this preview (.png)', () => attempt(async () => save(`${app.name}.png`, await snapshot()))],
+  ])
+}
+
+// MARK: keys
+
+const typing = (e: Event) => !!(e.target as Element).closest?.('input, textarea, select, dialog, .menu') && (e.target as HTMLInputElement).type !== 'checkbox'
+addEventListener('keydown', e => {
+  if (typing(e) || document.querySelector('dialog[open]')) return
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase(), one = single(), by = e.shiftKey ? 10 : 1
+  const run = (f: () => void) => { e.preventDefault(); f() }
+  if (mod && k === 'z') run(e.shiftKey ? redo : undo)
+  else if (mod && k === 'y') run(redo)
+  else if (mod && k === 'd') run(duplicate)
+  else if (mod && k === 'g') run(group)
+  else if (mod && k === 'a') run(() => { const p = one ? above(one.id!)[0] ?? one : app.doc.screens.find(s => s.props?.Enabled !== false); select((p?.children ?? []).filter(c => 'Size' in (c.props ?? {})).map(c => c.id!)) })
+  else if (mod && (k === '=' || k === '+')) run(() => zoomTo(camera.z * 1.25)); else if (mod && k === '-') run(() => zoomTo(camera.z / 1.25)); else if (mod && k === '0') run(() => zoomTo('fit')); else if (mod && k === '1') run(() => zoomTo(1))
+  else if (mod && k === ']') run(() => stack(1, true)); else if (mod && k === '[') run(() => stack(-1, true))
+  else if (mod || e.altKey) return
+  else if (k === ']') run(() => stack(1)); else if (k === '[') run(() => stack(-1))
+  else if (k === 'delete' || k === 'backspace') run(remove)
+  else if (k === 'arrowleft') run(() => nudge(-by, 0)); else if (k === 'arrowright') run(() => nudge(by, 0)); else if (k === 'arrowup') run(() => nudge(0, -by)); else if (k === 'arrowdown') run(() => nudge(0, by))
+  else if (k === 'escape') run(() => { if (toolNow()) return useTool(null); const p = one && above(one.id!)[0]; select(p && p.class !== 'ScreenGui' ? [p.id!] : []) })
+  else if (k === 'enter' && one && !(e.target as Element).closest('button')) run(() => editText(one))
+  else { const t = { v: '', f: 'Frame', t: 'TextLabel', b: 'TextButton', i: 'ImageLabel', n: 'TextBox', s: 'ScrollingFrame' }[k]; if (t !== undefined) run(() => useTool(t || null)) }
+})
+addEventListener('copy', e => { if (typing(e) || !app.selected.size || getSelection()?.toString()) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()) })
+addEventListener('cut', e => { if (typing(e) || !app.selected.size) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()); remove() })
+addEventListener('paste', e => { if (typing(e)) return; if (pasteText(e.clipboardData!.getData('text/plain'))) e.preventDefault() })
+
+// MARK: begin
+
+setOnFiles(() => void list().catch(() => {}))
+async function begin() {
+  await list(); connect()
+  // The page still works without Studio's fonts, but says why its text is missing.
+  await Promise.all([ready().catch(e => toast(`Text can't be shown: ${e.message}`, true)), loadFonts()])
+  const want = new URLSearchParams(location.search).get('file') ?? localStorage.getItem('rbxui.file'), have = listed.find(f => f.name === want) ?? listed[0]
+  if (have) await open(have.name).catch(async e => { toast(e.message); const other = listed.find(f => f !== have); await (other ? open(other.name) : start('Untitled')) }); else await start('Untitled')
+  $('boot').remove(); zoomTo('fit')
+}
+begin().catch(e => { $('boot').textContent = (e as Error).message })

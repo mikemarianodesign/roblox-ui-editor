@@ -1,10 +1,12 @@
 // What Studio makes of the test screens: every property read back, every rectangle, and a picture of each.
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { studio } from './studio.ts'
 import { scenes } from '../spike/scenes.ts'
 import { CLASSES, type Node } from '../src/core/model.ts'
 import { toLuau } from '../src/core/export.ts'
 
+// Never leave an older run's results to be read as this one's.
+rmSync('spike/out/studio.json', { force: true })
 const c = await studio()
 const call = async (name: string, args: object) => (await c.callTool({ name, arguments: args as any }, undefined, { timeout: 60000 })) as any
 const list = JSON.parse((await call('list_roblox_studios', {})).content[0].text)
@@ -30,7 +32,7 @@ local function v(x) local t=typeof(x)
 local function d(i) local r={class=i.ClassName,name=i.Name,props={},children={}}
  for _,k in P[i.ClassName] or {} do local ok,x=pcall(function() return i[k] end) if ok then r.props[k]=v(x) else r.props[k]="ERR "..tostring(x) end end
  if i:IsA("GuiObject") then r.rect={i.AbsolutePosition.X,i.AbsolutePosition.Y,i.AbsoluteSize.X,i.AbsoluteSize.Y} end
- if i:IsA("TextLabel") or i:IsA("TextButton") then r.bounds={i.TextBounds.X,i.TextBounds.Y} r.fits=i.TextFits end
+ if i:IsA("TextLabel") or i:IsA("TextButton") or i:IsA("TextBox") then r.bounds={i.TextBounds.X,i.TextBounds.Y} r.fits=i.TextFits end
  for _,c in i:GetChildren() do table.insert(r.children,d(c)) end return r end
 `
 // A desktop of one pixel to the point, big enough for all of a screen whatever size Studio's window is.

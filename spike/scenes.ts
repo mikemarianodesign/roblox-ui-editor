@@ -80,4 +80,21 @@ export const shopScene = screen('Shop',
     box('Items', { Size: [1, -40, 1, -84], Position: [0, 20, 0, 66], BackgroundTransparency: 1 }, n('UIGridLayout', 'G', { CellSize: [0, 176, 0, 166], CellPadding: [0, 20, 0, 18], HorizontalAlignment: 'Center', SortOrder: 'LayoutOrder' }),
       item(1, 'Top Hat', '250'), item(2, 'Crown', '1,200'), item(3, 'Beanie', '80'), item(4, 'Halo', '3,000'), item(5, 'Party Hat', '150'), item(6, 'Fedora', '400'))))
 
-export const scenes: Node[] = [layoutScene, textScene, styleScene, shopScene]
+const rows = (k: number, w: Value = [1, 0, 0, 34]) => Array.from({ length: k }, (_, i) => box(`Row${i}`, { Size: w, BackgroundColor3: C[i % 5]!, LayoutOrder: i }))
+const list = (gap: number, more: P = {}) => n('UIListLayout', 'L', { SortOrder: 'LayoutOrder', Padding: [0, gap], ...more })
+const scroll = (name: string, props: P, ...c: Node[]) => n('ScrollingFrame', name, { BorderSizePixel: 0, ...PANEL, CanvasSize: [0, 0, 0, 0], ...props }, ...c)
+/** Scrolling, text inputs, and elements left as the engine makes them. */
+export const partsScene = screen('Parts',
+  scroll('Auto', { ...at(20, 20, 160, 200), AutomaticCanvasSize: 'Y', ScrollBarThickness: 8 }, list(6), ...rows(8)),
+  scroll('Down', { ...at(200, 20, 160, 200), AutomaticCanvasSize: 'Y', VerticalScrollBarInset: 'ScrollBar', ScrollBarImageColor3: '#ffb84d' }, list(6), n('UIPadding', 'P', { PaddingLeft: [0, 10], PaddingRight: [0, 10], PaddingTop: [0, 10], PaddingBottom: [0, 10] }), ...rows(8)),
+  scroll('Across', { ...at(380, 20, 200, 90), AutomaticCanvasSize: 'X', ScrollingDirection: 'X', ScrollBarThickness: 6 }, list(8, { FillDirection: 'Horizontal' }), ...rows(6, [0, 60, 0, 60])),
+  scroll('Fixed', { ...at(380, 130, 200, 90), CanvasSize: [0, 0, 0, 300], CanvasPosition: [0, 100], BackgroundTransparency: 0.4 }, box('Half', { Position: [0.5, 0, 0.5, 0], Size: [0.5, 0, 0.5, 0], BackgroundColor3: C[2]! })),
+  scroll('Short', { ...at(600, 20, 160, 90), AutomaticCanvasSize: 'Y' }, list(6), ...rows(2)),
+  scroll('Always', { ...at(600, 130, 160, 90), VerticalScrollBarInset: 'Always' }, box('All', { Size: [1, 0, 1, 0], BackgroundColor3: C[3]! })),
+  n('TextBox', 'Empty', { ...at(20, 250, 240, 44), BorderSizePixel: 0, BackgroundColor3: '#14161f', Text: '', PlaceholderText: 'Type a name', PlaceholderColor3: '#8b93a7', TextColor3: '#ffffff', TextSize: 20, TextXAlignment: 'Left', FontFace: { family: 'BuilderSans', weight: 500 } }, corner(8), n('UIPadding', 'P', { PaddingLeft: [0, 14] })),
+  n('TextBox', 'Filled', { ...at(280, 250, 240, 44), BorderSizePixel: 0, BackgroundColor3: '#14161f', Text: 'Blocky', PlaceholderText: 'Type a name', TextColor3: '#ffffff', TextSize: 20, FontFace: { family: 'BuilderSans', weight: 500 } }),
+  n('Frame', 'PlainFrame', at(20, 330, 100, 60)), n('TextLabel', 'PlainLabel', at(140, 330, 100, 60)), n('TextButton', 'PlainButton', at(260, 330, 100, 60)), n('TextBox', 'PlainBox', at(380, 330, 100, 60)),
+  n('Frame', 'PlainList', { ...at(560, 250, 200, 200), ...PANEL }, n('UIListLayout', 'L'), box('B', { Size: [1, 0, 0, 30], BackgroundColor3: C[0]!, LayoutOrder: 1 }), box('A', { Size: [1, 0, 0, 30], BackgroundColor3: C[1]!, LayoutOrder: 2 })),
+)
+
+export const scenes: Node[] = [layoutScene, textScene, styleScene, shopScene, partsScene]

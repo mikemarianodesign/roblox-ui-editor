@@ -13,7 +13,7 @@ const turned = (b: Box, up?: Box) => {
   const cx = up.x + up.w / 2, cy = up.y + up.h / 2, dx = b.x + b.w / 2 - cx, dy = b.y + b.h / 2 - cy
   return [cx + dx * Math.cos(a) - dy * Math.sin(a) - b.w / 2, cy + dx * Math.sin(a) + dy * Math.cos(a) - b.h / 2, b.w, b.h]
 }
-const advances = (b: Box) => { const c = document.createElement('canvas').getContext('2d')!; c.font = cssFont((b.node.props?.FontFace) as FontFace, b.text!.size); return b.text!.lines.map(l => [...l.text].map(x => c.measureText(x).width)) }
+const advances = (b: Box) => { const c = document.createElement('canvas').getContext('2d')!; c.font = cssFont((b.node.props?.FontFace ?? { family: 'LegacyArial' }) as FontFace, b.text!.size); return b.text!.lines.map(l => [...l.text].map(x => c.measureText(x).width)) }
 const post = (path: string, body: BodyInit) => fetch('/out/' + path, { method: 'POST', body })
 try {
   const nodes = scenes.flatMap(all), images = new Map<string, HTMLImageElement>()
@@ -26,7 +26,7 @@ try {
     const c = document.createElement('canvas'); c.width = 1920; c.height = Math.round(1920 * h / w)
     const box = layout(s, w, h, measure)
     const ctx = c.getContext('2d')!; ctx.scale(1920 / w, 1920 / w)
-    draw(ctx, box, images)
+    draw(ctx, [box], images)
     out[s.name!] = flat(box)
     await post(`${s.name}.web.png`, await new Promise<Blob>(ok => c.toBlob(b => ok(b!))))
   }

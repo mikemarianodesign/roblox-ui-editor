@@ -1,5 +1,7 @@
 // The document: a tree of real Roblox instances, with real property names. Nothing is translated on the way out.
 
+import defaults from './defaults.json' with { type: 'json' }
+
 export type UDim = [scale: number, offset: number]
 export type UDim2 = [xs: number, xo: number, ys: number, yo: number]
 export type Vec2 = [number, number]
@@ -9,7 +11,7 @@ export type ColorSeq = [number, string][]
 export type NumberSeq = [number, number][]
 export type Value = string | number | boolean | number[] | FontFace | ColorSeq | NumberSeq
 
-export interface Node { class: string; name?: string; props?: Record<string, Value>; children?: Node[] }
+export interface Node { class: string; name?: string; id?: string; /** Only for the editor: not to be picked on the canvas. */ locked?: boolean; props?: Record<string, Value>; children?: Node[] }
 
 export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'Rect' | `Enum.${string}`
 
@@ -27,12 +29,16 @@ export const ENUMS: Record<string, Record<string, number>> = {
   ScaleType: { Stretch: 0, Slice: 1, Tile: 2, Fit: 3, Crop: 4 },
   ZIndexBehavior: { Global: 0, Sibling: 1 },
   ScreenInsets: { None: 0, DeviceSafeInsets: 1, CoreUISafeInsets: 2, TopbarSafeInsets: 3 },
+  SafeAreaCompatibility: { None: 0, FullscreenExtension: 1 },
   ApplyStrokeMode: { Contextual: 0, Border: 1 },
   LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 },
   AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 },
   DominantAxis: { Width: 0, Height: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 },
   UIFlexMode: { None: 0, Grow: 1, Shrink: 2, Fill: 3, Custom: 4 },
+  ScrollingDirection: { X: 1, Y: 2, XY: 4 },
+  ScrollBarInset: { None: 0, ScrollBar: 1, Always: 2 },
+  ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 },
   StartCorner: { TopLeft: 0, TopRight: 1, BottomLeft: 2, BottomRight: 3 },
 }
 
@@ -50,14 +56,16 @@ const IMAGE: Record<string, Kind> = {
 const FLOW: Record<string, Kind> = { HorizontalAlignment: 'Enum.HorizontalAlignment', VerticalAlignment: 'Enum.VerticalAlignment', FillDirection: 'Enum.FillDirection', SortOrder: 'Enum.SortOrder' }
 
 export const CLASSES: Record<string, Record<string, Kind>> = {
-  ScreenGui: { Enabled: 'bool', DisplayOrder: 'int', ResetOnSpawn: 'bool', ScreenInsets: 'Enum.ScreenInsets', ZIndexBehavior: 'Enum.ZIndexBehavior' },
+  ScreenGui: { Enabled: 'bool', DisplayOrder: 'int', ResetOnSpawn: 'bool', ScreenInsets: 'Enum.ScreenInsets', SafeAreaCompatibility: 'Enum.SafeAreaCompatibility', ZIndexBehavior: 'Enum.ZIndexBehavior' },
   Frame: GUI,
+  ScrollingFrame: { ...GUI, CanvasSize: 'UDim2', AutomaticCanvasSize: 'Enum.AutomaticSize', CanvasPosition: 'Vector2', ScrollingDirection: 'Enum.ScrollingDirection', ScrollBarThickness: 'int', ScrollBarImageColor3: 'Color3', ScrollBarImageTransparency: 'float', VerticalScrollBarInset: 'Enum.ScrollBarInset', HorizontalScrollBarInset: 'Enum.ScrollBarInset' },
   CanvasGroup: { ...GUI, GroupTransparency: 'float', GroupColor3: 'Color3' },
   TextLabel: { ...GUI, ...TEXT },
   TextButton: { ...GUI, ...TEXT, AutoButtonColor: 'bool' },
+  TextBox: { ...GUI, ...TEXT, PlaceholderText: 'string', PlaceholderColor3: 'Color3', ClearTextOnFocus: 'bool', MultiLine: 'bool' },
   ImageLabel: { ...GUI, ...IMAGE },
   ImageButton: { ...GUI, ...IMAGE, AutoButtonColor: 'bool' },
-  UIListLayout: { ...FLOW, Padding: 'UDim', Wraps: 'bool', HorizontalFlex: 'Enum.UIFlexAlignment', VerticalFlex: 'Enum.UIFlexAlignment' },
+  UIListLayout: { ...FLOW, Padding: 'UDim', Wraps: 'bool', HorizontalFlex: 'Enum.UIFlexAlignment', VerticalFlex: 'Enum.UIFlexAlignment', ItemLineAlignment: 'Enum.ItemLineAlignment' },
   UIGridLayout: { ...FLOW, CellSize: 'UDim2', CellPadding: 'UDim2', FillDirectionMaxCells: 'int', StartCorner: 'Enum.StartCorner' },
   UIFlexItem: { FlexMode: 'Enum.UIFlexMode' },
   UIPadding: { PaddingLeft: 'UDim', PaddingRight: 'UDim', PaddingTop: 'UDim', PaddingBottom: 'UDim' },
@@ -78,15 +86,41 @@ export const fontUrl = (family: string) => family.includes('://') ? family : `rb
 type Wide<T> = T extends string ? string : T extends number ? number : T extends boolean ? boolean : T
 export function prop<T extends Value>(n: Node | undefined, name: string, or: T): Wide<T> { return (n?.props?.[name] ?? or) as Wide<T> }
 
+/** What the engine has when a property is not set (scripts/learn.ts). */
+export const DEFAULTS = defaults as unknown as Record<string, Record<string, Value>>
+export const get = <T extends Value = Value>(n: Node, name: string): T => (n.props?.[name] ?? DEFAULTS[n.class]?.[name]) as T
+export const isContainer = (n: Node) => ['ScreenGui', 'Frame', 'ScrollingFrame', 'CanvasGroup'].includes(n.class)
+/** UICorner, UIListLayout and the like: they change what they are in, and have no place of their own. */
+export const isModifier = (n: Node) => n.class !== 'ScreenGui' && !isGui(n)
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num), hex = (v: unknown) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+const seq = (v: unknown, ok: (x: unknown) => boolean) => Array.isArray(v) && v.length >= 2 && v.length <= 20 && v.every((k, i) => Array.isArray(k) && k.length === 2 && num(k[0]) && ok(k[1]) && (i ? k[0] >= v[i - 1][0] : k[0] === 0)) && v.at(-1)[0] === 1
+export function valid(kind: Kind, v: unknown): boolean {
+  if (kind.startsWith('Enum.')) return typeof v === 'string' && Object.hasOwn(ENUMS[kind.slice(5)]!, v)
+  switch (kind) {
+    case 'UDim': case 'Vector2': return nums(v, 2)
+    case 'UDim2': case 'Rect': return nums(v, 4)
+    case 'Color3': return hex(v)
+    case 'bool': return typeof v === 'boolean'
+    case 'int': return Number.isInteger(v)
+    case 'float': return num(v)
+    case 'string': case 'Content': return typeof v === 'string'
+    case 'Font': { const f = v as FontFace; return !!f && typeof f.family === 'string' && /^[\w ./:-]+$/.test(f.family) && (f.weight === undefined || num(f.weight)) }
+    case 'ColorSequence': return seq(v, hex)
+    case 'NumberSequence': return seq(v, num)
+    default: return false
+  }
+}
+
 /** Every property, checked against its class. A misspelt one is refused here rather than lost in Studio. */
 export function check(n: Node, path = n.name ?? n.class): string[] {
-  const kinds = CLASSES[n.class]
+  const kinds = Object.hasOwn(CLASSES, n.class) ? CLASSES[n.class] : undefined
   if (!kinds) return [`${path}: ${n.class} is not supported`]
   const bad: string[] = []
   for (const [k, v] of Object.entries(n.props ?? {})) {
     const kind = kinds[k]
     if (!kind) bad.push(`${path}: ${n.class} has no ${k}`)
-    else if (kind.startsWith('Enum.') && !(String(v) in ENUMS[kind.slice(5)]!)) bad.push(`${path}.${k}: ${v} is not a ${kind}`)
+    else if (!valid(kind, v)) bad.push(`${path}.${k}: ${JSON.stringify(v)} is not a ${kind}`)
   }
   return bad.concat(...(n.children ?? []).map(c => check(c, `${path}/${c.name ?? c.class}`)))
 }

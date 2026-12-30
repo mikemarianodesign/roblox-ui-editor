@@ -7,3 +7,12 @@ export async function studio() {
   await c.connect(new StdioClientTransport({ command: '/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP' }))
   return c
 }
+
+/** Run Luau in the edit view of the first open Studio. */
+export async function runner() {
+  const c = await studio()
+  const call = async (name: string, args: object) => (await c.callTool({ name, arguments: args as any }, undefined, { timeout: 60000 })) as any
+  const id = JSON.parse((await call('list_roblox_studios', {})).content[0].text).studios?.[0]?.id
+  if (!id) throw new Error('Studio is not open')
+  return { call, id, lua: async (code: string) => { const r = await call('execute_luau', { code, datamodel_type: 'Edit', studio_id: id }), t = r.content.map((x: any) => x.text ?? '').join(''); if (r.isError) throw new Error(t); return t as string } }
+}

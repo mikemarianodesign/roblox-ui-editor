@@ -1,0 +1,399 @@
+// The canvas: the design on a device, and what is done to it with a pointer.
+
+import { flowOf, reorder, shown, type Edit } from '../core/edits.ts'
+import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT } from '../core/layout.ts'
+import { get, isContainer, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { draw, type Images } from '../render/draw.ts'
+import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
+import { above, app, chosen, commit, node, parent, preview, refresh, rewind, select, single, tops, view, watch } from './state.ts'
+import { make, setAll } from './actions.ts'
+import { $, toast } from './ui.ts'
+
+type P = { x: number; y: number }
+const stage = $('stage'), canvas = $<HTMLCanvasElement>('canvas'), over = document.getElementById('overlay') as unknown as SVGSVGElement, words = $<HTMLTextAreaElement>('words')
+export const camera = { x: 0, y: 0, z: 1, fitted: true }
+
+// MARK: where everything is
+
+interface Seen { box: Box; /** To the device's pixels, from this one's own (with its turn) and from its parent's. */ m: DOMMatrix; pm: DOMMatrix }
+let seen = new Map<string, Seen>(), roots: Box[] = []
+export const boxOf = (id: string) => seen.get(id)?.box
+const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
+function place() {
+  const v = view(); seen = new Map()
+  roots = app.doc.screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
+  const walk = (b: Box, pm: DOMMatrix) => { const m = b.node.class === 'ScreenGui' ? pm : turned(b, pm); seen.set(b.node.id!, { box: b, m, pm }); for (const c of b.children) walk(c, m) }
+  for (const r of roots) walk(r, new DOMMatrix())
+}
+const to = (m: DOMMatrix, p: P): P => { const q = m.transformPoint(p); return { x: q.x, y: q.y } }
+const holds = (b: Area, p: P, by = 0) => p.x >= b.x - by && p.y >= b.y - by && p.x <= b.x + b.w + by && p.y <= b.y + b.h + by
+const empty = (n: Node) => !isText(n) && !(isImage(n) && get(n, 'Image')) && get<number>(n, 'BackgroundTransparency') >= 1 && !n.children?.some(c => c.class === 'UIStroke')
+
+/** From the screen down to what shows at this point. A frame with nothing to see lets a click through. */
+function hit(b: Box, p: P, any = false): Box[] | null {
+  if (b.node.locked) return null
+  const top = b.node.class === 'ScreenGui', inside = holds(b, to(seen.get(b.node.id!)!.m.inverse(), p))
+  if (!top && !inside && get(b.node, 'ClipsDescendants') && !get(b.node, 'Rotation')) return null
+  for (const c of painted(b).reverse()) { const r = hit(c, p, any); if (r) return [b, ...r] }
+  return !top && inside && (any || !empty(b.node) || app.selected.has(b.node.id!)) ? [b] : null
+}
+const path = (p: P, any = false) => { for (const r of [...roots].reverse()) { const h = hit(r, p, any); if (h) return h.map(b => b.node) } return null }
+/** A click takes the outermost element, or one beside or inside what is selected; a double click goes one in. */
+function pick(p: P, deep = false, further = false): Node | undefined {
+  const h = path(p); if (!h) return
+  if (deep) return h.at(-1)
+  const s = single(), inside = new Set(s ? [s, ...above(s.id!)] : [])
+  let i = 1
+  while (i + 1 < h.length && inside.has(h[i]!) && h[i] !== s) i++
+  if (further && h[i] === s && i + 1 < h.length) i++
+  return h[i]
+}
+
+// MARK: pictures and fonts, fetched as they are met
+
+const images: Images = new Map(), asked = new Set<string>()
+export const imageUrl = (v: string): string | null => { const id = /^(?:rbxassetid:\/\/|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=)?(\d+)$/.exec(v.trim())?.[1]; return id ? `/api/image?id=${id}` : v.startsWith('rbxasset://') ? v.replace('rbxasset://', '/rbxcontent/') : null }
+function fetchNeeded(n: Node) {
+  if (isText(n)) { const f = get<any>(n, 'FontFace') as FontFace, k = `font ${JSON.stringify(f)}`; if (!hasFont(f) && !asked.has(k)) { asked.add(k); loadFont(f).then(refresh, e => toast((e as Error).message)) } }
+  if (isImage(n)) {
+    const v = get<string>(n, 'Image')
+    if (v && !asked.has(v)) { asked.add(v); const u = imageUrl(v); if (u) { const i = new Image(); i.onload = () => { images.set(v, i); refresh() }; i.onerror = () => { asked.delete(v); if (!missing.has(v)) toast(`There is no picture to show for ${v}`); missing.add(v); asked.add(v); refresh() }; i.src = u } else missing.add(v) }
+  }
+  n.children?.forEach(fetchNeeded)
+}
+const missing = new Set<string>()
+export const picture = (v: string) => images.get(v)
+
+// MARK: drawing
+
+function fit() { const v = view(), r = stage.getBoundingClientRect(), z = Math.min((r.width - 64) / v.w, (r.height - 150) / v.h, 2); camera.z = Math.max(0.05, z); camera.x = (r.width - v.w * camera.z) / 2; camera.y = (r.height - 40 - v.h * camera.z) / 2; camera.fitted = true }
+export function zoomTo(z: number | 'fit', at?: P) {
+  if (z === 'fit') { fit(); return refresh() }
+  z = Math.max(0.05, Math.min(16, z)); const r = stage.getBoundingClientRect(), p = at ?? { x: r.width / 2, y: r.height / 2 }, k = z / camera.z
+  camera.x = p.x - (p.x - camera.x) * k; camera.y = p.y - (p.y - camera.y) * k; camera.z = z; camera.fitted = false; refresh()
+}
+let guides: [P, P][] = [], marquee: Area | null = null, drop: Area | null = null, hover: string | null = null
+
+function paint() {
+  if (!app.name) return
+  app.doc.screens.forEach(fetchNeeded)
+  if (camera.fitted) fit()
+  place()
+  const r = stage.getBoundingClientRect(), d = devicePixelRatio, W = Math.round(r.width * d), H = Math.round(r.height * d), v = view()
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H }
+  const c = canvas.getContext('2d')!, z = camera.z
+  c.resetTransform(); c.clearRect(0, 0, W, H); c.setTransform(d * z, 0, 0, d * z, d * camera.x, d * camera.y)
+  c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h)
+  c.fillStyle = '#74879b'; c.fill(); c.clip()
+  const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h)
+  draw(c, roots, images)
+  for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(c, s, z)
+  if (app.safe) safe(c, z)
+  c.restore()
+  marks()
+}
+/** Where a picture goes, while it has none. Not part of the design. */
+function blank(c: CanvasRenderingContext2D, s: Seen, z: number) {
+  const b = s.box; c.save(); c.transform(s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f)
+  c.fillStyle = '#ffffff1f'; c.strokeStyle = '#ffffff99'; c.lineWidth = 1 / z; c.setLineDash([4 / z, 4 / z]); c.fillRect(b.x, b.y, b.w, b.h); c.strokeRect(b.x, b.y, b.w, b.h)
+  c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x + b.w, b.y + b.h); c.moveTo(b.x + b.w, b.y); c.lineTo(b.x, b.y + b.h); c.globalAlpha = 0.4; c.stroke(); c.restore()
+}
+/** What the device and Roblox keep for themselves. */
+function safe(c: CanvasRenderingContext2D, z: number) {
+  const { w, h, insets: i } = view()
+  c.save(); c.fillStyle = '#ff5fa21c'; c.beginPath(); c.rect(0, 0, w, h); c.rect(i.left, i.top, w - i.left - i.right, h - i.top - i.bottom); c.fill('evenodd')
+  c.strokeStyle = '#ff5fa2'; c.lineWidth = 1 / z; c.setLineDash([5 / z, 4 / z]); c.strokeRect(i.left, i.top + TOPBAR.height, w - i.left - i.right, h - i.top - i.bottom - TOPBAR.height); c.setLineDash([])
+  // Roblox's own buttons.
+  c.fillStyle = '#121215cc'
+  for (const [x, n] of [[12, 44], [64, 88]] as const) { c.beginPath(); c.roundRect(i.left + x, i.top + 7, n, 44, 22); c.fill() }
+  c.fillStyle = '#fff'
+  c.save(); c.translate(i.left + 34, i.top + 29); c.rotate(0.26); c.fillRect(-9, -9, 18, 18); c.fillStyle = '#26272b'; c.fillRect(-3, -3, 6, 6); c.restore()
+  c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.roundRect(i.left + 78, i.top + 21, 18, 13, 3); c.stroke()
+  for (const y of [22, 29, 36]) { c.beginPath(); c.moveTo(i.left + 122, i.top + y); c.lineTo(i.left + 138, i.top + y); c.stroke() }
+  if (i.left > 20) { c.fillStyle = '#000'; c.beginPath(); c.roundRect(12, h / 2 - 60, 34, 120, 17); c.fill() } else if (i.top > 20) { c.fillStyle = '#000'; c.beginPath(); c.roundRect(w / 2 - 60, 12, 120, 34, 17); c.fill() }
+  c.restore()
+}
+const toStage = (p: P): P => ({ x: camera.x + p.x * camera.z, y: camera.y + p.y * camera.z })
+const corners = (a: Area, m: DOMMatrix) => [[a.x, a.y], [a.x + a.w, a.y], [a.x + a.w, a.y + a.h], [a.x, a.y + a.h]].map(([x, y]) => toStage(to(m, { x: x!, y: y! })))
+const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]] as const
+const poly = (ps: P[], cls: string) => `<polygon class="${cls}" points="${ps.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`
+
+function marks() {
+  let s = ''
+  const h = hover && !app.selected.has(hover) ? seen.get(hover) : undefined
+  if (h && h.box.node.class !== 'ScreenGui') s += poly(corners(h.box, h.m), 'hover')
+  for (const n of chosen()) { const t = seen.get(n.id!); if (t) s += poly(corners(t.box, t.m), 'outline') }
+  const one = single(), t = one && isGui(one) ? seen.get(one.id!) : undefined
+  if (t && !one!.locked && words.hidden) {
+    const sizes = canSize(one!), k = corners(t.box, t.m), mid = (a: P, b: P) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), spots = [k[0]!, mid(k[0]!, k[1]!), k[1]!, mid(k[1]!, k[2]!), k[2]!, mid(k[2]!, k[3]!), k[3]!, mid(k[3]!, k[0]!)]
+    const turn = Math.atan2(k[1]!.y - k[0]!.y, k[1]!.x - k[0]!.x), small = Math.min(t.box.w, t.box.h) * camera.z < 28
+    if (sizes) spots.forEach((p, i) => { if (small && i % 2) return; s += `<rect class="handle" data-handle="${i}" x="${p.x - 4}" y="${p.y - 4}" width="8" height="8" rx="2" transform="rotate(${turn * 180 / Math.PI} ${p.x} ${p.y})" style="cursor:${['nwse', 'ns', 'nesw', 'ew'][(((i + Math.round(turn / (Math.PI / 4))) % 4) + 4) % 4]}-resize"/>` })
+    const top = spots[1]!, knob = { x: top.x + Math.sin(turn) * 22, y: top.y - Math.cos(turn) * 22 }
+    s += `<line class="stem" x1="${top.x}" y1="${top.y}" x2="${knob.x}" y2="${knob.y}"/><circle class="knob" data-knob="1" cx="${knob.x}" cy="${knob.y}" r="5"/>`
+    const low = Math.max(...k.map(p => p.y)), cx = (Math.min(...k.map(p => p.x)) + Math.max(...k.map(p => p.x))) / 2, tag = `${Math.round(t.box.w)} × ${Math.round(t.box.h)}`
+    s += `<rect class="tag" x="${cx - tag.length * 3.4 - 6}" y="${low + 9}" width="${tag.length * 6.8 + 12}" height="18" rx="4"/><text class="size" x="${cx}" y="${low + 22}">${tag}</text>`
+  }
+  for (const [a, b] of guides) { const p = toStage(a), q = toStage(b); s += `<line class="guide" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>` }
+  if (marquee) s += poly(corners(marquee, new DOMMatrix()), 'marquee')
+  if (drop) s += poly(corners(drop, dropM), 'drop')
+  over.innerHTML = s
+}
+let dropM = new DOMMatrix()
+const canSize = (n: Node) => flowOf(parent(n.id!))?.class !== 'UIGridLayout'
+
+// MARK: changing where things are
+
+const r0 = Math.round, r4 = (v: number) => Math.round(v * 1e4) / 1e4
+/** Position or Size, changed by this many pixels, in the unit the person chose. */
+function shift(v: UDim2, dx: number, dy: number, a: { w: number; h: number }, pk: number): UDim2 {
+  const o = [...v] as UDim2
+  if (app.units === 'scale') { if (a.w) o[0] = r4(o[0] + dx / a.w); if (a.h) o[2] = r4(o[2] + dy / a.h) }
+  else { if (dx) o[1] = r0(o[1] + dx / pk); if (dy) o[3] = r0(o[3] + dy / pk) }
+  return o
+}
+/** The same place, said wholly in pixels or wholly as a share. */
+export function restated(id: string, what: 'Position' | 'Size', how: 'offset' | 'scale'): UDim2 | null {
+  place()
+  const b = boxOf(id); if (!b) return null
+  const v = get<UDim2>(b.node, what), x = v[0] * b.area.w + v[1] * b.pk, y = v[2] * b.area.h + v[3] * b.pk
+  return how === 'offset' ? [0, r0(x / b.pk), 0, r0(y / b.pk)] : [b.area.w ? r4(x / b.area.w) : 0, 0, b.area.h ? r4(y / b.area.h) : 0, 0]
+}
+/** The size or place a layout gives its children, as their own, for when it goes. */
+export function kept(n: Node, sizes: boolean, places: boolean): Edit[] {
+  place()
+  return shown(n).flatMap(c => {
+    const b = boxOf(c.id!); if (!b) return []
+    const a = get<Vec2>(c, 'AnchorPoint'), props: Record<string, Value> = {}
+    if (sizes) props.Size = [0, r0(b.w / b.k), 0, r0(b.h / b.k)]
+    if (places) props.Position = [0, r0((b.x - b.area.x + a[0] * b.w) / b.pk), 0, r0((b.y - b.area.y + a[1] * b.h) / b.pk)]
+    return [{ op: 'set' as const, id: c.id!, props }]
+  })
+}
+/** Bounds of what is selected in their parent's pixels, for putting a frame around it. */
+export function bounds() {
+  place()
+  const ids = tops(app.selected).filter(id => seen.has(id)), rects = new Map<string, { x: number; y: number; ax: number; ay: number; w: number; h: number }>()
+  for (const id of ids) { const b = boxOf(id)!, a = get<Vec2>(b.node, 'AnchorPoint'); rects.set(id, { x: (b.x - b.area.x) / b.pk, y: (b.y - b.area.y) / b.pk, w: b.w / b.pk, h: b.h / b.pk, ax: a[0], ay: a[1] }) }
+  const all = [...rects.values()]; if (!all.length) return { box: null, rects }
+  const x = Math.min(...all.map(r => r.x)), y = Math.min(...all.map(r => r.y))
+  return { rects, box: { x, y, w: Math.max(...all.map(r => r.x + r.w)) - x, h: Math.max(...all.map(r => r.y + r.h)) - y } }
+}
+
+/** The nearest line of the parent and the siblings, within a few pixels on the glass. */
+function snap(b: Box, others: Area[], dx: number, dy: number, pm: DOMMatrix) {
+  const near = 6 / camera.z, lines = (a: Area, k: 'x' | 'y') => { const s = k === 'x' ? a.w : a.h; return [a[k], a[k] + s / 2, a[k] + s] }
+  guides = []
+  const best = (k: 'x' | 'y', d: number) => {
+    let win: { by: number; at: number; o: Area } | null = null
+    const mine = lines({ x: b.x + (k === 'x' ? d : 0), y: b.y + (k === 'y' ? d : 0), w: b.w, h: b.h }, k)
+    for (const o of others) for (const l of lines(o, k)) for (const m of mine) if (Math.abs(l - m) <= near && (!win || Math.abs(l - m) < Math.abs(win.by) - 1e-6)) win = { by: l - m, at: l, o }
+    return win
+  }
+  const X = best('x', dx), Y = best('y', dy)
+  if (X) dx += X.by; if (Y) dy += Y.by
+  const now = { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }
+  if (X) guides.push([to(pm, { x: X.at, y: Math.min(now.y, X.o.y) }), to(pm, { x: X.at, y: Math.max(now.y + now.h, X.o.y + X.o.h) })])
+  if (Y) guides.push([to(pm, { x: Math.min(now.x, Y.o.x), y: Y.at }), to(pm, { x: Math.max(now.x + now.w, Y.o.x + Y.o.w), y: Y.at })])
+  return { dx, dy }
+}
+
+const pointer = (e: { clientX: number; clientY: number }): P => { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left - camera.x) / camera.z, y: (e.clientY - r.top - camera.y) / camera.z } }
+/** Follow the pointer until it is let go. `cancel` runs instead of `end` on Escape or when the browser takes it away. */
+function follow(e: PointerEvent, move: (e: PointerEvent, p: P) => void, end: (moved: boolean) => void, cancel: () => void = () => {}) {
+  const from = { x: e.clientX, y: e.clientY }; let moved = false, over_ = false
+  const stop = () => { over_ = true; stage.removeEventListener('pointermove', go); stage.removeEventListener('pointerup', up); stage.removeEventListener('pointercancel', no); removeEventListener('keydown', key, true); guides = []; marquee = null; drop = null }
+  const go = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; if (!moved && Math.hypot(v.clientX - from.x, v.clientY - from.y) < 4) return; moved = true; move(v, pointer(v)); refresh() }
+  const up = (v: PointerEvent) => { if (v.pointerId !== e.pointerId || over_) return; stop(); end(moved); refresh() }
+  const no = () => { if (over_) return; stop(); rewind(); cancel(); refresh() }
+  const key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.stopPropagation(); k.preventDefault(); no() } }
+  stage.setPointerCapture(e.pointerId)
+  stage.addEventListener('pointermove', go); stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', no); addEventListener('keydown', key, true)
+}
+
+function moving(e: PointerEvent, click: () => void) {
+  const ids = tops(app.selected).filter(id => seen.has(id) && !node(id)!.locked && isGui(node(id)!)), start = pointer(e)
+  if (!ids.length) return follow(e, () => {}, m => { if (!m) click() })
+  const at = ids.map(id => ({ id, s: seen.get(id)!, flow: flowOf(parent(id)) })), lead = at[0]!
+  let edits: Edit[] = []
+  if (lead.flow) {
+    // In a layout, dragging changes the order. The slots are where they were when it began.
+    const p = parent(lead.id)!, order = shown(p), slots = order.map(c => ({ id: c.id!, b: boxOf(c.id!) })).filter(s => s.b), inv = lead.s.pm.inverse()
+    const grid = lead.flow.class === 'UIGridLayout' || get(lead.flow, 'Wraps') === true, across = get(lead.flow, 'FillDirection') === 'Horizontal'
+    return follow(e, (_, q) => {
+      const m = to(inv, q), dist = (b: Box) => { const x = m.x - b.x - b.w / 2, y = m.y - b.y - b.h / 2; return grid ? Math.hypot(x, y) : Math.abs(across ? x : y) }
+      const near = slots.reduce((a, b) => dist(b.b!) < dist(a.b!) ? b : a), mine = slots.findIndex(s => s.id === lead.id), i = slots.indexOf(near)
+      const rest = slots.filter(s => !ids.includes(s.id)), same = ids.filter(id => parent(id)?.id === p.id)
+      const before = i === mine ? null : rest[Math.min(i, rest.length)]?.id ?? null
+      rewind()
+      if (i === mine) edits = []; else if (get(lead.flow!, 'SortOrder') === 'Name') { edits = []; toast('This layout goes by name. Set its SortOrder to LayoutOrder to put things in order.') } else edits = reorder(app.doc, same, parent(lead.id), before)
+      if (edits.length) preview(edits)
+      place(); const t = seen.get(lead.id); if (t) { drop = t.box; dropM = t.pm }
+    }, m => m ? commit(edits) : click())
+  }
+  const others = [lead.s.box.area, ...(parent(lead.id)?.children ?? []).filter(c => !ids.includes(c.id!)).flatMap(c => boxOf(c.id!) ?? [])]
+  follow(e, (v, q) => {
+    const inv = lead.s.pm.inverse(), a = to(inv, start), b = to(inv, q)
+    let dx = b.x - a.x, dy = b.y - a.y
+    if (v.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
+    if (!v.metaKey && !v.ctrlKey) ({ dx, dy } = snap(lead.s.box, others, dx, dy, lead.s.pm)); else guides = []
+    const g = to(lead.s.pm, { x: dx, y: dy }), o = to(lead.s.pm, { x: 0, y: 0 })
+    edits = at.filter(t => !t.flow).map(t => { const i = t.s.pm.inverse(), p0 = to(i, { x: 0, y: 0 }), p1 = to(i, { x: g.x - o.x, y: g.y - o.y }), b = t.s.box; return { op: 'set', id: t.id, props: { Position: shift(get<UDim2>(b.node, 'Position'), p1.x - p0.x, p1.y - p0.y, b.area, b.pk) } } })
+    preview(edits)
+  }, m => m ? commit(edits) : click())
+}
+
+function sizing(e: PointerEvent, i: number) {
+  const n = single()!, s = seen.get(n.id!)!, b = s.box, [hx, hy] = HANDLES[i]!, inv = s.m.inverse(), start = to(inv, pointer(e)), own = b.k / b.pk, placed = !flowOf(parent(n.id!))
+  const a = get<Vec2>(n, 'AnchorPoint'), rad = (get<number>(n, 'Rotation')) * Math.PI / 180, others = [b.area, ...(parent(n.id!)?.children ?? []).filter(c => c !== n).flatMap(c => boxOf(c.id!) ?? [])]
+  let edits: Edit[] = []
+  follow(e, (v, q) => {
+    const p = to(inv, q); let dx = p.x - start.x, dy = p.y - start.y
+    if (!rad && !v.metaKey && !v.ctrlKey && placed) {
+      // Only the side that is held can snap.
+      const near = 6 / camera.z; guides = []
+      const side = (k: 'x' | 'y', h: number, d: number) => { if (!h) return d; const dim = k === 'x' ? 'w' : 'h', edge = b[k] + (h > 0 ? b[dim] : 0) + d; let best: number | null = null; for (const o of others) for (const l of [o[k], o[k] + o[dim] / 2, o[k] + o[dim]]) if (Math.abs(l - edge) <= near && (best === null || Math.abs(l - edge) < Math.abs(best - edge))) best = l; if (best === null) return d; guides.push(k === 'x' ? [to(s.pm, { x: best, y: b.area.y }), to(s.pm, { x: best, y: b.area.y + b.area.h })] : [to(s.pm, { x: b.area.x, y: best }), to(s.pm, { x: b.area.x + b.area.w, y: best })]); return d + best - edge }
+      dx = side('x', hx, dx); dy = side('y', hy, dy)
+    } else guides = []
+    let w = Math.max(1, b.w + hx * dx), h = Math.max(1, b.h + hy * dy)
+    if (v.shiftKey && b.w && b.h) { const k = hx && hy ? Math.max(w / b.w, h / b.h) : hx ? w / b.w : h / b.h; w = b.w * k; h = b.h * k }
+    const both = v.altKey ? 2 : 1; w = Math.max(1, b.w + (w - b.w) * both); h = Math.max(1, b.h + (h - b.h) * both)
+    const dw = w - b.w, dh = h - b.h, size = shift(get<UDim2>(n, 'Size'), dw / own, dh / own, b.area, b.pk)
+    const props: Record<string, Value> = { Size: size }
+    if (placed) {
+      // The other side stays where it is: the middle moves by half, along the element's own directions.
+      const mx = v.altKey ? 0 : hx * dw / 2, my = v.altKey ? 0 : hy * dh / 2, cx = b.x + b.w / 2 + mx * Math.cos(rad) - my * Math.sin(rad), cy = b.y + b.h / 2 + mx * Math.sin(rad) + my * Math.cos(rad)
+      props.Position = shift(get<UDim2>(n, 'Position'), cx - w / 2 + a[0] * w - (b.x + a[0] * b.w), cy - h / 2 + a[1] * h - (b.y + a[1] * b.h), b.area, b.pk)
+    }
+    edits = [{ op: 'set', id: n.id!, props }]; preview(edits)
+  }, m => { if (m) commit(edits) })
+}
+
+function turning(e: PointerEvent) {
+  const n = single()!, s = seen.get(n.id!)!, b = s.box, c = to(s.pm, { x: b.x + b.w / 2, y: b.y + b.h / 2 }), was = get<number>(n, 'Rotation'), ang = (p: P) => Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI, from = ang(pointer(e))
+  let edits: Edit[] = []
+  follow(e, (v, p) => { let r = was + ang(p) - from; r = ((r + 180) % 360 + 360) % 360 - 180; r = v.shiftKey ? Math.round(r / 15) * 15 : Math.abs(r - Math.round(r / 90) * 90) < 3 ? Math.round(r / 90) * 90 : Math.round(r); edits = [{ op: 'set', id: n.id!, props: { Rotation: r === -180 ? 180 : r + 0 } }]; preview(edits) }, m => { if (m) commit(edits) })
+}
+
+// MARK: tools
+
+let tool: string | null = null
+export function useTool(cls: string | null) { tool = cls; stage.classList.toggle('drawing', !!cls); for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.ariaPressed = String((b.dataset.tool || null) === cls) }
+export const toolNow = () => tool
+
+function drawing(e: PointerEvent, cls: string) {
+  const start = pointer(e), deep = path(start, true)?.filter(isContainer).at(-1), v = view()
+  const into = deep ?? roots.at(-1)?.node; useTool(null)
+  if (!into) return toast('Add a screen, or show one, first')
+  const s = seen.get(into.id!)!, b = s.box, inv = s.m.inverse(), i = area(into), a = to(inv, start)
+  let r: Area | null = null
+  dropM = s.m
+  follow(e, (_, q) => { const p = to(inv, { x: Math.max(0, Math.min(v.w, q.x)), y: Math.max(0, Math.min(v.h, q.y)) }); r = { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) }; drop = r }, () => {
+    if (r && r.w * camera.z > 6 && r.h * camera.z > 6) make(cls, into, { x: (r.x - i.x) / b.k, y: (r.y - i.y) / b.k, w: r.w / b.k, h: r.h / b.k })
+    else make(cls, into, { x: (a.x - i.x) / b.k, y: (a.y - i.y) / b.k })
+  })
+}
+/** Where a container's children count from: inside its padding, moved by its scrolling. */
+function area(n: Node): P {
+  const b = boxOf(n.id!)!; if (b.children[0]) return b.children[0].area
+  const p = n.children?.find(c => c.class === 'UIPadding'), l = (p?.props?.PaddingLeft ?? [0, 0]) as Vec2, t = (p?.props?.PaddingTop ?? [0, 0]) as Vec2
+  return { x: b.x + l[0] * b.w + l[1] * b.k - (b.canvas?.x ?? 0), y: b.y + t[0] * b.h + t[1] * b.k - (b.canvas?.y ?? 0) }
+}
+
+export function editText(n: Node) {
+  const s = seen.get(n.id!); if (!s || !isText(n)) return
+  const b = s.box, m = s.m, box = n.class === 'TextBox' && !get(n, 'Text'), key = box ? 'PlaceholderText' : 'Text', was = get<string>(n, key), z = camera.z
+  words.value = was; words.hidden = false
+  const size = b.text?.size ?? 16, c = toStage(to(m, { x: b.x + b.w / 2, y: b.y + b.h / 2 })), w = Math.max(b.w * z, 60), h = Math.max(b.h * z, size * z + 4), turn = Math.atan2(m.b, m.a)
+  Object.assign(words.style, { left: `${c.x - w / 2}px`, top: `${c.y - h / 2}px`, width: `${w}px`, height: `${h}px`, rotate: `${turn}rad`, font: hasFont(get<any>(n, 'FontFace')) ? cssFont(get<any>(n, 'FontFace'), size * z) : `${size * z}px sans-serif`, lineHeight: `${size * z * get<number>(n, 'LineHeight')}px`, textAlign: get<string>(n, 'TextXAlignment').toLowerCase() })
+  words.focus(); words.select(); marks()
+  const done = (save: boolean) => { if (words.hidden) return; words.onblur = null; const v = words.value; words.hidden = true; if (save && v !== was) commit([{ op: 'set', id: n.id!, props: { [key]: v } }]); else refresh() }
+  words.onblur = () => done(true)
+  words.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(false) } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); done(true) } }
+}
+
+// MARK: the pointer
+
+let space = false
+addEventListener('keydown', e => { if (e.code === 'Space' && !(e.target as Element).closest?.('input, textarea, select, button, dialog')) { space = true; document.body.classList.add('hand'); e.preventDefault() } })
+addEventListener('keyup', e => { if (e.code === 'Space') { space = false; document.body.classList.remove('hand') } })
+addEventListener('blur', () => { space = false; document.body.classList.remove('hand') })
+
+const touches = new Map<number, PointerEvent>()
+stage.addEventListener('pointerdown', e => {
+  if ((e.target as Element).closest('#tools, #words, #toast')) return
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, e); if (touches.size === 2) return pinch() }
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  if (e.button === 1 || space) { e.preventDefault(); const x = camera.x - e.clientX, y = camera.y - e.clientY; document.body.classList.add('panning'); const off = () => document.body.classList.remove('panning'); return follow(e, v => { camera.x = x + v.clientX; camera.y = y + v.clientY; camera.fitted = false }, off, off) }
+  if (e.button !== 0 || !app.name) return
+  place() // The last change may not have been painted yet.
+  if (tool) return drawing(e, tool)
+  const t = e.target as SVGElement
+  if (t.dataset.handle) return sizing(e, Number(t.dataset.handle))
+  if (t.dataset.knob) return turning(e)
+  const p = pointer(e), n = pick(p, e.metaKey || e.ctrlKey)
+  if (n && e.shiftKey) { const s = new Set(app.selected); if (s.has(n.id!)) s.delete(n.id!); else s.add(n.id!); return select(s) }
+  // What is selected can be dragged from anywhere on it, even where something else is on top.
+  const held = [...app.selected].some(id => { const s = seen.get(id); return s && s.box.node.class !== 'ScreenGui' && holds(s.box, to(s.m.inverse(), p)) })
+  if (n && !held) { select([n.id!]); return moving(e, () => {}) }
+  if (held) return moving(e, () => { select(n ? [n.id!] : []) })
+  const had = e.shiftKey ? [...app.selected] : []; select(had)
+  follow(e, (_, q) => {
+    marquee = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y) }; const m = marquee
+    const touched = roots.flatMap(r => r.children).filter(b => { if (b.node.locked) return false; const k = corners(b, seen.get(b.node.id!)!.m).map(c => ({ x: (c.x - camera.x) / camera.z, y: (c.y - camera.y) / camera.z })), x = k.map(c => c.x), y = k.map(c => c.y); return Math.min(...x) >= m.x && Math.min(...y) >= m.y && Math.max(...x) <= m.x + m.w && Math.max(...y) <= m.y + m.h })
+    select([...had, ...touched.map(b => b.node.id!)])
+  }, () => {})
+})
+for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, e => { touches.delete(e.pointerId) }, true)
+function pinch() {
+  const [a, b] = [...touches.values()] as [PointerEvent, PointerEvent]; dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  let at = new Map([[a.pointerId, { x: a.clientX, y: a.clientY }], [b.pointerId, { x: b.clientX, y: b.clientY }]])
+  const look = () => { const [p, q] = [...at.values()] as [P, P], r = stage.getBoundingClientRect(); return { d: Math.hypot(p.x - q.x, p.y - q.y), x: (p.x + q.x) / 2 - r.left, y: (p.y + q.y) / 2 - r.top } }
+  const move = (e: PointerEvent) => { if (!at.has(e.pointerId)) return; const was = look(); at = new Map(at).set(e.pointerId, { x: e.clientX, y: e.clientY }); const now = look(); camera.x += now.x - was.x; camera.y += now.y - was.y; zoomTo(camera.z * now.d / Math.max(1, was.d), now) }
+  const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+}
+stage.addEventListener('pointermove', e => { if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
+stage.addEventListener('pointerleave', () => { if (hover) { hover = null; marks() } })
+stage.addEventListener('dblclick', e => {
+  if ((e.target as Element).closest('#tools, #words')) return
+  place(); const s = single(), n = pick(pointer(e), false, true); if (!n) return
+  if (n === s) { if (isText(n)) editText(n) } else { select([n.id!]) }
+})
+stage.addEventListener('wheel', e => {
+  if ((e.target as Element).closest('#tools')) return
+  e.preventDefault(); const r = stage.getBoundingClientRect(), at = { x: e.clientX - r.left, y: e.clientY - r.top }
+  if (e.ctrlKey || e.metaKey) return zoomTo(camera.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), at)
+  // Over a selected scrolling frame, the wheel scrolls that.
+  const n = single(), s = n?.class === 'ScrollingFrame' ? seen.get(n.id!) : undefined
+  if (s?.box.canvas && holds(s.box, to(s.m.inverse(), pointer(e)))) { const c = s.box.canvas; scrolled(n!, [Math.max(0, Math.min(c.w - s.box.w, c.x + e.deltaX / camera.z)) / s.box.k, Math.max(0, Math.min(c.h - s.box.h, c.y + e.deltaY / camera.z)) / s.box.k]); return }
+  camera.x -= e.deltaX; camera.y -= e.deltaY; camera.fitted = false; refresh()
+}, { passive: false })
+/** Many small turns of the wheel are one change. */
+let scrollEnd = 0
+function scrolled(n: Node, to: Vec2) { const e = setAll({ CanvasPosition: to.map(r0) }, [n]); preview(e); clearTimeout(scrollEnd); scrollEnd = window.setTimeout(() => commit(e), 300) }
+
+export function nudge(dx: number, dy: number) {
+  place()
+  commit(tops(app.selected).flatMap(id => { const s = seen.get(id); return s && isGui(s.box.node) && !s.box.node.locked && !flowOf(parent(id)) ? [{ op: 'set' as const, id, props: { Position: shift(get<UDim2>(s.box.node, 'Position'), dx * s.box.pk, dy * s.box.pk, s.box.area, s.box.pk) } }] : [] }))
+}
+/** Line up with the parent, or with each other when several are selected. */
+export function align(k: 'x' | 'y', f: 0 | 0.5 | 1) {
+  place()
+  const ids = tops(app.selected).filter(id => seen.has(id) && isGui(node(id)!) && !flowOf(parent(id))); if (!ids.length) return
+  const bs = ids.map(id => boxOf(id)!), dim = k === 'x' ? 'w' : 'h', together = ids.length > 1 && ids.every(id => parent(id) === parent(ids[0]!))
+  const lo = Math.min(...bs.map(b => b[k])), hi = Math.max(...bs.map(b => b[k] + b[dim]))
+  commit(bs.map(b => { const from = together ? lo : b.area[k], size = together ? hi - lo : b.area[dim], d = from + (size - b[dim]) * f - b[k], v = [...get<UDim2>(b.node, 'Position')] as UDim2, i = k === 'x' ? 0 : 2
+    // Against the parent it is said as a share, so it holds on every screen.
+    if (!together) { const an = get<Vec2>(b.node, 'AnchorPoint')[k === 'x' ? 0 : 1]; v[i] = f; v[i + 1] = r0((an - f) * b[dim] / b.pk) } else v[i + 1] = r0(v[i + 1]! + d / b.pk)
+    return { op: 'set', id: b.node.id!, props: { Position: v } } }))
+}
+
+/** One screen as it would be in a game, as a picture. */
+export async function snapshot(scale = 2): Promise<Blob> {
+  const v = view(), c = document.createElement('canvas'); c.width = v.w * scale; c.height = v.h * scale; const x = c.getContext('2d')!; x.scale(scale, scale); draw(x, roots, images)
+  return new Promise(ok => c.toBlob(b => ok(b!), 'image/png'))
+}
+
+watch(paint)
+new ResizeObserver(refresh).observe(stage)
+export const ready = () => loadFont(FONT).then(refresh)
