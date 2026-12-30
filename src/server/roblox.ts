@@ -86,6 +86,8 @@ export async function findPlace(said: string, s: Settings): Promise<Place> {
 }
 
 export const NEEDS = 'the luau-execution-sessions API system with Write, for this experience'
+/** Roblox gave up, or said nothing useful. A save may have gone through all the same: seen on a real place, Dec 30 2026. */
+export class Unsure extends Error {}
 /** Run a script on the place as it was last saved, published or not, and give back what it returns. */
 export async function run(s: Settings, p: Place, script: string): Promise<any> {
   const key = s.robloxKey; if (!key) throw new Error((await keyInfo(s)).note)
@@ -97,8 +99,8 @@ export async function run(s: Settings, p: Place, script: string): Promise<any> {
   for (let i = 0; i < 75; i++) {
     await wait(i < 5 ? 1000 : 2000); const j = await ask(key, 'GET', `/cloud/v2/${t.path}`, undefined, NEEDS)
     if (j.state === 'COMPLETE') return j.output?.results?.[0]
-    if (j.state === 'FAILED' || j.state === 'CANCELLED') throw new Error(failed(String(j.error?.message ?? j.error?.code ?? '')))
+    if (j.state === 'FAILED' || j.state === 'CANCELLED') { const m = String(j.error?.message ?? j.error?.code ?? ''), known = failed(m); throw known ? new Error(known) : new Unsure(`Roblox could not save the place: ${m.slice(0, 300) || 'no reason given'}`) }
   }
-  throw new Error('Roblox has not finished after two minutes. It may still save: look at the place before trying again.')
+  throw new Unsure('Roblox has not finished after two minutes. It may still save: look at the place before trying again.')
 }
-const failed = (m: string) => /team ?create/i.test(m) ? 'Roblox can’t save the place while someone has it open in Team Create. Close it in Studio and sync again.' : /form data is null/i.test(m) ? 'Roblox could not save the place. It does this with places over about 8 MB; use a package instead.' : `Roblox could not save the place: ${m.slice(0, 300) || 'no reason given'}`
+const failed = (m: string) => /team ?create/i.test(m) ? 'Roblox can’t save the place while someone has it open in Team Create. Close it in Studio and sync again.' : /form data is null/i.test(m) ? 'Roblox could not save the place. It does this with places over about 8 MB; use a package instead.' : ''

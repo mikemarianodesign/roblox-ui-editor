@@ -12,6 +12,7 @@ export const troubles = (t: Trouble): string[] => [
   ...(t.stale ? ['This place is older than the last sync. Someone may have gone back to an earlier version, or removed the screens. Syncing saves on top of what Roblox has now.'] : []),
   ...(t.replace.length ? [`${t.replace.map(n => `“${n}”`).join(', ')} in StarterGui did not come from this file. Syncing replaces ${t.replace.length === 1 ? 'it' : 'them'}, and keeps the scripts in ${t.replace.length === 1 ? 'it' : 'them'}.`] : []),
   ...(t.lost.length ? [`Added in Studio to elements this file does not have any more, so syncing deletes: ${t.lost.join(', ')}.`] : []),
+  ...(t.sounds ? [`${t.sounds === 'own' ? 'This place has its own RbxCharacterSounds in StarterPlayerScripts.' : 'If this place has its own RbxCharacterSounds in StarterPlayerScripts, copy it first.'} Roblox puts its default script in its place whenever a place is saved from outside Studio. Other scripts are not affected.${t.sounds === 'unsure' ? ' This is asked once for each place.' : ''}`] : []),
 ]
 export const said = (d: Done & { ok: true }, name: string, publish: boolean) => `${publish ? 'Published to' : 'Saved in'} “${name}”: ${[d.added.length ? `${d.added.join(', ')} added` : '', d.updated.length ? `${d.updated.join(', ')} updated` : ''].filter(Boolean).join(', ')}${d.kept ? `. Kept ${some(d.kept, 'thing')} added in Studio` : ''}${d.left.length ? `. Not in this file any more, but still in the place: ${d.left.join(', ')}` : ''}`
 
@@ -42,8 +43,8 @@ export async function sync() {
       const r = await ask<{ done: Done & { ok: true } } | { trouble: Trouble }>('syncplace', { name: file, publish, anyway })
       if ('done' in r) toast(said(r.done, name, publish), r.done.left.length > 0); else { $('toast').hidden = true; again = r.trouble }
     })
-    let again: Trouble | null = null; await go(false)
-    if (again && await question('Sync anyway?', troubles(again), 'Sync anyway', true)) await go(true)
+    let again = null as Trouble | null; await go(false)
+    if (again) { const mild = again.sounds === 'unsure' && !again.stale && !again.replace.length && !again.lost.length; if (await question(mild ? `First sync to “${name}”` : 'Sync anyway?', troubles(again), mild ? 'Sync' : 'Sync anyway', !mild)) await go(true) }
   })
   const packages = (screens?: string[]) => attempt(async () => {
     await settled(); if (!await ready(app.doc)) return

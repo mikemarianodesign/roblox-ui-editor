@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { studio } from '../scripts/studio.ts'
 import { apply, parse, type Doc, type Edit } from '../src/core/edits.ts'
 import { resolved } from '../src/core/images.ts'
-import { placeScript, type Ask } from '../src/core/sync.ts'
+import { placeScript, SOUNDS, TIDY, type Ask } from '../src/core/sync.ts'
 import { shopScene } from './scenes.ts'
 
 const [want, big] = process.argv.slice(2), c = await studio()
@@ -14,7 +14,7 @@ if (!id) { console.log(`No Studio has ${want ?? '(say which file)'} open`); proc
 // Stand-ins for the services, kept between calls. Never parented, so they are in no place.
 const START = `_G.uiwebtest=_G.uiwebtest or {} local T=_G.uiwebtest for _,n in {"StarterGui","ReplicatedStorage","ServerStorage"} do if not T[n] then T[n]=Instance.new("Folder") T[n].Name=n end end local G=T.StarterGui\n`
 const lua = async (code: string) => { const r: any = await c.callTool({ name: 'execute_luau', arguments: { studio_id: id, datamodel_type: 'Edit', code: `${START}return game:GetService("HttpService"):JSONEncode({(function() ${code} end)()})` } }, undefined, { timeout: 60000 }); const t = r.content[0].text as string; try { return JSON.parse(t)[0] } catch { throw new Error(t) } }
-const mine = (s: string) => { const out = s.replace(/game:GetService\("(StarterGui|ReplicatedStorage|ServerStorage)"\)/g, 'T.$1').replace(/game:GetService\("AssetService"\):SavePlaceAsync\(.*\)/, ''); if (/SavePlaceAsync|GetService\("(?!HttpService)/.test(out)) throw new Error('The script would reach the place itself'); return out }
+const mine = (s: string) => { const out = s.replace(TIDY, '').replace(SOUNDS, '').replace(/game:GetService\("(StarterGui|ReplicatedStorage|ServerStorage)"\)/g, 'T.$1').replace(/game:GetService\("AssetService"\):SavePlaceAsync\(.*\)/, ''); if (/SavePlaceAsync|GetService\("(?!HttpService)/.test(out)) throw new Error('The script would reach the place itself'); return out }
 
 let doc: Doc = { version: 1, styles: [{ class: 'Frame', id: 'st', name: 'Card', props: { BackgroundColor3: '#102030' } }], screens: [{ class: 'ScreenGui', id: 's1', name: 'Shop', children: [
   { class: 'Frame', id: 'p', name: 'Panel', props: { Size: [0, 300, 0, 200] }, styles: ['st'], children: [{ class: 'UICorner', id: 'uc', props: { CornerRadius: [0, 8] } }, { class: 'TextButton', id: 'b', name: 'Buy', props: { Text: 'Buy' }, when: { ':Hover': { TextSize: 20 } } }, { class: 'Frame', id: 'r1', name: 'Row' }, { class: 'Frame', id: 'r2', name: 'Row' }] }] }] }

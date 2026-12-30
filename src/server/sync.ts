@@ -8,8 +8,8 @@ import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
 import { toLuau, toRbxmx } from '../core/export.ts'
 import { resolved } from '../core/images.ts'
-import { placeScript, type Done, type Trouble } from '../core/sync.ts'
-import { findPlace, keyInfo, NEEDS, pack, run, type Place } from './roblox.ts'
+import { placeScript, savedScript, type Done, type Trouble } from '../core/sync.ts'
+import { findPlace, keyInfo, NEEDS, pack, run, Unsure, type Place } from './roblox.ts'
 import type { Work } from './work.ts'
 
 interface Sent { at: number; hash: string }
@@ -62,12 +62,19 @@ export class Sync {
     return this.alone(name, async () => {
       const l = this.all[name], p = l?.place; if (!p) throw new Error('Choose a place for this file first')
       const info = await keyInfo(this.work.settings); if (info.name && !info.places) throw new Error(`“${info.name}” may not change places. Give it ${NEEDS}, in the Creator Dashboard.`)
-      const doc = await this.ready(name), r = await run(this.work.settings, p, placeScript({ doc, key: l.key, rev: p.rev + 1, last: p.rev, ...o })) as Done | undefined
+      const doc = await this.ready(name), r = await run(this.work.settings, p, placeScript({ doc, key: l.key, rev: p.rev + 1, last: p.rev, ...o })).catch(e => { if (e instanceof Unsure) return this.saved(p, l.key, e); throw e }) as (Done & { unsure?: boolean }) | undefined
       if (typeof r?.ok !== 'boolean') throw new Error('Roblox did not say what came of it. Look at the place before trying again.')
-      if (!r.ok) return { trouble: { stale: r.stale, replace: list(r.replace), lost: list(r.lost) } }
-      p.rev++; p.last = { at: Date.now(), hash: whole(doc), published: o.publish, version: r.version }; this.save()
+      if (!r.ok) return { trouble: { stale: r.stale, replace: list(r.replace), lost: list(r.lost), ...(r.sounds ? { sounds: r.sounds } : {}) } }
+      p.rev++; p.last = { at: Date.now(), hash: whole(doc), published: o.publish && !r.unsure, version: r.version }; this.save()
+      if (r.unsure && o.publish) throw new Error('The screens are saved in the place, but Roblox did not say whether it was published. Publish again to be sure.')
       return { done: { ...r, added: list(r.added), updated: list(r.updated), left: list(r.left) } }
     })
+  }
+  /** After an error that does not settle it: is this version in the place? */
+  private async saved(p: Place & { rev: number }, key: string, e: Unsure): Promise<Done & { ok: true; unsure?: boolean }> {
+    const r = await run(this.work.settings, p, savedScript(key, p.rev + 1)).catch(() => { throw new Error(`${e.message.replace(/\.$/, '')}. It may have been saved all the same: look at the place before trying again.`) })
+    if (!list(r?.names).length) throw e
+    return { ok: true, added: [], updated: list(r.names), left: [], kept: 0, version: r.version, unsure: true }
   }
   /** Each screen that is new or has changed, as a package of its own. */
   packages(name: string, screens?: string[]): Promise<{ name: string; id?: string; version?: string; made?: boolean; same?: boolean; error?: string }[]> {

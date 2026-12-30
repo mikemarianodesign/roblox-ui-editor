@@ -101,4 +101,9 @@ Results, Dec 30 2026, with a key that has only assets read and write:
 - **Image:** works, 2 s, asset ID usable at once. An image can't be updated, so changed art gets a new ID.
 - **Package:** a .rbxmx we wrote ourselves uploads as a Model in 2 s, and loads in Studio whole (`spike/roundtrip.ts`). Uploading again
   to the same ID makes version 2, though the usage guide says only .fbx can be updated.
-- **Place:** the script was run in a real Studio, all but its last step, the save. On Roblox it starts and reads the place; the save itself is not yet tested. Scripts run on the newest saved version by number. An open Team Create session does block the save. To find out: Roblox adds PlayerModule and RbxCharacterSounds to StarterPlayer when a task starts, and a save may write them into the place.
+- **Place:** tried on a real test place, Dec 30 2026: a first save, a script, attribute and tag added in Studio, then two more syncs that kept them, and a playtest. Publishing has not been tried. What was learned there:
+  - Scripts run on the newest saved version, by number. An open Team Create session blocks the save; changes made in Studio are in the newest version a few seconds after it closes.
+  - Roblox puts its own PlayerModule and RbxCharacterSounds in StarterPlayer when a task starts, and a save would keep them there. The sync script takes them out first (`TIDY`).
+  - A place's own RbxCharacterSounds has Roblox's source by the time a script can look, so a save from outside Studio loses it, whoever makes it. The first sync to a place says so. Other player and character scripts are kept.
+  - A save can go through and still end in "unknown exception". Sync then looks in the place for the version it sent.
+  - About five scripts a minute.

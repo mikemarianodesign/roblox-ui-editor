@@ -9,7 +9,7 @@ import { CLASSES } from './model.ts'
 import { compile, type Piece } from './sheet.ts'
 
 export interface Ask { doc: Doc; /** The file's own mark. */ key: string; /** This sync's number, and the last one's. */ rev: number; last: number; publish: boolean; /** Go on in spite of what it warned about. */ anyway: boolean }
-export interface Trouble { /** The place Roblox opened is older than the last sync. */ stale: boolean; /** Screens with the same name that did not come from this file. */ replace: string[]; /** Added in Studio to an element that is gone. */ lost: string[] }
+export interface Trouble { /** The place Roblox opened is older than the last sync. */ stale: boolean; /** Screens with the same name that did not come from this file. */ replace: string[]; /** Added in Studio to an element that is gone. */ lost: string[]; /** The place has its own RbxCharacterSounds, or may have: Roblox puts its default in it before a script can look. */ sounds?: 'own' | 'unsure' }
 export type Done = { ok: true; added: string[]; updated: string[]; /** Things from Studio that were carried over. */ kept: number; /** From this file, but not in it any more. */ left: string[]; version: number } | ({ ok: false } & Trouble)
 
 /** Where each instance is, by its names, and which element that is with the tags it was given. The script walks the same way. */
@@ -33,6 +33,46 @@ ${made.join(',\n')}
 ${BODY}`
 }
 
+/**
+ * Roblox puts its own player scripts in a place when a script starts on it, and saving would keep them there for good, at
+ * the version of that day. Measured on a real place, Dec 30 2026: its PlayerModule is in StarterPlayer, before any other;
+ * its RbxCharacterSounds is merged into one the place has, which leaves its AtomicBinding inside theirs.
+ * That one's Source is Roblox's by then, so a customized one is lost whatever is done here. All other scripts are kept.
+ */
+export const SOUNDS = `do
+	local s=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
+	local c=s and s:FindFirstChild("RbxCharacterSounds")
+	local a=c and c:FindFirstChild("AtomicBinding")
+	if c and (not a or a:FindFirstChild("AtomicBinding") or #c:GetChildren()>1 or next(c:GetAttributes())~=nil or #c:GetTags()>0) then bad.sounds="own"
+	elseif LAST==0 then bad.sounds="unsure" end
+end
+`
+export const TIDY = `do
+	local sp=game:GetService("StarterPlayer")
+	local scripts=sp:FindFirstChildOfClass("StarterPlayerScripts")
+	local m=sp:FindFirstChild("PlayerModule")
+	if m and m:FindFirstChild("CameraModule") and m:FindFirstChild("ControlModule") then m:Destroy() end
+	local c=scripts and scripts:FindFirstChild("RbxCharacterSounds")
+	local a=c and c:FindFirstChild("AtomicBinding")
+	if a then
+		local extra
+		for _,x in a:GetChildren() do if x.Name=="AtomicBinding" then extra=x end end
+		if extra then extra:Destroy()
+		elseif #c:GetChildren()==1 and next(c:GetAttributes())==nil and #c:GetTags()==0 and c.Enabled then c:Destroy() end
+	end
+end
+`
+/** Which of this file's screens are in the place at this very revision. */
+export const savedScript = (key: string, rev: number) => `local Http,names=game:GetService("HttpService"),{}
+for _,root in {game:GetService("StarterGui"),game:GetService("ReplicatedStorage"),game:GetService("ServerStorage")} do
+	for _,i in root:GetDescendants() do
+		local v=i:IsA("ScreenGui") and i:GetAttribute("UIWebSync")
+		local ok,m=pcall(Http.JSONDecode,Http,type(v)=="string" and v or "")
+		if ok and type(m)=="table" and m.key==${JSON.stringify(key)} and m.rev==${rev} then table.insert(names,i.Name) end
+	end
+end
+return {names=names,version=game.PlaceVersion}
+`
 const BODY = `local Http=game:GetService("HttpService")
 local StarterGui=game:GetService("StarterGui")
 local MARK,PARTS="UIWebSync","UIWebParts"
@@ -117,7 +157,7 @@ for _,j in jobs do
 	end
 	if j.old then carry(j.old,"") end
 end
-if not ANYWAY and (bad.stale or #bad.replace>0 or #bad.lost>0) then return bad end
+${SOUNDS}if not ANYWAY and (bad.sounds or bad.stale or #bad.replace>0 or #bad.lost>0) then return bad end
 
 for _,j in jobs do
 	for _,v in j.moves do v[1].Parent=v[2] out.kept+=1 end
@@ -128,7 +168,7 @@ for _,j in jobs do
 	j.ui.Parent=home
 	table.insert(j.old and out.updated or out.added,j.ui.Name)
 end
-game:GetService("AssetService"):SavePlaceAsync({SaveWithoutPublish=not PUBLISH})
+${TIDY}game:GetService("AssetService"):SavePlaceAsync({SaveWithoutPublish=not PUBLISH})
 out.version=game.PlaceVersion
 return out
 `

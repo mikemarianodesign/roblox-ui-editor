@@ -34,6 +34,11 @@ test('a file goes to its place and to packages, and only its own', { timeout: 60
   store.edit('Game', [{ op: 'set', id: 'a', props: { Visible: false } }]); assert.equal((await sync.state('Game')).place!.same, false)
   roblox.next.push('An active Team Create session'); await assert.rejects(sync.place('Game', go), /Team Create/)
   const two = [sync.place('Game', go), sync.place('Game', go)]; await assert.rejects(two[1]!, /already/); await two[0]; assert.equal(rev(), 2, 'the one that failed does not count')
+  const checks = () => roblox.scripts.at(-1)!.includes('m.rev==3'), changed = async () => !(await sync.state('Game')).place!.same
+  store.edit('Game', [{ op: 'set', id: 'a', props: { Rotation: 5 } }]); roblox.next.push('unknown exception', { names: {}, version: 4 }); await assert.rejects(sync.place('Game', go), /unknown exception/); assert.ok(checks()); assert.ok(await changed(), 'not saved')
+  roblox.next.push('unknown exception', 'unknown exception'); await assert.rejects(sync.place('Game', go), /may have been saved all the same/)
+  roblox.next.push('unknown exception', { names: ['Hud'], version: 5 }); const late = await sync.place('Game', go); assert.ok('done' in late && late.done.updated[0] === 'Hud' && checks()); assert.ok(!await changed(), 'saved after all')
+  store.edit('Game', [{ op: 'set', id: 'a', props: { Rotation: 0 } }]); roblox.next.push('unknown exception', { names: ['Hud'], version: 6 }); await assert.rejects(sync.place('Game', { publish: true, anyway: false }), /did not say whether it was published/); assert.equal((await sync.state('Game')).place!.published, false)
 
   assert.deepEqual(await sync.packages('Game'), [{ name: 'Hud', id: '9000', version: '1', made: true }]); assert.match((await sync.packages('Game'))[0]!.same ? 'same' : '', /same/)
   store.edit('Game', [{ op: 'set', id: 'a', props: { Visible: true } }]); assert.equal((await sync.packages('Game'))[0]!.version, '2'); assert.deepEqual(roblox.packages.map(p => [p.method, p.asset]), [['POST', undefined], ['PATCH', '9000']])
