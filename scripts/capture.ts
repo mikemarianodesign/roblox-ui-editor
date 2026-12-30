@@ -1,16 +1,18 @@
 // What Studio makes of the test screens: every property read back, every rectangle, and a picture of each.
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { studio } from './studio.ts'
 import { scenes } from '../spike/scenes.ts'
 import { CLASSES, type Node } from '../src/core/model.ts'
 import { toLuau } from '../src/core/export.ts'
 
+// Names of screens take only those again: node scripts/capture.ts Shade Line
+const only = process.argv.slice(2).filter(a => !a.startsWith('--')), old = only.length && existsSync('spike/out/studio.json') ? JSON.parse(readFileSync('spike/out/studio.json', 'utf8')).scenes : {}
 // Never leave an older run's results to be read as this one's.
 rmSync('spike/out/studio.json', { force: true })
 const c = await studio()
 const call = async (name: string, args: object) => (await c.callTool({ name, arguments: args as any }, undefined, { timeout: 60000 })) as any
 const list = JSON.parse((await call('list_roblox_studios', {})).content[0].text)
-const studio_id = list.studios[0].id
+const studio_id = list.studios.find((s: any) => s.name === 'fidelity.rbxlx')?.id; if (!studio_id) throw new Error('Open spike/out/fidelity.rbxlx in Studio first')
 const lua = async (code: string) => { const r = await call('execute_luau', { code, datamodel_type: 'Edit', studio_id }); const t = r.content.map((x: any) => x.text ?? '').join(''); if (r.isError) throw new Error(t); return t as string }
 mkdirSync('spike/out', { recursive: true })
 
@@ -44,6 +46,7 @@ const viewport = JSON.parse(await lua(`local v=workspace.CurrentCamera.ViewportS
 console.log('viewport', viewport)
 const result: { viewport: number[]; scenes: Record<string, unknown> } = { viewport, scenes: {} }
 for (const s of scenes as Node[]) {
+  if (only.length && !only.includes(s.name!)) { if (old[s.name!]) result.scenes[s.name!] = old[s.name!]; continue }
   await lua(`for _,g in game:GetService("StarterGui"):GetChildren() do if g:IsA("ScreenGui") then g.Enabled=g.Name=="${s.name}" end end task.wait(0.6) return "ok"`)
   const raw = await lua(`${READ} return H:JSONEncode(d(game:GetService("StarterGui").${s.name}))`)
   result.scenes[s.name!] = JSON.parse(raw)

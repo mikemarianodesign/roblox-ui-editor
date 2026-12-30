@@ -4,7 +4,7 @@
 import { carried, expand } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
 import { stylesOf } from './resolve.ts'
-import { CLASSES, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
+import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
 
 export interface Rule { selector: string; cls: string; props: Props; transition?: Transition; priority: number }
 export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece }
@@ -15,7 +15,15 @@ const plainly = (v: unknown): string => { const f = v as FontFace; return f && t
 const isDefault = (cls: string, k: string, v: Value) => plainly(v) === plainly(DEFAULTS[cls]?.[k])
 const covers = (l: Layer) => new Set([...Object.keys(l.props ?? {}), ...Object.values(l.when ?? {}).flatMap(p => Object.keys(p))])
 
-export function compile(doc: Doc): Piece[] { return doc.screens.map(s => screen(doc, s)) }
+export function compile(doc: Doc): Piece[] { doc = cornered(doc); return doc.screens.map(s => screen(doc, s)) }
+/** CornerRadius sets all four corners in the engine, so beside a corner set by itself what comes out would hang on the order. Then each is written on its own. */
+function cornered(doc: Doc): Doc {
+  const said = JSON.stringify([doc.screens, doc.components, doc.styles]); if (!CORNERS.some(k => said.includes(`"${k}"`))) return doc
+  const all = (p: Props): Props => { const { CornerRadius: r, ...rest } = p; return r === undefined ? p : { ...Object.fromEntries(CORNERS.map(k => [k, r])), ...rest } }
+  const layer = <T extends Layer>(l: T): T => ({ ...l, ...(l.props ? { props: all(l.props) } : {}), ...(l.when ? { when: Object.fromEntries(Object.entries(l.when).map(([k, p]) => [k, all(p)])) } : {}) })
+  const walk = (n: Node): Node => ({ ...layer(n), ...(n.over ? { over: Object.fromEntries(Object.entries(n.over).map(([k, l]) => [k, layer(l)])) } : {}), ...(n.children ? { children: n.children.map(walk) } : {}) })
+  return { ...doc, screens: doc.screens.map(walk), ...(doc.components ? { components: doc.components.map(walk) } : {}), ...(doc.styles ? { styles: doc.styles.map(walk) } : {}) }
+}
 function screen(doc: Doc, root: Node): Piece {
   const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set((used.styles ?? []).map(s => s.name!)), tagged = new Map<string, string>(), queries = (used.queries ?? []).map(q => q.name)
   const states: State[] = ['Hover', 'Press', 'NonInteractable']

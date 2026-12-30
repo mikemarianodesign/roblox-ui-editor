@@ -11,6 +11,7 @@
     "start": "node src/server/main.ts",
     "check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
+    "api-check": "node scripts/api-check.ts",
     "fidelity": "node scripts/fidelity.ts",
     "sync-test": "node scripts/sync-test.ts"
   },

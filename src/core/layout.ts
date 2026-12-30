@@ -1,11 +1,15 @@
 // Where everything lands, worked out the way the engine does. Pure: text is measured by whoever calls.
 
 import { child, get, isGui, isText, prop, type FontFace, type Node, type UDim, type UDim2, type Vec2 } from './model.ts'
+import { faceOf, runs, type Look, type Run } from './rich.ts'
 
-export interface Line { text: string; width: number }
-export interface Measured { width: number; height: number; lines: Line[]; size: number }
-/** Text at a TextSize; `wrap` is the width to break at, if any. */
-export type Measure = (text: string, font: FontFace, size: number, wrap?: number) => Line[]
+/** One look within a line. */
+export interface Part { text: string; width: number; size: number; font: Face; look: Look }
+export interface Line { text: string; width: number; /** How high: its biggest part. */ size: number; parts: Part[] }
+export interface Measured { width: number; height: number; lines: Line[]; size: number; /** Whether TextTruncate took some away. */ cut?: boolean }
+export type Face = FontFace & { small?: boolean }
+/** How wide text on one line is at a TextSize. */
+export interface Measure { (text: string, font: Face, size: number): number; /** The share of a line above its baseline. */ ascent?: (font: Face) => number }
 
 export interface Box { node: Node; x: number; y: number; w: number; h: number; /** UIScale so far */ k: number; text?: Measured; children: Box[]
   /** What Position and Size are fractions of, and the scale their offsets have. */ area: Area; pk: number
@@ -27,13 +31,39 @@ function pad(n: Node, w: number, h: number, k: number) {
 /** What a label says; an empty TextBox says its placeholder. */
 export const words = (n: Node) => { const s = get<string>(n, 'Text'); return n.class === 'TextBox' && !s ? get<string>(n, 'PlaceholderText') : s }
 
-function text(n: Node, w: number, h: number, k: number, measure: Measure): Measured {
-  const s = words(n), font = prop<any>(n, 'FontFace', FONT) as FontFace, lh = prop(n, 'LineHeight', 1)
+/** Runs share a baseline, so fonts that sit differently on it take more room together than either does. */
+const tall = (ps: Part[], up: (f: Face) => number) => ps.length ? Math.max(...ps.map(p => up(p.font) * p.size)) + Math.max(...ps.map(p => (1 - up(p.font)) * p.size)) : 0
+function text(n: Node, w: number, h: number, k: number, measure: Measure, cut = false): Measured {
+  const said = words(n), placeholder = n.class === 'TextBox' && !get(n, 'Text'), rs: Run[] = placeholder ? [{ text: said, look: {} }] : runs(n, said), s = rs.map(r => r.text).join('')
+  const font = prop<any>(n, 'FontFace', FONT) as FontFace, lh = prop(n, 'LineHeight', 1), scaled = prop(n, 'TextScaled', false), asked = get<number>(n, 'TextSize'), truncate = cut ? prop(n, 'TextTruncate', 'None') : 'None'
   const at = (size: number, wrap: boolean): Measured => {
-    const lines = measure(s, font, size, wrap ? w : undefined)
-    return { lines, size, width: Math.max(0, ...lines.map(l => l.width)), height: lines.length ? size * (1 + (lines.length - 1) * lh) : 0 }
+    // A size of its own grows with the label's.
+    const sized = (px: number, f: FontFace) => px * (!scaled && f.family.startsWith('Legacy') ? LEGACY : 1), base = sized(size, font)
+    const looks = rs.map(r => { const f: Face = faceOf(font, r.look); return { font: r.look.small ? { ...f, small: true } : f, size: sized(r.look.size === undefined ? size : r.look.size * size / Math.max(1, asked), f), look: r.look } })
+    const line = (a: number, b: number, tail = ''): Line => {
+      const parts: Part[] = []; let i = 0
+      rs.forEach((r, j) => { const t = s.slice(Math.max(a, i), Math.min(b, i + r.text.length)); i += r.text.length; if (t) parts.push({ ...looks[j]!, text: t, width: 0 }) })
+      if (tail) { if (parts.length) parts.at(-1)!.text += tail; else parts.push({ font, size: base, look: {}, text: tail, width: 0 }) }
+      for (const p of parts) p.width = measure(p.text, p.font, p.size)
+      return { text: s.slice(a, b) + tail, parts, width: parts.reduce((t, p) => t + p.width, 0), size: tall(parts, measure.ascent ?? (() => 0.8)) || base }
+    }
+    let spans = breaks(s, rs.length === 1 ? (a, b) => measure(s.slice(a, b), looks[0]!.font, looks[0]!.size) : (a, b) => line(a, b).width, wrap ? w : undefined)
+    const high = (ls: Line[]) => ls.reduce((t, l, i) => t + l.size * (i < ls.length - 1 ? lh : 1), 0)
+    let lines = spans.map(([a, b]) => line(a, b)), short = false
+    if (truncate !== 'None') {
+      while (lines.length > 1 && high(lines) > h + 0.5) { lines.pop(); short = true }
+      const from = spans[lines.length - 1]?.[0] ?? 0, last = lines.at(-1)
+      if (last && (short || last.width > w + 0.5)) {
+        short = true; let end = from + last.text.length
+        const whole = (e: number) => truncate === 'SplitWord' || e === from || /\s/.test(s[e] ?? ' ') && !/\s/.test(s[e - 1]!)
+        let fit = -1; for (let e = end; e > from; e--) if (whole(e) && line(from, e, '...').width <= w) { fit = e; break }
+        if (fit < 0) for (let e = end; e >= from; e--) if (e === from || line(from, e, '...').width <= w) { fit = e; break }
+        lines[lines.length - 1] = line(from, fit, '...')
+      }
+    }
+    return { lines, size: base, width: Math.max(0, ...lines.map(l => l.width)), height: high(lines), ...(short ? { cut: true } : {}) }
   }
-  if (!prop(n, 'TextScaled', false)) return at(get<number>(n, 'TextSize') * k * (font.family.startsWith('Legacy') ? LEGACY : 1), prop(n, 'TextWrapped', false))
+  if (!scaled) return at(asked * k, prop(n, 'TextWrapped', false))
   const c = child(n, 'UITextSizeConstraint')
   let lo = Math.max(1, prop(c, 'MinTextSize', 1)), hi = Math.min(100, prop(c, 'MaxTextSize', 100))
   const fits = (z: number) => { const m = at(z, true); return m.height <= h && m.width <= w && !broken(m, s) }
@@ -180,7 +210,7 @@ function build(p: Placed, measure: Measure): Box {
   const area = { x: p.x - (c?.x ?? 0) + i.l, y: p.y - (c?.y ?? 0) + i.t, w: Math.max(0, w - i.l - i.r), h: Math.max(0, h - i.t - i.b) }
   const box: Box = { node: p.node, x: p.x, y: p.y, w: p.w, h: p.h, k: p.k, area: p.area ?? p, pk: p.pk ?? p.k, children: arrange(p.node, area, p.k, measure).map(c => build({ ...c, area, pk: p.k }, measure)) }
   if (c) box.canvas = c
-  if (isText(p.node)) box.text = text(p.node, area.w, area.h, p.k, measure)
+  if (isText(p.node)) box.text = text(p.node, area.w, area.h, p.k, measure, true)
   return box
 }
 
@@ -215,24 +245,26 @@ export function painted(b: Box): Box[] {
   return [...b.children].sort((p, q) => z(p) - z(q) || at.get(p.node)! - at.get(q.node)!)
 }
 
-/** Break text at spaces, or inside a word that is wider than a line on its own. `width` measures a run. */
-export function wrapLines(s: string, width: (s: string) => number, wrap?: number): Line[] {
-  const out: Line[] = []
-  const push = (t: string) => out.push({ text: t, width: width(t) })
+/** Where lines start and end: broken at spaces, or inside a word that is wider than a line on its own. `width` measures from one place to another. */
+export function breaks(s: string, width: (from: number, to: number) => number, wrap?: number): [number, number][] {
+  const out: [number, number][] = [], end = (a: number, b: number) => { while (b > a && /\s/.test(s[b - 1]!)) b--; return b }
+  let at = 0
   for (const para of s.split('\n')) {
-    if (wrap === undefined || width(para) <= wrap) { push(para); continue }
-    let line = ''
-    for (let word of para.split(/(?<=\s)/)) {
-      if (width((line + word).trimEnd()) <= wrap) { line += word; continue }
-      if (line) push(line.trimEnd())
-      while (width(word.trimEnd()) > wrap && word.length > 1) {
+    const a = at, b = a + para.length; at = b + 1
+    if (wrap === undefined || width(a, b) <= wrap) { out.push([a, b]); continue }
+    let line = a, i = a
+    for (const word of para.split(/(?<=\s)/)) {
+      let from = i; const to = i += word.length
+      if (width(line, end(line, to)) <= wrap) continue
+      if (from > line) out.push([line, end(line, from)])
+      while (width(from, end(from, to)) > wrap && to - from > 1) {
         let n = 1
-        while (n < word.length && width(word.slice(0, n + 1)) <= wrap) n++
-        push(word.slice(0, n)); word = word.slice(n)
+        while (n < to - from && width(from, from + n + 1) <= wrap) n++
+        out.push([from, from + n]); from += n
       }
-      line = word
+      line = from
     }
-    push(line.trimEnd())
+    out.push([line, end(line, b)])
   }
   return out
 }

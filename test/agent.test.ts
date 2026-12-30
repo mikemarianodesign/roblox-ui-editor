@@ -34,7 +34,7 @@ test('one set can change many, and a wrong property says what there is', () => {
   assert.throws(() => edits(d, [{ op: 'set', id: 'a', props: { TextStrokeColor3: '#ffffff' } }]), /add a UIStroke/); assert.throws(() => edits(d, [{ op: 'set', id: 'a', props: { Text: 'x' } }]), /belongs to TextLabel.*It has .*BackgroundColor3/)
 })
 test('the check sees text and images that run into each other', () => {
-  const words = () => [{ text: 'Day', width: 40 }] as any, on = (y: number, h: number, before = false) => {
+  const words = () => 40, on = (y: number, h: number, before = false) => {
     const t: Node = { class: 'TextLabel', name: 'T', id: 't', props: { Text: 'Day', Size: [0, 100, 0, 20], Position: [0, 200, 0, 200] } }, i: Node = { class: 'ImageLabel', name: 'I', id: 'i', props: { Image: 'x', ScaleType: 'Fit', Size: [0, 100, 0, h], Position: [0, 200, 0, y] } }
     const v = { w: 900, h: 500, insets: { left: 0, right: 0, top: 0, bottom: 0 } } as any
     return review([layoutScreen({ class: 'ScreenGui', id: 's', props: { ZIndexBehavior: 'Sibling' }, children: before ? [i, t] : [t, i] }, v.w, v.h, v.insets, words)], { kind: 'Computer', ...v }, () => ({ w: 100, h: 100 })).join('|')

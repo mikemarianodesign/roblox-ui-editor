@@ -4,7 +4,7 @@
 import { expand } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
 import { screenArea, type Insets } from './layout.ts'
-import { get, isButton, isToken, parseWhen, whenKey, type Layer, type Node, type Props, type State, type Value } from './model.ts'
+import { CORNERS, get, isButton, isToken, parseWhen, whenKey, type Layer, type Node, type Props, type State, type Value } from './model.ts'
 
 export interface View { w: number; h: number; insets: Insets }
 /** A state to show, on these buttons, or on all of them. */
@@ -21,11 +21,13 @@ export function variants(doc: Doc, on: Iterable<string>, state?: State): string[
 /** The styles of an element that count, in the order of the sheet. */
 export const stylesOf = (doc: Doc, l: Layer, cls: string) => l.styles?.length ? (doc.styles ?? []).filter(s => s.class === cls && l.styles!.includes(s.id!)) : []
 
+/** One layer over another. CornerRadius is all four corners, so it takes away what was said of one before. */
+const lay = (to: Props, p?: Props) => { if (p?.CornerRadius !== undefined) for (const k of CORNERS) delete to[k]; Object.assign(to, p) }
 function blend(under: Layer[], own: Layer | undefined, keys: string[], tokens: Map<string, Token>): Props {
   const out: Props = {}
-  for (const s of under) Object.assign(out, s.props)
-  for (const k of keys) for (const s of under) Object.assign(out, s.when?.[k])
-  if (own) { Object.assign(out, own.props); for (const k of keys) Object.assign(out, own.when?.[k]) }
+  for (const s of under) lay(out, s.props)
+  for (const k of keys) for (const s of under) lay(out, s.when?.[k])
+  if (own) { lay(out, own.props); for (const k of keys) lay(out, own.when?.[k]) }
   for (const [k, v] of Object.entries(out)) if (isToken(v)) { const t = tokens.get(v.token); if (t) out[k] = t.value; else delete out[k] }
   return out
 }

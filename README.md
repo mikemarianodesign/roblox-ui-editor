@@ -55,7 +55,7 @@ Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, 
 
 The panel uses Roblox's names for things (UIStroke, ClipsDescendants, AutomaticSize). Keep it that way: the people using this know them.
 
-Not covered: RichText, fonts Studio downloads when needed, and Roblox's top bar in portrait, whose size is assumed to be the landscape one.
+Not covered: fonts and weights Studio downloads when needed (the nearest weight is shown), and Roblox's top bar in portrait, whose size is assumed to be the landscape one.
 
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
 - `src/core/components.ts`: instances and overrides · `resolve.ts`: the file as it comes out on one screen in one state · `sheet.ts`: the same as a StyleSheet
@@ -72,16 +72,24 @@ Not covered: RichText, fonts Studio downloads when needed, and Roblox's top bar 
     node scripts/capture.ts       # rectangles, properties and pictures from Studio (--rebuild tests the Luau export)
     node scripts/fidelity.ts      # the same screens in Chrome, compared
     node scripts/pixels.ts        # pictures compared; needs ffmpeg
+    npm run api-check             # what Roblox's published API has that the editor lacks, or has changed
+
+`api-check` lists only what is new since `scripts/api-known.json`; `node scripts/api-check.ts --accept` adds to it what you have looked at and leave out. For something to add: put it in `model.ts`, run `learn.ts` for its defaults, draw it, and give it a place in `spike/scenes.ts`.
 
 What the engine does that its docs do not say:
 - Glyphs are set at TextSize + 0.5; the line height is TextSize. `LineHeight` adds nothing under the last line.
 - SpaceBetween/Around/Evenly share the room as if Padding were 0.
 - UIGradient mixes colors in linear light, and runs from the middle to the nearest edge in its direction, so corners can be flat.
-- A label's UIGradient also colors its contextual UIStroke.
+- A label's UIGradient also colors its contextual UIStroke. Text shows only its first contextual UIStroke, whatever its ZIndex.
+- UIShadow: Spread is the total, so half goes to each side; it rounds with the corners and leaves square ones square. It follows the shape alone, not its UIStroke or border. In Text mode it moves by half of Offset, at every size and scale (a bug, perhaps: check it again), lies on the background, and ignores the text's stroke. A UIGradient in it spans the blur too.
+- UICorner: CornerRadius overwrites all four corners when it is set, so the export writes four when any is set by itself.
+- UIGradient: Radial has a radius of (width + height) / 4 and ignores Rotation; Conical starts at 3 o'clock, clockwise, and stops at one turn whatever its Scale.
+- UIStroke: ScaledSize is a fraction of the shorter side, on text of its TextSize.
+- RichText is strict XML: one mistake and the whole text shows, tags too. An unknown tag, or a known one in capitals, is dropped and its text stays. Runs share a baseline. `transparency` replaces TextTransparency, and marks ignore both. `<sc>` does nothing in a font without small capitals.
 
 Measured for the editor, Dec 30 2026 (scripts in `spike/`):
 
-- 189 of 189 rectangles, 40 of 40 text sizes and 1158 of 1158 properties match, over five screens opened from an exported .rbxlx. The fifth has scrolling frames, text boxes and elements left at their defaults.
+- 329 of 330 rectangles, 99 of 102 text sizes and 2429 of 2429 properties match, over nine screens opened from an exported .rbxlx. What is off: a label with a Light weight that Studio downloads, and the width Studio gives for truncated rich text, which looks the same. The last four screens hold UIShadow, corners, strokes, gradients and RichText.
 - The default font, LegacyArial, is drawn 1.5 times its TextSize.
 - In a running game scroll bars are partly see-through and content is cut off beside them, even with the inset at None. Studio's edit view shows no bars.
 - With SafeAreaCompatibility at FullscreenExtension, the background of a full-size child reaches the edge of the screen, past the safe area. Its children don't. In a running game this is so for ScreenInsets DeviceSafeInsets only; with CoreUISafeInsets (the default) an overlay has to be larger than the screen, such as Size {1, 400}, {1, 400} from the middle.

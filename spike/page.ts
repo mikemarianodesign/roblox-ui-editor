@@ -1,6 +1,7 @@
 // Lays out and draws every test screen, and posts back rectangles and pictures.
 import { layout, type Box } from '../src/core/layout.ts'
 import { isText, type FontFace, type Node } from '../src/core/model.ts'
+import { fontsOf } from '../src/core/rich.ts'
 import { draw } from '../src/render/draw.ts'
 import { cssFont, loadFont, measure } from '../src/render/fonts.ts'
 import { scenes } from './scenes.ts'
@@ -17,7 +18,7 @@ const advances = (b: Box) => { const c = document.createElement('canvas').getCon
 const post = (path: string, body: BodyInit) => fetch('/out/' + path, { method: 'POST', body })
 try {
   const nodes = scenes.flatMap(all), images = new Map<string, HTMLImageElement>()
-  await Promise.all(nodes.filter(isText).map(n => loadFont((n.props?.FontFace ?? { family: 'LegacyArial' }) as FontFace)))
+  await Promise.all(nodes.filter(isText).flatMap(fontsOf).map(f => loadFont(f).catch(() => {})))
   await Promise.all([...new Set(nodes.map(n => n.props?.Image as string).filter(Boolean))].map(async u => { const i = new Image(); i.src = u.replace('rbxasset://', '/rbxcontent/'); await i.decode(); images.set(u, i) }))
   const out: Record<string, unknown> = {}
   // AbsolutePosition of what is inside something turned is of its turned middle.

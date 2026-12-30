@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { layout, wrapLines, type Box } from '../src/core/layout.ts'
+import { breaks, layout, type Box } from '../src/core/layout.ts'
 import { check } from '../src/core/model.ts'
 import { luaString, toLuau, toRbxmx } from '../src/core/export.ts'
 import { layoutScene, scenes } from '../spike/scenes.ts'
@@ -15,11 +15,12 @@ test('every layout lands where Studio put it', () => {
     assert.equal(b.children.length, r.children.length, path)
     for (const c of r.children) same(c, b.children.find(x => x.node.name === c.name)!, `${path}/${c.name}`)
   }
-  same(real.Layout, layout(layoutScene, real.viewport[0], real.viewport[1], (t, _f, _s, w) => wrapLines(t, width, w)), 'Layout')
+  same(real.Layout, layout(layoutScene, real.viewport[0], real.viewport[1], width), 'Layout')
 })
 test('text breaks at spaces, and inside a word only when it must', () => {
-  assert.deepEqual(wrapLines('one two three', width, 70).map(l => l.text), ['one two', 'three'])
-  assert.deepEqual(wrapLines('abcdefgh', width, 50).map(l => l.text), ['abcde', 'fgh'])
+  const lines = (s: string, wrap: number) => breaks(s, (a, b) => width(s.slice(a, b)), wrap).map(([a, b]) => s.slice(a, b))
+  assert.deepEqual(lines('one two three', 70), ['one two', 'three'])
+  assert.deepEqual(lines('abcdefgh', 50), ['abcde', 'fgh'])
 })
 test('a wrong property is refused by name', () => {
   assert.deepEqual(scenes.flatMap(s => check(s)), [])

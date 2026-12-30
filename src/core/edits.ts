@@ -1,7 +1,7 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
 import { definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, CLASSES, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
+import { check, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
@@ -39,8 +39,8 @@ const ONE = new Set(['UICorner', 'UIPadding', 'UIScale', 'UIAspectRatioConstrain
 export function refused(n: Node, parent: Node | null): string | null {
   if (!parent) return n.class === 'ScreenGui' ? null : `Only a ScreenGui can be at the top, not a ${n.class}`
   if (n.class === 'ScreenGui') return 'A ScreenGui can only be at the top'
-  if (isModifier(parent) && !(parent.class === 'UIStroke' && n.class === 'UIGradient')) return `Nothing goes in a ${parent.class}`
-  if (parent.class === 'ScreenGui' && isModifier(n) && ['UICorner', 'UIStroke', 'UIGradient', 'UIFlexItem', 'UISizeConstraint', 'UIAspectRatioConstraint'].includes(n.class)) return `A ${n.class} does nothing in a ScreenGui`
+  if (isModifier(parent) && !(['UIStroke', 'UIShadow'].includes(parent.class) && n.class === 'UIGradient')) return `Nothing goes in a ${parent.class}`
+  if (parent.class === 'ScreenGui' && isModifier(n) && ['UICorner', 'UIStroke', 'UIShadow', 'UIGradient', 'UIFlexItem', 'UISizeConstraint', 'UIAspectRatioConstraint'].includes(n.class)) return `A ${n.class} does nothing in a ScreenGui`
   if (n.class === 'UITextSizeConstraint' && !isText(parent)) return 'A UITextSizeConstraint is only for text'
   const others = (parent.children ?? []).filter(c => c !== n && c.id !== n.id)
   if (ONE.has(n.class) && others.some(c => c.class === n.class)) return `${parent.name ?? parent.class} already has a ${n.class}`
@@ -96,6 +96,8 @@ function sound(doc: Doc) {
 function write(l: Layer, cls: string, props: Record<string, Value | null>, when?: string) {
   if (when !== undefined && !parseWhen(when)) throw new Error(`${JSON.stringify(when)} is not a variant. Use @Query, :Hover, :Press, :NonInteractable, or both as @Query:Hover`)
   const to = when === undefined ? l.props ?? {} : l.when?.[when] ?? {}
+  // As in the engine: CornerRadius is all four corners at once.
+  if (props.CornerRadius) for (const k of CORNERS) if (!(k in props)) delete to[k]
   for (const [k, v] of Object.entries(props)) {
     const kind = CLASSES[cls]![k]
     if (!kind || !Object.hasOwn(CLASSES[cls]!, k)) throw new Error(`${cls} has no ${k}`)

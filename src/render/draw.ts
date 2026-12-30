@@ -1,9 +1,10 @@
 // Draws a laid-out screen on a canvas, to look as it does in the engine.
 
 import type { Box } from '../core/layout.ts'
-import { FONT, painted } from '../core/layout.ts'
-import { child, get, isImage, isModifier, isText, prop, type ColorSeq, type FontFace, type Node, type NumberSeq, type UDim, type UDim2, type Vec2 } from '../core/model.ts'
+import { painted, type Line } from '../core/layout.ts'
+import { child, CORNERS, get, isImage, isModifier, isText, prop, type ColorSeq, type Node, type NumberSeq, type UDim, type UDim2, type Vec2 } from '../core/model.ts'
 import { rgb } from '../core/export.ts'
+import { fontsOf, type RunStroke } from '../core/rich.ts'
 import { cssFont, face, hasFont } from './fonts.ts'
 
 type Ctx = CanvasRenderingContext2D
@@ -28,12 +29,12 @@ function forget() { frame++; for (const [k, l] of kept) if (l.used < frame - 1) 
 function layer(ctx: Ctx, b: Box, draw: (c: Ctx) => void, is?: string): Layer | null {
   let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h
   if (b.text) { const w = Math.max(0, b.text.width - b.w), h = Math.max(0, b.text.height - b.h); x0 -= w; x1 += w; y0 -= h; y1 += h }
-  const thick = Math.max(0, ...(b.node.children ?? []).filter(c => c.class === 'UIStroke').map(s => prop(s, 'Thickness', 1))) * b.k * 2 + 2 + (b.text ? b.text.size / 2 : 0)
+  const thick = reach(b)
   const m = ctx.getTransform(), p = [[x0 - thick, y0 - thick], [x1 + thick, y0 - thick], [x0 - thick, y1 + thick], [x1 + thick, y1 + thick]].map(([x, y]) => m.transformPoint({ x: x!, y: y! }))
   const l = Math.max(0, Math.floor(Math.min(...p.map(q => q.x)))), t = Math.max(0, Math.floor(Math.min(...p.map(q => q.y))))
   const w = Math.min(ctx.canvas.width, Math.ceil(Math.max(...p.map(q => q.x)))) - l, h = Math.min(ctx.canvas.height, Math.ceil(Math.max(...p.map(q => q.y)))) - t
   if (!(w > 0 && h > 0)) return null
-  const n = b.node, k = is && [is, l === 0 || t === 0 || l + w === ctx.canvas.width || t + h === ctx.canvas.height ? `${l},${t}` : '', w, h, m.a, m.b, m.c, m.d, (m.a * b.x + m.c * b.y + m.e - l).toFixed(2), (m.b * b.x + m.d * b.y + m.f - t).toFixed(2), b.w.toFixed(2), b.h.toFixed(2), b.k, b.text?.size, b.text?.lines.map(x => x.text).join('\n'), b.text && hasFont(get<any>(n, 'FontFace')), n.class, JSON.stringify(n.props), JSON.stringify(n.children?.filter(isModifier))].join('|')
+  const n = b.node, k = is && [is, l === 0 || t === 0 || l + w === ctx.canvas.width || t + h === ctx.canvas.height ? `${l},${t}` : '', w, h, m.a, m.b, m.c, m.d, (m.a * b.x + m.c * b.y + m.e - l).toFixed(2), (m.b * b.x + m.d * b.y + m.f - t).toFixed(2), b.w.toFixed(2), b.h.toFixed(2), b.k, b.text?.size, b.text?.lines.map(x => x.text).join('\n'), b.text && fontsOf(n).map(hasFont), n.class, JSON.stringify(n.props), JSON.stringify(n.children?.filter(isModifier))].join('|')
   const have = k && kept.get(k)
   if (have) { have.used = frame; have.x = l; have.y = t; return have }
   const c = sheet(w, h); c.setTransform(new DOMMatrix([1, 0, 0, 1, -l, -t]).multiply(m)); draw(c)
@@ -43,13 +44,35 @@ function layer(ctx: Ctx, b: Box, draw: (c: Ctx) => void, is?: string): Layer | n
 }
 const stamp = (ctx: Ctx, l: Layer | null, alpha = 1) => { if (!l) return; if (alpha > 0) { ctx.save(); ctx.resetTransform(); ctx.globalAlpha = alpha; ctx.drawImage(l.el, 0, 0, l.w, l.h, l.x, l.y, l.w, l.h); ctx.restore() } if (!l.kept) done(l.el) }
 
-function shape(ctx: Ctx, b: Box, grow = 0, square = false) {
-  const c = child(b.node, 'UICorner')
-  let r = 0
-  if (c) { const u = prop<UDim>(c, 'CornerRadius', [0, 8]); r = Math.min(u[0] * Math.min(b.w, b.h) + u[1] * b.k, Math.min(b.w, b.h) / 2) }
-  ctx.beginPath()
-  ctx.roundRect(b.x - grow, b.y - grow, b.w + 2 * grow, b.h + 2 * grow, r > 0 ? Math.max(0, r + grow) : square ? 0 : grow)
+const mods = (n: Node, cls: string) => (n.children ?? []).filter(c => c.class === cls && prop(c, 'Enabled', true))
+const gradientOf = (n: Node) => mods(n, 'UIGradient')[0]
+const short = (b: Box) => Math.min(b.w, b.h)
+const udim = (u: UDim, of: number, k: number) => u[0] * of + u[1] * k
+/** How far what an element draws can come out of its box. */
+function reach(b: Box): number {
+  let out = 0
+  for (const s of mods(b.node, 'UIStroke')) { const t = prop(s, 'Thickness', 1), o = prop<UDim>(s, 'BorderOffset', [0, 0]); out = Math.max(out, (prop(s, 'StrokeSizingMode', 'FixedSize') === 'ScaledSize' ? t * Math.max(short(b), b.text?.size ?? 0) : t * b.k) * 2 + Math.max(0, udim(o, short(b), b.k))) }
+  for (const s of mods(b.node, 'UIShadow')) { const g = cast(s, b); out = Math.max(out, Math.max(Math.abs(g.dx), Math.abs(g.dy)) + Math.max(0, g.sx, g.sy) + g.blur * 1.5) }
+  for (const l of b.text?.lines ?? []) for (const p of l.parts) if (p.look.stroke) out = Math.max(out, 2 * thickness(p.look.stroke, b))
+  return out + 2 + (b.text ? Math.max(b.text.size, ...b.text.lines.map(l => l.size)) / 2 : 0)
 }
+
+/** Top left, top right, bottom right, bottom left. None is more than half the shorter side. */
+function radii(b: Box): number[] {
+  const c = child(b.node, 'UICorner'); if (!c) return [0, 0, 0, 0]
+  return CORNERS.map(k => Math.max(0, Math.min(udim(get<UDim>(c, k), short(b), b.k), short(b) / 2)))
+}
+type Join = 'Round' | 'Bevel' | 'Miter'
+/** The element's outline, moved outward by `grow`. A square corner is joined as asked, which rounds it by `joined`; a round one stays round. */
+function outline(ctx: Ctx, b: Box, grow = 0, join: Join = 'Miter', joined = grow) {
+  const w = b.w + 2 * grow, h = b.h + 2 * grow, x = b.x - grow, y = b.y - grow; if (w <= 0 || h <= 0) return
+  const most = Math.min(w, h) / 2, from = radii(b), r = from.map(v => Math.min(most, v > 0 ? Math.max(0, v + grow) : join === 'Miter' ? 0 : Math.max(0, joined))) as [number, number, number, number]
+  if (join !== 'Bevel' || joined <= 0 || from.every(v => v > 0)) return ctx.roundRect(x, y, w, h, r)
+  const turn = (i: number, cx: number, cy: number, tx: number, ty: number) => from[i]! > 0 ? ctx.arcTo(cx, cy, tx, ty, r[i]!) : ctx.lineTo(tx, ty)
+  ctx.moveTo(x + r[0], y); ctx.lineTo(x + w - r[1], y); turn(1, x + w, y, x + w, y + r[1]); ctx.lineTo(x + w, y + h - r[2]); turn(2, x + w, y + h, x + w - r[2], y + h)
+  ctx.lineTo(x + r[3], y + h); turn(3, x, y + h, x, y + h - r[3]); ctx.lineTo(x, y + r[0]); turn(0, x, y, x + r[0], y); ctx.closePath()
+}
+function shape(ctx: Ctx, b: Box) { ctx.beginPath(); outline(ctx, b) }
 
 /** Colours are mixed as light, not as sRGB numbers. A canvas does the second, so the way between is filled in. */
 function linear(stops: ColorSeq): [number, string][] {
@@ -63,17 +86,41 @@ function linear(stops: ColorSeq): [number, string][] {
   return out
 }
 
+/** Stops for a gradient that goes on past its end: over and over, or there and back. */
+function tiled<T>(stops: [number, T][], from: number, to: number, mirror: boolean): [number, T][] {
+  const out: [number, T][] = []
+  for (let i = from; i < to; i++) for (const [t, v] of mirror && i % 2 ? [...stops].reverse().map(([t, v]) => [1 - t, v] as [number, T]) : stops) out.push([(i + t - from) / (to - from), v])
+  return out
+}
 /** A UIGradient multiplies what it is on, colour and alpha. Drawn over a layer that holds only that. */
-function applyGradient(c: Ctx, g: Node, b: Box) {
+function applyGradient(c: Ctx, g: Node, b: Pick<Box, 'x' | 'y' | 'w' | 'h'>) {
   const colors = prop<ColorSeq>(g, 'Color', [[0, '#ffffff'], [1, '#ffffff']]) as ColorSeq, alphas = prop<NumberSeq>(g, 'Transparency', [[0, 0], [1, 0]]) as NumberSeq
-  const a = prop(g, 'Rotation', 0) * Math.PI / 180, off = prop<Vec2>(g, 'Offset', [0, 0])
-  // It runs from the middle to where that direction meets the edge, so past there a corner is flat.
-  const half = Math.min(b.w / 2 / Math.max(1e-9, Math.abs(Math.cos(a))), b.h / 2 / Math.max(1e-9, Math.abs(Math.sin(a))))
+  const a = prop(g, 'Rotation', 0) * Math.PI / 180, off = prop<Vec2>(g, 'Offset', [0, 0]), type = prop(g, 'Type', 'Linear'), tile = prop(g, 'TileMode', 'Clamp'), scale = Math.max(0.001, prop(g, 'Scale', 1))
+  // A line runs from the middle to where that direction meets the edge, so past there a corner is flat.
+  const half = scale * Math.min(b.w / 2 / Math.max(1e-9, Math.abs(Math.cos(a))), b.h / 2 / Math.max(1e-9, Math.abs(Math.sin(a))))
   const cx = b.x + b.w / 2 + off[0] * b.w, cy = b.y + b.h / 2 + off[1] * b.h, dx = Math.cos(a) * half, dy = Math.sin(a) * half
+  // Tiles enough to cover the element wherever the middle is, up to where they are too fine to see.
+  const times = tile === 'Clamp' ? 0 : Math.min(60, Math.ceil((1.5 + 2 * Math.hypot(...off)) / scale) + 1)
   const over = (mode: GlobalCompositeOperation, stops: [number, string][]) => {
-    const f = c.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
-    for (const [t, s] of stops) f.addColorStop(t, s)
-    c.save(); c.globalCompositeOperation = mode; c.fillStyle = f; c.fillRect(b.x - 200, b.y - 200, b.w + 400, b.h + 400); c.restore()
+    const n0 = type === 'Linear' ? -times : 0, n1 = Math.max(1, times + 1), all = times ? tiled(stops, n0, n1, tile === 'Mirror') : stops
+    c.save(); c.globalCompositeOperation = mode
+    let f: CanvasGradient, set = all
+    if (type === 'Conical') {
+      const turn = Math.min(1, scale); f = c.createConicGradient(a, cx, cy)
+      set = tile === 'Clamp' ? stops.map(([t, s]) => [t * turn, s]) : tiled(stops, 0, Math.ceil(1 / turn), tile === 'Mirror').map(([t, s]) => [t * turn * Math.ceil(1 / turn), s])
+      // What goes past a full turn is cut there.
+      set = set.filter(([t]) => t <= 1)
+    } else if (type === 'Linear') { const lx = 2 * dx, ly = 2 * dy; f = times ? c.createLinearGradient(cx - dx + n0 * lx, cy - dy + n0 * ly, cx - dx + n1 * lx, cy - dy + n1 * ly) : c.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy) }
+    else {
+      const round = (b.w + b.h) / 4, m = times ? n1 : 1
+      c.translate(cx, cy); if (type === 'Elliptical') { c.rotate(a); c.scale(Math.max(1e-6, b.w / 2 * scale), Math.max(1e-6, b.h / 2 * scale)) } else c.scale(Math.max(1e-6, round * scale), Math.max(1e-6, round * scale))
+      f = c.createRadialGradient(0, 0, 0, 0, 0, m)
+    }
+    for (const [t, s] of set) f.addColorStop(Math.max(0, Math.min(1, t)), s)
+    c.fillStyle = f
+    // The whole layer, whatever way it is turned.
+    const m = c.getTransform().inverse(), W = c.canvas.width, H = c.canvas.height, p = [[0, 0], [W, 0], [W, H], [0, H]].map(([x, y]) => m.transformPoint({ x: x!, y: y! }))
+    c.beginPath(); p.forEach((q, i) => i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.closePath(); c.fill(); c.restore()
   }
   const held = sheet(c.canvas.width, c.canvas.height).canvas
   held.getContext('2d')!.drawImage(c.canvas, 0, 0)
@@ -84,28 +131,55 @@ function applyGradient(c: Ctx, g: Node, b: Box) {
   if (alphas.some(([, v]) => v > 0)) over('destination-in', alphas.map(([t, v]) => [t, `rgba(0,0,0,${1 - v})`]))
 }
 
-const part = (ctx: Ctx, b: Box, alpha: number, gradient: Node | undefined, draw: (c: Ctx) => void, is: string) => {
+const part = (ctx: Ctx, b: Box, alpha: number, gradient: Node | undefined, draw: (c: Ctx) => void, is: string, over: Pick<Box, 'x' | 'y' | 'w' | 'h'> = b) => {
   if (alpha <= 0) return
-  if (!gradient && alpha === 1) return draw(ctx)
-  stamp(ctx, layer(ctx, b, c => { draw(c); if (gradient) applyGradient(c, gradient, b) }, is), alpha)
+  if (!gradient && alpha === 1) { ctx.save(); draw(ctx); return ctx.restore() }
+  stamp(ctx, layer(ctx, b, c => { draw(c); if (gradient) applyGradient(c, gradient, over) }, is), alpha)
 }
 
-function words(c: Ctx, b: Box, how: 'fill' | 'stroke') {
-  const t = b.text!, n = b.node, font = prop<any>(n, 'FontFace', FONT) as FontFace, lh = prop(n, 'LineHeight', 1)
-  const p = child(n, 'UIPadding'), z: UDim = [0, 0], u = (k: string, of: number) => { const v = prop<UDim>(p, k, z); return v[0] * of + v[1] * b.k }
+/** Scaled, a stroke goes by the label's TextSize, not by the run's own. */
+const thickness = (s: Pick<RunStroke, 'thickness' | 'scaled'>, b: Box) => s.thickness * (s.scaled ? b.text!.size : b.k)
+/** Goes through the runs of a label where they are set, with the baseline they share. */
+function letters(c: Ctx, b: Box, each: (p: Line['parts'][number], x: number, y: number, top: number) => void) {
+  const t = b.text!, n = b.node, lh = prop(n, 'LineHeight', 1)
+  const p = child(n, 'UIPadding'), z: UDim = [0, 0], u = (k: string, of: number) => udim(prop<UDim>(p, k, z) as UDim, of, b.k)
   const x = b.x + u('PaddingLeft', b.w), y = b.y + u('PaddingTop', b.h), w = b.w - u('PaddingLeft', b.w) - u('PaddingRight', b.w), h = b.h - u('PaddingTop', b.h) - u('PaddingBottom', b.h)
-  c.font = cssFont(font, t.size); c.textRendering = 'geometricPrecision'; c.textBaseline = 'alphabetic'
   const ax = { Left: 0, Center: 0.5, Right: 1 }[prop(n, 'TextXAlignment', 'Center')]!, ay = { Top: 0, Center: 0.5, Bottom: 1 }[prop(n, 'TextYAlignment', 'Center')]!
+  c.textRendering = 'geometricPrecision'; c.textBaseline = 'alphabetic'
   let top = y + ay * (h - t.height)
   for (const l of t.lines) {
-    c[how === 'fill' ? 'fillText' : 'strokeText'](l.text, x + ax * (w - l.width), top + face(font).ascent * t.size)
-    top += t.size * lh
+    const base = top + Math.max(0, ...l.parts.map(p => face(p.font).ascent * p.size)); let at = x + ax * (w - l.width)
+    for (const p of l.parts) { c.font = cssFont(p.font, p.size); each(p, at, base, base - face(p.font).ascent * p.size); at += p.width }
+    top += l.size * lh
   }
+}
+/** All of a label's text. */
+function lettering(ctx: Ctx, b: Box) {
+  const n = b.node, g = gradientOf(n), parts = b.text!.lines.flatMap(l => l.parts), dim = prop(n, 'TextTransparency', 0), ink = n.class === 'TextBox' && !get(n, 'Text') ? get<string>(n, 'PlaceholderColor3') : get<string>(n, 'TextColor3')
+  const alike = (f: (l: Line['parts'][number]['look']) => unknown) => parts.every(p => f(p.look) === undefined)
+  if (parts.some(p => p.look.mark)) part(ctx, b, 1, g, c => letters(c, b, (p, x, _, top) => { const m = p.look.mark; if (m) { c.globalAlpha = 1 - m.transparency; c.fillStyle = m.color; c.fillRect(x, top, p.width, p.size) } }), 'marks')
+  // Only the first stroke counts for text, whatever its ZIndex.
+  const s = mods(n, 'UIStroke').find(c => prop(c, 'ApplyStrokeMode', 'Contextual') === 'Contextual')
+  if (s) part(ctx, b, 1 - prop(s, 'Transparency', 0), gradientOf(s) ?? g, c => {
+    c.strokeStyle = prop(s, 'Color', '#000000'); c.lineJoin = prop(s, 'LineJoinMode', 'Round').toLowerCase() as CanvasLineJoin
+    const scaled = prop(s, 'StrokeSizingMode', 'FixedSize') === 'ScaledSize'
+    letters(c, b, (p, x, y) => { if (p.look.stroke) return; c.lineWidth = 2 * thickness({ thickness: prop(s, 'Thickness', 1), scaled }, b); if (c.lineWidth > 0) c.strokeText(p.text, x, y) })
+  }, 'letters')
+  if (parts.some(p => p.look.stroke)) for (const [i, one] of [...new Set(parts.map(p => p.look.stroke).filter(x => !!x))].entries()) if (one.thickness > 0)
+    part(ctx, b, 1 - one.transparency, g, c => { c.strokeStyle = one.color; c.lineJoin = one.join; letters(c, b, (p, x, y) => { if (p.look.stroke === one) { c.lineWidth = 2 * thickness(one, b); c.strokeText(p.text, x, y) } }) }, `run ${i}`)
+  const own = !alike(l => l.transparency)
+  part(ctx, b, own ? 1 : 1 - dim, g, c => letters(c, b, (p, x, y, top) => {
+    if (own) c.globalAlpha = 1 - (p.look.transparency ?? dim)
+    c.fillStyle = p.look.color ?? ink; c.fillText(p.text, x, y)
+    const line = Math.ceil(p.size * 0.05 - 1e-6)
+    if (p.look.under) c.fillRect(x, top + p.size - line, p.width, line)
+    if (p.look.struck) c.fillRect(x, top + p.size * 0.535 - line / 2, p.width, line)
+  }), 'words')
 }
 
 function picture(c: Ctx, b: Box, img: HTMLImageElement) {
   const n = b.node, how = prop(n, 'ScaleType', 'Stretch'), iw = img.naturalWidth, ih = img.naturalHeight
-  c.save(); shape(c, b, 0, true); c.clip()
+  c.save(); shape(c, b); c.clip()
   if (how === 'Fit' || how === 'Crop') {
     const s = Math[how === 'Fit' ? 'min' : 'max'](b.w / iw, b.h / ih)
     c.drawImage(img, b.x + (b.w - iw * s) / 2, b.y + (b.h - ih * s) / 2, iw * s, ih * s)
@@ -133,9 +207,10 @@ function one(ctx: Ctx, b: Box, images: Images) {
     const turn = prop(n, 'Rotation', 0)
     if (turn) { ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(turn * Math.PI / 180); ctx.translate(-b.x - b.w / 2, -b.y - b.h / 2) }
     if (n.class === 'CanvasGroup') {
-      const el = layer(ctx, b, c => { c.save(); shape(c, b, 0, true); c.clip(); body(c, b, images, false); inside(c, b, images); c.restore(); const g = child(n, 'UIGradient'); if (g) applyGradient(c, g, b) })
+      shadows(ctx, b, 'under'); rings(ctx, b, false)
+      const el = layer(ctx, b, c => { c.save(); shape(c, b); c.clip(); body(c, b, images, false); inside(c, b, images); c.restore(); const g = gradientOf(n); if (g) applyGradient(c, g, b) })
       stamp(ctx, el, 1 - prop(n, 'GroupTransparency', 0))
-      strokeRing(ctx, b)
+      rings(ctx, b, true)
       return ctx.restore()
     }
     body(ctx, b, images, true)
@@ -159,13 +234,13 @@ function bars(ctx: Ctx, b: Box) {
 }
 
 function body(ctx: Ctx, b: Box, images: Images, stroked: boolean) {
-  const n = b.node, g = n.class === 'CanvasGroup' ? undefined : child(n, 'UIGradient')
-  if (stroked) strokeRing(ctx, b)
+  const n = b.node, g = n.class === 'CanvasGroup' ? undefined : gradientOf(n)
+  if (stroked) { shadows(ctx, b, 'under'); rings(ctx, b, false) }
   const at = b
   if (b.bleed) b = { ...b, ...b.bleed }
   const edge = get<number>(n, 'BorderSizePixel') * b.k
-  if (edge > 0 && !child(n, 'UICorner') && !child(n, 'UIStroke')) { ctx.save(); ctx.globalAlpha *= 1 - prop(n, 'BackgroundTransparency', 0); ctx.lineWidth = edge; ctx.strokeStyle = '#1b2a35'; ctx.strokeRect(b.x - edge / 2, b.y - edge / 2, b.w + edge, b.h + edge); ctx.restore() }
-  part(ctx, b, 1 - prop(n, 'BackgroundTransparency', 0), g, c => { c.fillStyle = prop(n, 'BackgroundColor3', GRAY); shape(c, b, 0, true); c.fill() }, 'back')
+  if (edge > 0 && !child(n, 'UICorner') && !mods(n, 'UIStroke').length) { ctx.save(); ctx.globalAlpha *= 1 - prop(n, 'BackgroundTransparency', 0); ctx.lineWidth = edge; ctx.strokeStyle = '#1b2a35'; ctx.strokeRect(b.x - edge / 2, b.y - edge / 2, b.w + edge, b.h + edge); ctx.restore() }
+  part(ctx, b, 1 - prop(n, 'BackgroundTransparency', 0), g, c => { c.fillStyle = prop(n, 'BackgroundColor3', GRAY); shape(c, b); c.fill() }, 'back')
   if (isImage(n)) {
     const img = images.get(prop(n, 'Image', '')), tint = prop(n, 'ImageColor3', '#ffffff')
     if (img) {
@@ -174,24 +249,59 @@ function body(ctx: Ctx, b: Box, images: Images, stroked: boolean) {
     }
   }
   b = at
-  if (isText(n) && b.text) {
-    for (const s of (n.children ?? []).filter(c => c.class === 'UIStroke' && prop(c, 'ApplyStrokeMode', 'Contextual') === 'Contextual'))
-      part(ctx, b, 1 - prop(s, 'Transparency', 0), child(s, 'UIGradient') ?? g, c => { c.strokeStyle = prop(s, 'Color', '#000000'); c.lineWidth = 2 * prop(s, 'Thickness', 1) * b.k; c.lineJoin = 'round'; words(c, b, 'stroke') }, `letters ${n.children!.indexOf(s)}`)
-    part(ctx, b, 1 - prop(n, 'TextTransparency', 0), g, c => { c.fillStyle = n.class === 'TextBox' && !get(n, 'Text') ? get<string>(n, 'PlaceholderColor3') : get<string>(n, 'TextColor3'); words(c, b, 'fill') }, 'words')
+  shadows(ctx, b, 'inset')
+  if (stroked) rings(ctx, b, true)
+  if (isText(n) && b.text) { shadows(ctx, b, 'text'); lettering(ctx, b) }
+}
+
+/** The borders: those under the element, just outside its shape, or those over it, which lie on the edge, within it, or were moved inward. */
+function rings(ctx: Ctx, b: Box, above: boolean) {
+  const n = b.node, all = mods(n, 'UIStroke').filter(s => !isText(n) || prop(s, 'ApplyStrokeMode', 'Contextual') === 'Border')
+  for (const s of [...all].sort((p, q) => prop(p, 'ZIndex', 1) - prop(q, 'ZIndex', 1))) {
+    const t = prop(s, 'Thickness', 1) * (prop(s, 'StrokeSizingMode', 'FixedSize') === 'ScaledSize' ? short(b) : b.k), off = udim(prop<UDim>(s, 'BorderOffset', [0, 0]) as UDim, short(b), b.k)
+    const out = off + { Outer: t, Center: t / 2, Inner: 0 }[prop(s, 'BorderStrokePosition', 'Outer')]!, join = prop(s, 'LineJoinMode', 'Round') as Join
+    if (!(t > 0) || above !== out - t < -1e-6) continue
+    stamp(ctx, layer(ctx, b, c => {
+      c.fillStyle = prop(s, 'Color', '#000000'); c.beginPath(); outline(c, b, out, join, out - off); c.fill()
+      const g = gradientOf(s); if (g) applyGradient(c, g, b)
+      c.globalCompositeOperation = 'destination-out'; c.beginPath(); outline(c, b, out - t, join, out - t - off); c.fill()
+    }, `ring ${n.children!.indexOf(s)}`), 1 - prop(s, 'Transparency', 0))
   }
 }
 
-/** A border sits just outside the shape and never shows through it. */
-function strokeRing(ctx: Ctx, b: Box) {
+/** Where a UIShadow falls. In Text mode the engine moves it by half of its Offset, at every size and scale (Dec 2026). */
+function cast(s: Node, b: Box) {
+  const o = prop<UDim2>(s, 'Offset', [0, 0, 0, 0]), g = prop<UDim2>(s, 'Spread', [0, 0, 0, 0]), text = isText(b.node) && prop(s, 'Mode', 'Shape') === 'Text', f = text ? 0.5 : 1
+  return { text, dx: (o[0] * b.w + o[1] * b.k) * f, dy: (o[2] * b.h + o[3] * b.k) * f, sx: text ? 0 : (g[0] * b.w + g[1] * b.k) / 2, sy: text ? 0 : (g[2] * b.h + g[3] * b.k) / 2, blur: Math.max(0, udim(prop<UDim>(s, 'BlurRadius', [0, 0]) as UDim, short(b), b.k)) }
+}
+/** Draws softened: what is drawn itself lies far off the canvas, and only its shadow comes back. */
+function soft(c: Ctx, blur: number, color: string, draw: (c: Ctx) => void) {
+  c.save(); c.fillStyle = color
+  if (blur > 0) { const m = c.getTransform(), far = 20000; c.shadowColor = color; c.shadowBlur = blur * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)); c.shadowOffsetX = far; c.setTransform(m.a, m.b, m.c, m.d, m.e - far, m.f) }
+  draw(c); c.restore()
+}
+/** Shadows are under the element, with Inset on its background and under what is in it, and in Text mode right under the text. */
+function shadows(ctx: Ctx, b: Box, which: 'under' | 'inset' | 'text') {
   const n = b.node
-  for (const s of (n.children ?? []).filter(c => c.class === 'UIStroke')) {
-    if (isText(n) && prop(s, 'ApplyStrokeMode', 'Contextual') === 'Contextual') continue
-    const t = prop(s, 'Thickness', 1) * b.k, join = prop(s, 'LineJoinMode', 'Round')
-    stamp(ctx, layer(ctx, b, c => {
-      c.fillStyle = prop(s, 'Color', '#000000'); shape(c, b, t, join === 'Miter'); c.fill()
-      const g = child(s, 'UIGradient'); if (g) applyGradient(c, g, b)
-      c.globalCompositeOperation = 'destination-out'; shape(c, b, 0, true); c.fill()
-    }, `ring ${n.children!.indexOf(s)}`), 1 - prop(s, 'Transparency', 0))
+  for (const s of mods(n, 'UIShadow').sort((p, q) => prop(p, 'ZIndex', -1) - prop(q, 'ZIndex', -1))) {
+    const { text, dx, dy, sx, sy, blur } = cast(s, b), inset = !text && prop(s, 'Inset', false); if (which !== (text ? 'text' : inset ? 'inset' : 'under') || text && !b.text) continue
+    // Just as big as what covers it, it would only show as a hairline.
+    if (!inset && !dx && !dy && !blur && sx <= 0 && sy <= 0 && prop(n, 'BackgroundTransparency', 0) === 0) continue
+    const color = prop(s, 'Color', '#000000'), g = gradientOf(s), sign = inset ? -1 : 1, rect = { ...b, x: b.x + dx - sx * sign, y: b.y + dy - sy * sign, w: b.w + 2 * sx * sign, h: b.h + 2 * sy * sign }
+    // A round corner grows with the spread; a square one stays square.
+    const own = radii(b), grown = own.map(r => r > 0 ? Math.max(0, r + Math.min(sx, sy) * sign) : 0), dropped = (c: Ctx) => { if (rect.w > 0 && rect.h > 0) c.roundRect(rect.x, rect.y, rect.w, rect.h, grown) }
+    part(ctx, b, 1 - prop(s, 'Transparency', 0), g, c => {
+      c.save()
+      if (inset) {
+        shape(c, b); c.clip(); const m = reach(b) + 10
+        soft(c, blur, color, c => { c.beginPath(); c.rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m); dropped(c); c.fill('evenodd') })
+      } else {
+        if (!text && !prop(s, 'ShowBehindParent', true)) { const m = reach(b) + 10; c.beginPath(); c.rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m); outline(c, b); c.clip('evenodd') }
+        if (text) { c.translate(dx, dy); soft(c, blur, color, c => letters(c, b, (p, x, y) => c.fillText(p.text, x, y))) }
+        else soft(c, blur, color, c => { c.beginPath(); dropped(c); c.fill() })
+      }
+      c.restore()
+    }, `shadow ${n.children!.indexOf(s)}`, { x: rect.x - blur, y: rect.y - blur, w: rect.w + 2 * blur, h: rect.h + 2 * blur })
   }
 }
 

@@ -3,6 +3,7 @@
 import { painted, TOPBAR, type Area, type Box } from './layout.ts'
 import type { Device } from './devices.ts'
 import type { Insets } from './layout.ts'
+import { malformed } from './rich.ts'
 import { get, isImage, isText, prop } from './model.ts'
 
 const cross = (a: Area, b: Area): Area => { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y); return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) } }
@@ -27,6 +28,7 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
         const over = cross(press ? b : area(b), roblox); if (!scrolled && (press || words) && over.w > 2 && over.h > 2) say(b, "it is under Roblox's own buttons at the top left")
         if (touch && press && Math.min(b.w, b.h) < 32) say(b, `${r(b.w)} × ${r(b.h)} is small to tap; 44 is comfortable`)
       }
+      if (words && malformed(n)) say(b, 'its RichText is not well formed, so its tags show as text')
       if (words && b.text) {
         const t = b.text, pad = area(b), fit = get(n, 'AutomaticSize') !== 'None'
         if (!fit && (t.width > pad.w + 1 || t.height > pad.h + 1) && get(n, 'TextTruncate') === 'None') say(b, `its text is ${r(t.width)} × ${r(t.height)} and has ${r(pad.w)} × ${r(pad.h)}`)

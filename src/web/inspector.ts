@@ -2,7 +2,8 @@
 
 import { fits, flowOf, newId, TOKEN_KINDS, type Edit } from '../core/edits.ts'
 import { detach } from '../core/components.ts'
-import { child, CLASSES, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { malformed } from '../core/rich.ts'
+import { child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { addModifier, setAll } from './actions.ts'
 import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
@@ -22,7 +23,7 @@ export const loadFonts = async () => { fonts = await ask('fonts'); shape = '' }
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -189,11 +190,11 @@ function typed(t: Target) {
   fam.onchange = () => { const w = of(fam.value)?.weights ?? [400], want = face().weight ?? 400; put(t, { FontFace: { family: fam.value, weight: w.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a) } }) }
   wt.onchange = () => put(t, { FontFace: { ...face(), weight: Number(wt.value) } })
   refreshers.push(() => { fam.value = mixed(t, 'FontFace') ? '' : face().family; const w = face().weight ?? 400; wt.value = String(weights.reduce((a, b) => Math.abs(b - w) < Math.abs(a - w) ? b : a)) })
-  const scaled = get(t.n, 'TextScaled')
-  return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
+  const scaled = get(t.n, 'TextScaled'), wrong = el('small', { textContent: 'The tags are not well formed, so Roblox shows them as text.' }); refreshers.push(() => { wrong.hidden = !malformed(now(t)) })
+  return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), wrong, t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
     field('Color', color(t, 'TextColor3')), t.n.class === 'TextBox' && field('PlaceholderColor3', color(t, 'PlaceholderColor3')), field('Transparency', clear(t, 'TextTransparency')),
     div('pair', segments(t, 'TextXAlignment', [['Left', 'format_align_left', 'Left'], ['Center', 'format_align_center', 'Center'], ['Right', 'format_align_right', 'Right']]), segments(t, 'TextYAlignment', [['Top', 'align_vertical_top', 'Top'], ['Center', 'align_vertical_center', 'Middle'], ['Bottom', 'align_vertical_bottom', 'Bottom']])),
-    div('pair', toggle(t, 'TextWrapped'), toggle(t, 'TextScaled')), field('TextTruncate', choice(t, 'TextTruncate')), field('LineHeight', num(t, 'LineHeight', { min: 1, max: 3, step: 0.05 }))])
+    div('pair', toggle(t, 'TextWrapped'), toggle(t, 'TextScaled')), toggle(t, 'RichText'), field('TextTruncate', choice(t, 'TextTruncate')), field('LineHeight', num(t, 'LineHeight', { min: 1, max: 3, step: 0.05 }))])
 }
 function pictured(t: Target) {
   const about = el('small'), i = text(t, 'Image')
@@ -239,9 +240,10 @@ function modifiers(t: Target): HTMLElement[] {
   if (!screen && !style && flowOf(parent(n.id!))?.class === 'UIListLayout') mod('UIFlexItem', 'UIFlexItem', { FlexMode: 'Fill' }, m => [field('FlexMode', choice(m, 'FlexMode'))])
   mod('UIPadding', 'UIPadding', { PaddingLeft: [0, 12], PaddingRight: [0, 12], PaddingTop: [0, 12], PaddingBottom: [0, 12] }, m => ([['PaddingLeft', 'L', 'Left'], ['PaddingRight', 'R', 'Right'], ['PaddingTop', 'T', 'Top'], ['PaddingBottom', 'B', 'Bottom']] as const).map(([k, g, name]) => udim(m, k, 0, g, name)))
   if (!screen) {
-    mod('UICorner', 'UICorner', { CornerRadius: [0, 12] }, m => [udim(m, 'CornerRadius', 0, 'R', 'Corner')])
+    mod('UICorner', 'UICorner', { CornerRadius: [0, 12] }, m => cornered(m))
     const strokes = mods(n).filter(m => m.class === 'UIStroke' && !m.styled), lent = mods(n).find(m => m.class === 'UIStroke' && m.styled)
-    out.push(section('UIStroke', lent ? [el('p', { className: 'about', textContent: 'From its style.' })] : strokes.flatMap(s => { const m: Target = { n: s, ids: [s.id!] }, g = child(s, 'UIGradient'); return [div('stroke', div('pair', color(m, 'Color'), num(m, 'Thickness', { glyph: 'px', tip: 'Thickness', min: 0, max: 100, step: 0.5 })), div('pair', clear(m, 'Transparency'), choice(m, 'LineJoinMode')), text_ && choice(m, 'ApplyStrokeMode', { Contextual: 'Contextual (text)', Border: 'Border' }), g && el('small', { textContent: 'Has its own UIGradient' }), el('button', { type: 'button', className: 'link', textContent: 'Remove UIStroke', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))] }), plus('Add UIStroke', () => addModifier(n, 'UIStroke', lent?.props ?? { Color: '#ffffff', Thickness: 2, ...(text_ && strokes.length ? { ApplyStrokeMode: 'Border' } : {}) }))))
+    out.push(section('UIStroke', lent ? [el('p', { className: 'about', textContent: 'From its style.' })] : strokes.flatMap(s => { const m: Target = { n: s, ids: [s.id!] }, g = child(s, 'UIGradient'); return [div('stroke', div('pair', color(m, 'Color'), num(m, 'Thickness', { glyph: 'px', tip: 'Thickness', min: 0, max: 100, step: 0.5 })), div('pair', clear(m, 'Transparency'), choice(m, 'LineJoinMode')), text_ && choice(m, 'ApplyStrokeMode', { Contextual: 'Contextual (text)', Border: 'Border' }), field('BorderStrokePosition', choice(m, 'BorderStrokePosition')), field('BorderOffset', udim(m, 'BorderOffset', 0, '↔', 'BorderOffset')), field('StrokeSizingMode', choice(m, 'StrokeSizingMode')), div('pair', num(m, 'ZIndex', { glyph: 'Z', tip: 'ZIndex: higher is in front of the other strokes' }), toggle(m, 'Enabled')), g && el('small', { textContent: 'Has its own UIGradient' }), el('button', { type: 'button', className: 'link', textContent: 'Remove UIStroke', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))] }), plus('Add UIStroke', () => addModifier(n, 'UIStroke', lent?.props ?? { Color: '#ffffff', Thickness: 2, ...(text_ && strokes.length ? { ApplyStrokeMode: 'Border' } : {}) }))))
+    shadowsOf(n, out)
     mod('UIGradient', 'UIGradient', { Color: [[0, '#ffffff'], [1, '#8a93b8']], Rotation: 90 }, m => gradient(m))
     mod('UIAspectRatioConstraint', 'UIAspectRatioConstraint', { AspectRatio: 1 }, m => [field('AspectRatio', num(m, 'AspectRatio', { min: 0.01, step: 0.05, tip: 'Width ÷ height' })), field('AspectType', choice(m, 'AspectType')), field('DominantAxis', choice(m, 'DominantAxis'))])
     mod('UISizeConstraint', 'UISizeConstraint', {}, m => [field('MinSize', vec(m, 'MinSize', { min: 0 })), field('MaxSize', vec(m, 'MaxSize', { min: 0 }))])
@@ -249,6 +251,21 @@ function modifiers(t: Target): HTMLElement[] {
   }
   mod('UIScale', 'UIScale', { Scale: 1 }, m => [field('Scale', num(m, 'Scale', { min: 0.01, step: 0.05, glyph: '×' }))])
   return out
+}
+/** All four corners at once, or each by itself. Setting CornerRadius sets all four, as in the engine. */
+function cornered(m: Target) {
+  const each = div('stroke', ...([['TopLeftRadius', 'TL', 'Top left'], ['TopRightRadius', 'TR', 'Top right'], ['BottomLeftRadius', 'BL', 'Bottom left'], ['BottomRightRadius', 'BR', 'Bottom right']] as const).map(([k, g, name]) => udim(m, k, 0, g, name))), own = () => CORNERS.some(k => now(m).props?.[k] !== undefined); let open = false
+  const b = el('button', { type: 'button', className: 'link', textContent: 'Individual corners', onclick: () => { open = true; refresh() } }); refreshers.push(() => { each.hidden = !open && !own(); b.hidden = !each.hidden })
+  return [udim(m, 'CornerRadius', 0, 'R', 'CornerRadius'), b, each]
+}
+function shadowsOf(n: Node, out: HTMLElement[]) {
+  const own = mods(n).filter(m => m.class === 'UIShadow' && !m.styled), lent = mods(n).find(m => m.class === 'UIShadow' && m.styled)
+  out.push(section('UIShadow', lent ? [el('p', { className: 'about', textContent: 'From its style.' })] : own.map(s => {
+    const m: Target = { n: s, ids: [s.id!] }, shape = !isText(n) || get(s, 'Mode') === 'Shape', at = (k: string, i: number, g: string, name: string) => udim(m, k, i, g, `${k} ${name}`)
+    return div('stroke', div('pair', color(m, 'Color'), clear(m, 'Transparency')), isText(n) && field('Mode', choice(m, 'Mode')), field('BlurRadius', udim(m, 'BlurRadius', 0, '◌', 'BlurRadius')), field('Offset', div('stack', at('Offset', 0, 'X', 'X'), at('Offset', 2, 'Y', 'Y'))),
+      ...(shape ? [field('Spread', div('stack', at('Spread', 0, 'X', 'X'), at('Spread', 2, 'Y', 'Y'))), toggle(m, 'Inset'), toggle(m, 'ShowBehindParent')] : []), div('pair', num(m, 'ZIndex', { glyph: 'Z', tip: 'ZIndex: higher is in front of the other shadows' }), toggle(m, 'Enabled')), child(s, 'UIGradient') && el('small', { textContent: 'Has its own UIGradient' }),
+      el('button', { type: 'button', className: 'link', textContent: 'Remove UIShadow', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))
+  }), iconButton('add', 'Add UIShadow', () => addModifier(n, 'UIShadow', lent?.props ?? { Transparency: 0.5, BlurRadius: [0, 12], Offset: [0, 0, 0, 4] }))))
 }
 function layoutOf(t: Target, out: HTMLElement[], minus: (m: Node, tip: string) => HTMLElement, _plus: unknown) {
   const n = t.n, flow = flowOf(n), start = (cls: string, props: Record<string, Value>) => () => {
@@ -273,7 +290,7 @@ function gradient(m: Target) {
   const rows = stops().map((_, i) => { const end = i === 0 || i === stops().length - 1, at = end ? el('small', { textContent: i ? 'End' : 'Start' }) : number(() => (stops()[i]?.[0] ?? 0) * 100, v => { const s = stops(); set(x => { x[i]![0] = Math.max(s[i - 1]![0] + 0.001, Math.min(s[i + 1]![0] - 0.001, v / 100)) }) }, { glyph: '%', tip: 'Where along it', min: 0, max: 100 })
     return div('stop', at, swatch(() => stops()[i]?.[1] ?? '#ffffff', v => set(s => { s[i]![1] = v }), `Color ${i + 1}`), end ? null : iconButton('remove', 'Remove color stop', () => set(s => { s.splice(i, 1) }))) })
   const fade = (last: boolean) => number(() => (last ? alphas().at(-1) : alphas()[0])![1], v => { const s = structuredClone(alphas()) as NumberSeq; s[last ? s.length - 1 : 0]![1] = v; put(m, { Transparency: s }) }, { glyph: '◐', tip: last ? 'Transparency at the end' : 'Transparency at the start', min: 0, max: 1, step: 0.05 })
-  return [bar, ...rows, stops().length < 10 ? el('button', { type: 'button', className: 'link', textContent: 'Add color stop', onclick: () => set(s => { let g = 0; s.forEach((x, i) => { if (i && x[0] - s[i - 1]![0] > s[g + 1]![0] - s[g]![0]) g = i - 1 }); s.splice(g + 1, 0, [(s[g]![0] + s[g + 1]![0]) / 2, s[g]![1]]) }) }) : null, field('Rotation', num(m, 'Rotation', { glyph: '°' })), field('Transparency', fade(false), fade(true)), field('Offset', vec(m, 'Offset', { step: 0.05 })), el('small', { textContent: 'Multiplies with the element’s color; use white to see it as is.' })]
+  return [toggle(m, 'Enabled'), field('Type', choice(m, 'Type')), bar, ...rows, stops().length < 10 ? el('button', { type: 'button', className: 'link', textContent: 'Add color stop', onclick: () => set(s => { let g = 0; s.forEach((x, i) => { if (i && x[0] - s[i - 1]![0] > s[g + 1]![0] - s[g]![0]) g = i - 1 }); s.splice(g + 1, 0, [(s[g]![0] + s[g + 1]![0]) / 2, s[g]![1]]) }) }) : null, field('Rotation', num(m, 'Rotation', { glyph: '°' })), field('Scale', num(m, 'Scale', { glyph: '×', min: 0.001, step: 0.05 })), field('TileMode', choice(m, 'TileMode')), field('Transparency', fade(false), fade(true)), field('Offset', vec(m, 'Offset', { step: 0.05 })), el('small', { textContent: 'Multiplies with the element’s color; use white to see it as is.' })]
 }
 export type { Kind }
 watch(show)

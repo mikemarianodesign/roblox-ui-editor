@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { apply, blank, index, parse, reorder, shown, type Doc, type Edit } from '../src/core/edits.ts'
 import { DEVICES } from '../src/core/devices.ts'
-import { layoutScreen, wrapLines, type Box } from '../src/core/layout.ts'
+import { layoutScreen, type Box } from '../src/core/layout.ts'
 import { CLASSES, DEFAULTS, valid, type Node, type Value } from '../src/core/model.ts'
 import { toRbxmx } from '../src/core/export.ts'
 import { Store } from '../src/server/store.ts'
@@ -40,7 +40,7 @@ test('every default is a value its property can have', () => {
   for (const [c, kinds] of Object.entries(CLASSES)) for (const [k, kind] of Object.entries(kinds)) assert.ok(valid(kind, DEFAULTS[c]![k]), `${c}.${k} = ${JSON.stringify(DEFAULTS[c]![k])}`)
 })
 test('scrolling frames size their canvas as Studio does', () => {
-  const m = (t: string, _f: any, _s: number, w?: number) => wrapLines(t, s => s.length * 10, w)
+  const m = (t: string) => t.length * 10
   const box = (props: Record<string, Value>, kids: Node[]) => { const s = f('s', kids, { Size: [0, 200, 0, 100], ...props }); s.class = 'ScrollingFrame'; const b = layoutScreen({ class: 'ScreenGui', props: { ScreenInsets: 'None' }, children: [s] }, 1000, 732, DEVICES[2]!.land, m).children[0]!; return [b.canvas!.w, b.canvas!.h, ...b.children.slice(0, 1).flatMap((c: Box) => [c.x, c.y, c.w, c.h])] }
   const half = f('c', [], { Position: [0.5, 0, 0.5, 0], Size: [0.5, 0, 0.5, 0] })
   // All of these were read from Studio with spike/insets.ts.
@@ -54,7 +54,7 @@ test('scrolling frames size their canvas as Studio does', () => {
   assert.deepEqual(box({ CanvasSize: [0, 0, 0, 300] }, [{ class: 'UIPadding', props: { PaddingTop: [0.1, 0] } }, half]), [200, 300, 100, 165, 100, 135])
 })
 test('a screen keeps clear of what its ScreenInsets say', () => {
-  const p = DEVICES[0]!, r = (how: string) => { const b = layoutScreen({ class: 'ScreenGui', props: { ScreenInsets: how }, children: [f('a', [], { Size: [1, 0, 1, 0] })] }, p.w, p.h, p.land, () => []); return [[b.x, b.y, b.w, b.h], b.children[0]!.bleed?.w] }
+  const p = DEVICES[0]!, r = (how: string) => { const b = layoutScreen({ class: 'ScreenGui', props: { ScreenInsets: how }, children: [f('a', [], { Size: [1, 0, 1, 0] })] }, p.w, p.h, p.land, () => 0); return [[b.x, b.y, b.w, b.h], b.children[0]!.bleed?.w] }
   assert.deepEqual(r('None'), [[0, 0, 874, 402], undefined]); assert.deepEqual(r('DeviceSafeInsets'), [[62, 0, 750, 402], 874])
   assert.deepEqual(r('CoreUISafeInsets'), [[62, 58, 750, 344], undefined]); assert.deepEqual(r('TopbarSafeInsets'), [[226, 0, 586, 58], undefined])
 })

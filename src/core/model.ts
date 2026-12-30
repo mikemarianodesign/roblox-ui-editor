@@ -44,6 +44,11 @@ export const ENUMS: Record<string, Record<string, number>> = {
   SafeAreaCompatibility: { None: 0, FullscreenExtension: 1 },
   ApplyStrokeMode: { Contextual: 0, Border: 1 },
   LineJoinMode: { Round: 0, Bevel: 1, Miter: 2 },
+  BorderStrokePosition: { Outer: 0, Center: 1, Inner: 2 },
+  StrokeSizingMode: { FixedSize: 0, ScaledSize: 1 },
+  ApplyShadowMode: { Shape: 0, Text: 1 },
+  GradientType: { Linear: 0, Radial: 1, Conical: 2, Elliptical: 3 },
+  GradientTileMode: { Clamp: 0, Repeat: 1, Mirror: 2 },
   AspectType: { FitWithinMaxSize: 0, ScaleWithParentSize: 1 },
   DominantAxis: { Width: 0, Height: 1 },
   UIFlexAlignment: { None: 0, Fill: 1, SpaceAround: 2, SpaceBetween: 3, SpaceEvenly: 4 },
@@ -61,7 +66,7 @@ const GUI: Record<string, Kind> = {
   LayoutOrder: 'int', ZIndex: 'int', Visible: 'bool', Interactable: 'bool', ClipsDescendants: 'bool', BackgroundColor3: 'Color3', BackgroundTransparency: 'float', BorderSizePixel: 'int',
 }
 const TEXT: Record<string, Kind> = {
-  Text: 'string', TextSize: 'float', TextColor3: 'Color3', TextTransparency: 'float', FontFace: 'Font', TextWrapped: 'bool', TextScaled: 'bool', LineHeight: 'float',
+  Text: 'string', RichText: 'bool', TextSize: 'float', TextColor3: 'Color3', TextTransparency: 'float', FontFace: 'Font', TextWrapped: 'bool', TextScaled: 'bool', LineHeight: 'float',
   TextXAlignment: 'Enum.TextXAlignment', TextYAlignment: 'Enum.TextYAlignment', TextTruncate: 'Enum.TextTruncate',
 }
 const IMAGE: Record<string, Kind> = {
@@ -83,15 +88,18 @@ export const CLASSES: Record<string, Record<string, Kind>> = {
   UIGridLayout: { ...FLOW, CellSize: 'UDim2', CellPadding: 'UDim2', FillDirectionMaxCells: 'int', StartCorner: 'Enum.StartCorner' },
   UIFlexItem: { FlexMode: 'Enum.UIFlexMode' },
   UIPadding: { PaddingLeft: 'UDim', PaddingRight: 'UDim', PaddingTop: 'UDim', PaddingBottom: 'UDim' },
-  UICorner: { CornerRadius: 'UDim' },
-  UIStroke: { Color: 'Color3', Thickness: 'float', Transparency: 'float', ApplyStrokeMode: 'Enum.ApplyStrokeMode', LineJoinMode: 'Enum.LineJoinMode' },
-  UIGradient: { Color: 'ColorSequence', Transparency: 'NumberSequence', Rotation: 'float', Offset: 'Vector2' },
+  UICorner: { CornerRadius: 'UDim', TopLeftRadius: 'UDim', TopRightRadius: 'UDim', BottomLeftRadius: 'UDim', BottomRightRadius: 'UDim' },
+  UIStroke: { Color: 'Color3', Thickness: 'float', Transparency: 'float', ApplyStrokeMode: 'Enum.ApplyStrokeMode', LineJoinMode: 'Enum.LineJoinMode', BorderStrokePosition: 'Enum.BorderStrokePosition', BorderOffset: 'UDim', StrokeSizingMode: 'Enum.StrokeSizingMode', ZIndex: 'int', Enabled: 'bool' },
+  UIShadow: { Color: 'Color3', Transparency: 'float', BlurRadius: 'UDim', Offset: 'UDim2', Spread: 'UDim2', Inset: 'bool', Mode: 'Enum.ApplyShadowMode', ShowBehindParent: 'bool', ZIndex: 'int', Enabled: 'bool' },
+  UIGradient: { Color: 'ColorSequence', Transparency: 'NumberSequence', Rotation: 'float', Offset: 'Vector2', Type: 'Enum.GradientType', TileMode: 'Enum.GradientTileMode', Scale: 'float', Enabled: 'bool' },
   UIScale: { Scale: 'float' },
   UIAspectRatioConstraint: { AspectRatio: 'float', AspectType: 'Enum.AspectType', DominantAxis: 'Enum.DominantAxis' },
   UISizeConstraint: { MinSize: 'Vector2', MaxSize: 'Vector2' },
   UITextSizeConstraint: { MinTextSize: 'int', MaxTextSize: 'int' },
 }
 
+/** Each corner by itself, clockwise from the top left. What is not set is CornerRadius. */
+export const CORNERS = ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius'] as const
 export const isGui = (n: Node) => 'Size' in (CLASSES[n.class] ?? {})
 export const isText = (n: Node) => 'TextSize' in (CLASSES[n.class] ?? {})
 export const isImage = (n: Node) => 'ImageColor3' in (CLASSES[n.class] ?? {})
@@ -102,7 +110,7 @@ export function prop<T extends Value>(n: Node | undefined, name: string, or: T):
 
 /** What the engine has when a property is not set (scripts/learn.ts). */
 export const DEFAULTS = defaults as unknown as Record<string, Record<string, Value>>
-export const get = <T extends Value = Value>(n: Node, name: string): T => (n.props?.[name] ?? DEFAULTS[n.class]?.[name]) as T
+export const get = <T extends Value = Value>(n: Node, name: string): T => (n.props?.[name] ?? (n.class === 'UICorner' ? n.props?.CornerRadius : undefined) ?? DEFAULTS[n.class]?.[name]) as T
 export const isButton = (n: Pick<Node, 'class'>) => n.class === 'TextButton' || n.class === 'ImageButton'
 export const isContainer = (n: Node) => ['ScreenGui', 'Frame', 'ScrollingFrame', 'CanvasGroup'].includes(n.class)
 /** UICorner, UIListLayout and the like: they change what they are in, and have no place of their own. */

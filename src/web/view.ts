@@ -8,6 +8,7 @@ import { localId } from '../core/images.ts'
 import { review } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
+import { fontsOf } from '../core/rich.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
 import { above, app, chosen, commit, node, opens, parent, preview, refresh, rewind, screens, seen as file, select, single, tops, view, watch } from './state.ts'
 import { home, insert, make, setAll } from './actions.ts'
@@ -34,7 +35,7 @@ function laid(screens: Node[], v: ReturnType<typeof view>) {
 }
 const to = (m: DOMMatrix, p: P): P => { const q = m.transformPoint(p); return { x: q.x, y: q.y } }
 const holds = (b: Area, p: P, by = 0) => p.x >= b.x - by && p.y >= b.y - by && p.x <= b.x + b.w + by && p.y <= b.y + b.h + by
-const empty = (n: Node) => !isText(n) && !(isImage(n) && get(n, 'Image')) && get<number>(n, 'BackgroundTransparency') >= 1 && !n.children?.some(c => c.class === 'UIStroke')
+const empty = (n: Node) => !isText(n) && !(isImage(n) && get(n, 'Image')) && get<number>(n, 'BackgroundTransparency') >= 1 && !n.children?.some(c => c.class === 'UIStroke' || c.class === 'UIShadow')
 
 /** From the screen down to what shows at this point. A frame with nothing to see lets a click through. */
 function hit(b: Box, p: P, any = false): Box[] | null {
@@ -71,7 +72,7 @@ const fetchFont = (f: FontFace) => { const k = JSON.stringify(f), have = coming.
 /** The fonts and images of these that are not here yet. */
 function needed(n: Node): Promise<void>[] {
   const v = isImage(n) ? get<string>(n, 'Image') : ''
-  return [...(isText(n) && !hasFont(get<any>(n, 'FontFace')) ? [fetchFont(get<any>(n, 'FontFace'))] : []), ...(v && !images.has(v) ? [fetchPicture(v)] : []), ...(n.children ?? []).flatMap(needed)]
+  return [...(isText(n) ? fontsOf(n).filter(f => !hasFont(f)).map(fetchFont) : []), ...(v && !images.has(v) ? [fetchPicture(v)] : []), ...(n.children ?? []).flatMap(needed)]
 }
 const missing = new Set<string>()
 export const picture = (v: string) => images.get(v)
