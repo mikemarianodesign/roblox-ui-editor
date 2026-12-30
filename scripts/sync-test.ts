@@ -2,7 +2,8 @@
 //   node scripts/sync-test.ts image                      upload a picture
 //   node scripts/sync-test.ts package                    upload the shop screen as a package, then a second version of it
 //   node scripts/sync-test.ts place --yes                write the shop screen into the TEST place, and read it back
-// The key comes from the macOS Keychain (service roblox-open-cloud) or ROBLOX_API_KEY; the rest from spike/sync.json.
+// The key comes from the macOS Keychain (service roblox-open-cloud) ROBLOX_API_KEY, or the file named by keyFile
+// in spike/sync.json, which holds the rest too.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -12,9 +13,9 @@ import type { Node } from '../src/core/model.ts'
 
 const API = 'https://apis.roblox.com'
 const SETUP = 'spike/sync.json'
-if (!existsSync(SETUP)) { writeFileSync(SETUP, JSON.stringify({ userId: '', groupId: '', universeId: '', placeId: '' }, null, 2) + '\n'); console.log(`Fill in ${SETUP}: userId (or groupId) owns the uploads; universeId and placeId are an empty TEST place.`); process.exit(1) }
+if (!existsSync(SETUP)) { writeFileSync(SETUP, JSON.stringify({ userId: '', groupId: '', universeId: '', placeId: '', keyFile: '' }, null, 2) + '\n'); console.log(`Fill in ${SETUP}: userId (or groupId) owns the uploads; universeId and placeId are an empty TEST place.`); process.exit(1) }
 const setup = JSON.parse(readFileSync(SETUP, 'utf8')) as Record<string, string>
-const key = process.env.ROBLOX_API_KEY || (() => { try { return execFileSync('security', ['find-generic-password', '-s', 'roblox-open-cloud', '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' } })()
+const key = process.env.ROBLOX_API_KEY || (() => { try { return execFileSync('security', ['find-generic-password', '-s', 'roblox-open-cloud', '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return setup.keyFile && existsSync(setup.keyFile) ? readFileSync(setup.keyFile, 'utf8').trim() : '' } })()
 if (!key) { console.log('No API key in the Keychain (service roblox-open-cloud) or ROBLOX_API_KEY.'); process.exit(1) }
 const [what, ...flags] = process.argv.slice(2)
 const wait = (ms: number) => new Promise(ok => setTimeout(ok, ms))
