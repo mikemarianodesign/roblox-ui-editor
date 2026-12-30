@@ -39,7 +39,7 @@ export class Work {
     const go = (async () => { const r = await upload(this.settings, p.name, this.library.read(p.id), p.ext); this.library.uploaded(p.id, r.owner, r.uploaded); return r.uploaded.id })()
     this.going.set(k, go); const end = () => { this.going.delete(k) }; go.then(end, end); return go
   }
-  used(name: string) { return used(this.store.read(name).doc.screens).filter(id => this.library.has(id)) }
+  used(name: string) { return used(this.store.read(name).doc).filter(id => this.library.has(id)) }
   /** Ask after those that moderation had not decided, at most once a minute. */
   async recheck() {
     if (Date.now() - this.checked < 60_000) return; this.checked = Date.now()

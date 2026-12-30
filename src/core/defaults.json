@@ -14,7 +14,7 @@
   "Rotation": 0,
   "BackgroundColor3": "#a3a2a5",
   "AnchorPoint": [0, 0],
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "BackgroundTransparency": 0,
   "Position": [0, 0, 0, 0],
   "SizeConstraint": "RelativeXY",
@@ -31,7 +31,7 @@
   "Scale": 1
  },
  "TextButton": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "FontFace": {
    "family": "LegacyArial",
    "weight": 400
@@ -68,7 +68,7 @@
   "Thickness": 1
  },
  "ImageLabel": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "ImageTransparency": 0,
   "AnchorPoint": [0, 0],
   "Image": "",
@@ -104,7 +104,7 @@
   "HorizontalFlex": "None"
  },
  "TextLabel": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "FontFace": {
    "family": "LegacyArial",
    "weight": 400
@@ -133,7 +133,7 @@
   "BackgroundColor3": "#a3a2a5"
  },
  "ScrollingFrame": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "AutomaticCanvasSize": "None",
   "AnchorPoint": [0, 0],
   "ScrollingDirection": "XY",
@@ -157,7 +157,7 @@
   "BackgroundColor3": "#a3a2a5"
  },
  "ImageButton": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "ImageTransparency": 0,
   "AnchorPoint": [0, 0],
   "Image": "",
@@ -209,7 +209,7 @@
   "CornerRadius": [0, 8]
  },
  "TextBox": {
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "FontFace": {
    "family": "LegacyArial",
    "weight": 400
@@ -248,7 +248,7 @@
   "Rotation": 0,
   "BackgroundColor3": "#a3a2a5",
   "AnchorPoint": [0, 0],
-  "Visible": true,
+  "Visible": true, "Interactable": true,
   "BackgroundTransparency": 0,
   "Position": [0, 0, 0, 0],
   "SizeConstraint": "RelativeXY",

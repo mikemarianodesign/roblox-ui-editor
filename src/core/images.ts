@@ -1,6 +1,7 @@
 // Images of the person's own. A design names one as local://<id>; Roblox's id for it is filled in on the way out.
 
-import type { Node } from './model.ts'
+import type { Doc } from './edits.ts'
+import type { Node, Props } from './model.ts'
 
 /** Whose an image is on Roblox: "user:1" or "group:2". */
 export type Owner = string
@@ -10,19 +11,14 @@ export interface Picture { id: string; name: string; ext: 'png' | 'jpg'; w: numb
 export const LOCAL = 'local://'
 export const localId = (v: unknown): string | null => typeof v === 'string' ? /^local:\/\/([a-z0-9]{12})$/.exec(v)?.[1] ?? null : null
 
-/** The images these use, each once, in the order they are met. */
-export function used(roots: Node[]): string[] {
-  const out = new Set<string>()
-  const walk = (n: Node) => { const id = localId(n.props?.Image); if (id) out.add(id); n.children?.forEach(walk) }
-  roots.forEach(walk); return [...out]
-}
-/** The same tree with Roblox's ids in it. Images that are not on Roblox are left out of it, and named in `without`. */
-export function resolved(roots: Node[], id: (local: string) => string | undefined): { roots: Node[]; without: string[] } {
-  const without = new Set<string>()
-  const walk = (n: Node): Node => {
-    const local = localId(n.props?.Image), to = local && id(local), out: Node = { ...n, ...(n.children ? { children: n.children.map(walk) } : {}) }
-    if (local) { const { Image: _, ...rest } = n.props!; out.props = to ? { ...rest, Image: `rbxassetid://${to}` } : rest; if (!to) without.add(local) }
-    return out
-  }
-  return { roots: roots.map(walk), without: [...without] }
+/** Every set of properties there is in these: of the elements, their variants, and what instances say. */
+function* sets(nodes: Node[]): Generator<Props> { for (const n of nodes) { for (const l of [n, ...Object.values(n.over ?? {})]) { if (l.props) yield l.props; yield* Object.values(l.when ?? {}) } yield* sets(n.children ?? []) } }
+const all = (d: Pick<Doc, 'screens' | 'components' | 'styles'>) => [...d.screens, ...d.components ?? [], ...d.styles ?? []]
+/** The images a file uses, each once, in the order they are met. */
+export function used(doc: Pick<Doc, 'screens' | 'components' | 'styles'>): string[] { const out = new Set<string>(); for (const p of sets(all(doc))) { const id = localId(p.Image); if (id) out.add(id) } return [...out] }
+/** The same file with Roblox's ids in it. Images that are not on Roblox are left out of it, and named in `without`. */
+export function resolved(doc: Doc, id: (local: string) => string | undefined): { doc: Doc; without: string[] } {
+  const without = new Set<string>(), out = structuredClone(doc)
+  for (const p of sets(all(out))) { const local = localId(p.Image); if (!local) continue; const to = id(local); if (to) p.Image = `rbxassetid://${to}`; else { without.add(local); delete p.Image } }
+  return { doc: out, without: [...without] }
 }

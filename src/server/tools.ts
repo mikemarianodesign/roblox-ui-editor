@@ -5,12 +5,13 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { edits, find, howTo, outline, type Said } from '../core/agent.ts'
+import { describe, edits, find, howTo, outline, TOKEN_KINDS, type Said } from '../core/agent.ts'
 import { DEVICES, DEVICE } from '../core/devices.ts'
+import { inside, slim } from '../core/components.ts'
 import { blank } from '../core/edits.ts'
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { LOCAL, localId, resolved, used, type Picture } from '../core/images.ts'
-import { CLASSES, DEFAULTS, ENUMS } from '../core/model.ts'
+import { CLASSES, DEFAULTS, ENUMS, STATES } from '../core/model.ts'
 import { instructions } from './instructions.ts'
 import { SHAPES, type Shape } from './maker.ts'
 import type { Jobs, Page } from './page.ts'
@@ -36,11 +37,11 @@ export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family:
 
   tool('list_files', 'The person\'s files, the newest first, and which one they have open.', {}, () => ({ open: page.showing || null, files: store.list().map(f => f.name) }), LOOK)
   tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(80), empty: z.boolean().optional() }, a => { const s = store.create(a.name, a.empty ? { version: 1, screens: [] } : blank()); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.\n${outline(s.doc.screens)}` })
-  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', { name: z.string() }, a => { const s = store.read(a.name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${outline(s.doc.screens, 3)}` })
+  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', { name: z.string() }, a => { const s = store.read(a.name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${describe(s.doc, 3)}` })
   tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have.', { name: FILE }, a => { const s = store.duplicate(at(a.name).name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.` })
 
-  tool('get_document', 'The tree of a file, one line for each instance: class, name, #id and the properties that are set.', { file: FILE, element: z.string().optional().describe('Only this one and what is in it.'), depth: z.number().int().min(0).max(50).optional() },
-    a => { const s = at(a.file), roots = a.element ? [find(s.doc, a.element)] : s.doc.screens; return `“${s.name}”\n${outline(roots, a.depth) || '(empty: add a ScreenGui)'}` }, LOOK)
+  tool('get_document', 'A file: its tokens, queries, styles and components, then its screens, one line for each instance: class, name, #id and what is set. What is in an instance of a component is listed with the component.', { file: FILE, element: z.string().optional().describe('Only this one and what is in it.'), depth: z.number().int().min(0).max(50).optional() },
+    a => { const s = at(a.file), one = a.element ? find(s.doc, a.element) : null; return `“${s.name}”\n${one ? outline([one], a.depth, s.doc) : describe(s.doc, a.depth)}` }, LOOK)
   tool('get_properties', 'What a class supports: each property with its kind and Roblox\'s default. Without a class, the classes there are.', { class: z.string().optional() }, a => {
     if (!a.class) return { classes: Object.keys(CLASSES) }
     if (!Object.hasOwn(CLASSES, a.class)) throw new Error(`${a.class} is not supported. These are: ${Object.keys(CLASSES).join(', ')}`)
@@ -48,29 +49,36 @@ export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family:
   }, LOOK)
   tool('list_fonts', 'The font families the preview can show, with their weights.', {}, () => fonts().map(f => `${f.family} ${f.weights.join(' ')}`).join('\n'), LOOK)
 
-  const NODE: z.ZodType = z.lazy(() => z.object({ class: z.string(), name: z.string().max(100).optional(), id: z.string().optional(), props: z.record(z.string(), z.any()).optional(), children: z.array(NODE).optional() }).strict())
-  tool('apply_edits', 'Change a file: all of these, or none if one is wrong. One call is one undo step for the person. ops: add {in, node, before?}, set {id, props?, name?} (null puts a property back to its default), move {id, in?, before?}, duplicate {id, name?, newId?}, delete {id}. It answers with the ids of what was added.', {
+  const PROPS = z.record(z.string(), z.any()), MOVE = z.object({ time: z.number(), style: z.string().optional(), direction: z.string().optional() }).strict()
+  const NODE: z.ZodType = z.lazy(() => z.object({ class: z.string().optional(), component: z.string().optional().describe('Make an instance of this component, instead of giving class and children.'), name: z.string().max(100).optional(), id: z.string().optional(), props: PROPS.optional(), styles: z.array(z.string()).optional(), when: z.record(z.string(), PROPS).optional().describe('What is different in a variant: {":Hover":{…},"@Short":{…}}.'), transition: MOVE.optional(), children: z.array(NODE).optional() }).strict())
+  tool('apply_edits', 'Change a file: all of these, or none if one is wrong. One call is one undo step for the person. ops: add {in, node, before?}, set {id, props?, name?} (null puts a property back to its default), move {id, in?, before?}, duplicate {id, name?, newId?}, delete {id}, component {id, name} (turn an element into a component, with an instance in its place), detach {id} (an instance back into plain elements), token {name, kind, value}, query {name, MinSize?, MaxSize?}. set can also take when (a variant such as ":Hover" or "@Short", which the props are then for), styles and transition. It answers with the ids of what was added.', {
     file: FILE, note: z.string().max(120).optional().describe('A few words the person sees, such as "Added the shop grid".'),
     edits: z.array(z.discriminatedUnion('op', [
-      z.object({ op: z.literal('add'), in: z.string().optional().describe('The parent: id, name or path. Leave out for a ScreenGui.'), before: z.string().optional().describe('The sibling to go in front of. Default: last.'), node: NODE }).strict(),
-      z.object({ op: z.literal('set'), id: z.union([z.string(), z.array(z.string()).min(1)]).describe('One, a list, or a path with * for many alike, such as "Day*/Icon".'), props: z.record(z.string(), z.any()).optional(), name: z.string().optional() }).strict(),
+      z.object({ op: z.literal('add'), in: z.string().optional().describe('The parent: id, name or path. Leave out for a ScreenGui.'), to: z.enum(['components', 'styles']).optional().describe('Add a component, or a style (class: what it is for; name; props; when; children: modifiers), instead of an element.'), before: z.string().optional().describe('The sibling to go in front of. Default: last.'), node: NODE }).strict(),
+      z.object({ op: z.literal('set'), id: z.union([z.string(), z.array(z.string()).min(1)]).describe('One, a list, or a path with * for many alike, such as "Day*/Icon".'), props: PROPS.optional(), when: z.string().optional().describe('"@Query", ":Hover", ":Press", ":NonInteractable" or "@Query:Hover". null then takes a property out of the variant.'), styles: z.array(z.string()).nullable().optional().describe('All of its styles, by name.'), transition: MOVE.nullable().optional(), name: z.string().optional() }).strict(),
       z.object({ op: z.literal('move'), id: z.string(), in: z.string().optional(), before: z.string().optional() }).strict(),
       z.object({ op: z.literal('duplicate'), id: z.string(), name: z.string().optional(), newId: z.string().optional() }).strict(),
       z.object({ op: z.literal('delete'), id: z.string() }).strict(),
+      z.object({ op: z.literal('component'), id: z.string(), name: z.string().max(100) }).strict(),
+      z.object({ op: z.literal('detach'), id: z.string() }).strict(),
+      z.object({ op: z.literal('token'), name: z.string(), kind: z.enum(TOKEN_KINDS).optional(), value: z.any().optional(), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
+      z.object({ op: z.literal('query'), name: z.string(), MinSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when the ScreenGui is at least this [width, height]; 0 for either.'), MaxSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when it is smaller than this [width, height]; 0 for no limit.'), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
     ])).min(1).max(500),
   }, a => {
     const s = at(a.file), r = edits(s.doc, a.edits as Said[])
-    for (const id of used(r.doc.screens)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
+    for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
     if (r.edits.length) store.edit(s.name, r.edits)
     if (a.note && page.showing === s.name) page.say(a.note)
     return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}`
   })
 
   tool('get_screenshot', `What a file looks like on one or more devices, with a list of what is wrong there: text that does not fit, things cut off or under a notch, buttons too small to tap. Devices: ${DEVICES.map(d => `${d.id} (${d.name}, ${d.w} × ${d.h})`).join(', ')}.`, {
-    file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up.'), guides: z.boolean().optional().describe('Draw the safe area and Roblox\'s own buttons. Default true, except close up.'),
+    file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up. A component by its name or id is shown on its own.'), state: z.enum(STATES).optional().describe('Show the buttons in this state, or only the element if one is given.'), guides: z.boolean().optional().describe('Draw the safe area and Roblox\'s own buttons. Default true, except close up.'),
   }, async a => {
     const s = at(a.file), devices = (a.devices ?? ['iphone_16_pro', 'hd_1080']).map((d: string) => { const [id, up] = d.split(':'); const v = DEVICE[id!]; if (!v) throw new Error(`There is no device ${id}. These are: ${DEVICES.map(x => x.id).join(', ')}`); if (up && !v.port) throw new Error(`${v.name} is not held upright`); return { id: v.id, upright: !!up } })
-    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc: s.doc, devices, element: a.element ? find(s.doc, a.element).id : null, guides: a.guides ?? !a.element }, 45)
+    const el = a.element ? find(s.doc, a.element).id! : null, component = el && s.doc.components?.find(c => [c, ...inside(c)].some(x => x.id === el.split('/')[0]))?.id
+    if (el && s.doc.styles?.some(x => x.id === el)) throw new Error('A style has no looks of its own: take an element that has it')
+    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc: s.doc, devices, element: el, component: component ?? null, state: a.state ?? null, guides: a.guides ?? !a.element }, 45)
     return shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])
   }, LOOK)
 
@@ -112,10 +120,10 @@ export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family:
     const s = at(a.file), roots = a.screen ? [find(s.doc, a.screen)] : s.doc.screens, format = a.format ?? 'rbxmx'
     if (!roots.length) throw new Error('There is no screen to export'); if (roots.some(r => r.class !== 'ScreenGui')) throw new Error(`${a.screen} is not a ScreenGui`)
     if (format === 'luau' && roots.length > 1) throw new Error('Luau is one screen at a time: give screen')
-    const r = resolved(roots, await work.ids())
+    const r = resolved(slim(s.doc, roots), await work.ids())
     if (r.without.length && !a.without_images) throw new Error(`${r.without.length} images are not on Roblox yet: ${r.without.map(id => library.has(id) ? library.get(id).name : id).join(', ')}. Use upload_images first, or without_images to leave them out.`)
     const dir = join(store.folder, 'Exports'), path = join(dir, `${s.name}${a.screen ? ` ${roots[0]!.name!.replace(/[/\\:*?"<>|\0]/g, ' ')}` : ''}.${format}`); mkdirSync(dir, { recursive: true })
-    writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.roots) : format === 'rbxlx' ? toRbxlx(r.roots) : toLuau(r.roots[0]!))
+    writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.doc) : format === 'rbxlx' ? toRbxlx(r.doc) : toLuau(r.doc))
     return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}`
   })
   tool('job_status', 'What came of slow work, waiting for it if it is still going.', { job: z.string(), seconds: z.number().min(0).max(600).optional().describe(`How long to wait. Default ${PATIENCE}.`) }, async a => finished(a.job, await jobs.wait(a.job, a.seconds ?? PATIENCE), ''), LOOK)

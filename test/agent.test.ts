@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { edits, find, findAll, outline } from '../src/core/agent.ts'
+import { edits, find, findAll, outline, type Said } from '../src/core/agent.ts'
 import { apply, index, shown, type Doc } from '../src/core/edits.ts'
 import { layoutScreen } from '../src/core/layout.ts'
 import { review } from '../src/core/review.ts'
@@ -47,8 +47,9 @@ test('a tree added at once is numbered for its layout', () => {
 })
 test('pictures become Roblox ids on the way out, and those without one are named', () => {
   const roots: Node[] = [{ class: 'ScreenGui', children: [{ class: 'ImageLabel', props: { Image: 'local://aaaaaaaaaaaa', ImageTransparency: 0 } }, { class: 'ImageLabel', props: { Image: 'local://bbbbbbbbbbbb' } }, { class: 'ImageLabel', props: { Image: 'rbxassetid://9' } }] }]
-  assert.deepEqual(used(roots), ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
-  const r = resolved(roots, id => id[0] === 'a' ? '5' : undefined), im = r.roots[0]!.children!.map(c => c.props!.Image)
+  const d: Doc = { version: 1, screens: roots }
+  assert.deepEqual(used(d), ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+  const r = resolved(d, id => id[0] === 'a' ? '5' : undefined), im = r.doc.screens[0]!.children!.map(c => c.props!.Image)
   assert.deepEqual(im, ['rbxassetid://5', undefined, 'rbxassetid://9']); assert.deepEqual(r.without, ['bbbbbbbbbbbb']); assert.equal(roots[0]!.children![0]!.props!.Image, 'local://aaaaaaaaaaaa')
 })
 test('png: round trip, trim, shrink and edges', () => {
@@ -58,4 +59,17 @@ test('png: round trip, trim, shrink and edges', () => {
   const s = shrink(r, 20); assert.deepEqual([s.w, s.h], [20, 15]); assert.equal(s.px[(5 * 20 + 6) * 4], 200, 'clear pixels do not darken the edge')
   const b = bleed(r), beside = (15 * w + 4) * 4; assert.equal(b.px[beside], 200); assert.equal(b.px[beside + 3], 0); assert.ok(b.px[0]! > 150, 'far away it has the mean color')
   assert.throws(() => measure(Buffer.from('GIF89a, not one of these')), /Only PNG and JPEG/)
+})
+
+test('an agent shares and varies: a component, a style, a state and a query', () => {
+  let doc: Doc = { version: 1, screens: [{ class: 'ScreenGui', id: 's', name: 'Shop', props: {}, children: [{ class: 'Frame', id: 'c', name: 'Card', props: {}, children: [{ class: 'TextButton', id: 'b', name: 'Buy', props: { Text: '$5' } }] }] }] }
+  const run = (...said: Said[]) => { doc = apply(doc, edits(doc, said).edits) }
+  run({ op: 'query', name: 'Short', MaxSize: [0, 500] }, { op: 'token', name: 'Main', kind: 'Color3', value: '#335fff' }, { op: 'add', to: 'styles', node: { class: 'TextButton', name: 'Primary', props: { BackgroundColor3: { token: 'Main' } }, when: { ':Hover': { TextSize: 20 } } } }, { op: 'set', id: 'Buy', styles: ['Primary'] })
+  assert.deepEqual(doc.queries, [{ name: 'Short', MaxSize: [100000, 500] }]); assert.equal(doc.styles![0]!.props!.AutoButtonColor, false, 'Roblox would darken it too')
+  run({ op: 'component', id: 'Card', name: 'Card' }, { op: 'add', in: 'Shop', node: { component: 'Card', name: 'Two' } as any }, { op: 'set', id: 'Two/Buy', props: { Text: '$9' } }, { op: 'set', id: 'Two', when: '@Short', props: { Visible: false } })
+  const two = doc.screens[0]!.children!.find(n => n.name === 'Two')!
+  assert.deepEqual(Object.values(two.over!), [{ props: { Text: '$9' } }]); assert.deepEqual(two.when, { '@Short': { Visible: false } })
+  assert.throws(() => run({ op: 'delete', id: 'Two/Buy' }), /part of an instance/)
+  assert.throws(() => run({ op: 'set', id: 'Two', styles: ['Nope'] }), /no style Nope/)
+  run({ op: 'detach', id: 'Two' }); assert.equal(doc.screens[0]!.children!.find(n => n.name === 'Two')!.children![0]!.props!.Text, '$9')
 })

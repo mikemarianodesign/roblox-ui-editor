@@ -60,7 +60,7 @@ export function images(pick?: (v: string) => void) {
   const file = el('input', { type: 'file', accept: 'image/png,image/jpeg', multiple: true, hidden: true }); file.onchange = () => { void bring(file.files!).then(ps => { if (pick && ps.length === 1) { pick(LOCAL + ps[0]!.id); d.close() } }); file.value = '' }
   const all = button('', 'upload_file', () => attempt(async () => { const ids = library.filter(p => !assetOf(p.id)).map(p => p.id); if (!owner) return void await upload(ids); if (await approve(ids, 'Upload to Roblox?')) await upload(ids) }))
   const show = () => {
-    const inUse = new Set(used(app.doc.screens)), left = library.filter(p => !assetOf(p.id)).length
+    const inUse = new Set(used(app.doc)), left = library.filter(p => !assetOf(p.id)).length
     all.hidden = !left; all.lastChild!.textContent = `Upload ${left} to Roblox`
     about.textContent = library.length || making.size ? '' : 'Drop PNG or JPEG images here, generate one from a prompt, or ask your agent for a set.'; about.hidden = !about.textContent
     grid.replaceChildren(...[...making].map(([, name]) => el('figure', { className: 'making' }, el('i'), el('figcaption', { textContent: name }), el('small', { textContent: 'Generating…' }))), ...library.map(p => {

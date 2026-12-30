@@ -1,15 +1,16 @@
 // The canvas: the design on a device, and what is done to it with a pointer.
 
-import { flowOf, reorder, shown, type Edit } from '../core/edits.ts'
+import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT } from '../core/layout.ts'
-import { get, isContainer, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { resolve, staged, STAGE, type Look } from '../core/resolve.ts'
+import { get, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { localId } from '../core/images.ts'
 import { review } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
-import { above, app, chosen, commit, node, parent, preview, refresh, rewind, select, single, tops, view, watch } from './state.ts'
-import { make, setAll } from './actions.ts'
+import { above, app, chosen, commit, node, opens, parent, preview, refresh, rewind, screens, seen as file, select, single, tops, view, watch } from './state.ts'
+import { home, insert, make, setAll } from './actions.ts'
 import { $, toast } from './ui.ts'
 
 type P = { x: number; y: number }
@@ -23,7 +24,7 @@ let seen = new Map<string, Seen>(), roots: Box[] = []
 export const boxOf = (id: string) => seen.get(id)?.box
 const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
 function place() {
-  ({ roots, seen } = laid(app.doc.screens, view()))
+  ({ roots, seen } = laid(screens(), view()))
 }
 function laid(screens: Node[], v: ReturnType<typeof view>) {
   const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
@@ -77,7 +78,7 @@ export const picture = (v: string) => images.get(v)
 
 // MARK: drawing
 
-function fit() { const v = view(), r = stage.getBoundingClientRect(), z = Math.min((r.width - 64) / v.w, (r.height - 150) / v.h, 2); camera.z = Math.max(0.05, z); camera.x = (r.width - v.w * camera.z) / 2; camera.y = (r.height - 40 - v.h * camera.z) / 2; camera.fitted = true }
+function fit() { const v = view(), r = stage.getBoundingClientRect(), z = Math.min((r.width - 64) / v.w, (r.height - 170) / v.h, 2); camera.z = Math.max(0.05, z); camera.x = (r.width - v.w * camera.z) / 2; camera.y = (r.height - 20 - v.h * camera.z) / 2; camera.fitted = true }
 export function zoomTo(z: number | 'fit', at?: P) {
   if (z === 'fit') { fit(); return refresh() }
   z = Math.max(0.05, Math.min(16, z)); const r = stage.getBoundingClientRect(), p = at ?? { x: r.width / 2, y: r.height / 2 }, k = z / camera.z
@@ -87,7 +88,7 @@ let guides: [P, P][] = [], marquee: Area | null = null, drop: Area | null = null
 
 function paint() {
   if (!app.name) return
-  app.doc.screens.forEach(needed)
+  screens().forEach(needed)
   if (camera.fitted) fit()
   place()
   const r = stage.getBoundingClientRect(), d = devicePixelRatio, W = Math.round(r.width * d), H = Math.round(r.height * d), v = view()
@@ -99,7 +100,7 @@ function paint() {
   world(c, v)
   draw(c, roots, images)
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(c, s, z)
-  if (app.safe) safe(c, z, view())
+  if (app.safe && !app.component) safe(c, z, view())
   c.restore()
   marks()
 }
@@ -237,7 +238,7 @@ function moving(e: PointerEvent, click: () => void) {
       const rest = slots.filter(s => !ids.includes(s.id)), same = ids.filter(id => parent(id)?.id === p.id)
       const before = i === mine ? null : rest[Math.min(i, rest.length)]?.id ?? null
       rewind()
-      if (i === mine) edits = []; else if (get(lead.flow!, 'SortOrder') === 'Name') { edits = []; toast('This layout goes by name. Set its SortOrder to LayoutOrder to put things in order.') } else edits = reorder(app.doc, same, parent(lead.id), before)
+      if (i === mine) edits = []; else if (get(lead.flow!, 'SortOrder') === 'Name') { edits = []; toast('This layout goes by name. Set its SortOrder to LayoutOrder to put things in order.') } else edits = reorder(file(), same, parent(lead.id), before)
       if (edits.length) preview(edits)
       place(); const t = seen.get(lead.id); if (t) { drop = t.box; dropM = t.pm }
     }, m => m ? commit(edits) : click())
@@ -293,9 +294,9 @@ export function useTool(cls: string | null) { tool = cls; stage.classList.toggle
 export const toolNow = () => tool
 
 function drawing(e: PointerEvent, cls: string) {
-  const start = pointer(e), deep = path(start, true)?.filter(isContainer).at(-1), v = view()
-  const into = deep ?? roots.at(-1)?.node; useTool(null)
-  if (!into) return toast('Add a screen, or show one, first')
+  const start = pointer(e), deep = path(start, true)?.filter(opens).at(-1), v = view()
+  const into = deep ?? ground(); useTool(null)
+  if (!into) return app.component ? undefined : toast('Add a screen, or show one, first')
   const s = seen.get(into.id!)!, b = s.box, inv = s.m.inverse(), i = area(into), a = to(inv, start)
   let r: Area | null = null
   dropM = s.m
@@ -332,7 +333,7 @@ addEventListener('blur', () => { space = false; document.body.classList.remove('
 
 const touches = new Map<number, PointerEvent>()
 stage.addEventListener('pointerdown', e => {
-  if ((e.target as Element).closest('#tools, #words, #toast')) return
+  if ((e.target as Element).closest('#tools, #variant, #words, #toast')) return
   if (e.pointerType === 'touch') { touches.set(e.pointerId, e); if (touches.size === 2) return pinch() }
   ;(document.activeElement as HTMLElement | null)?.blur()
   if (e.button === 1 || space) { e.preventDefault(); const x = camera.x - e.clientX, y = camera.y - e.clientY; document.body.classList.add('panning'); const off = () => document.body.classList.remove('panning'); return follow(e, v => { camera.x = x + v.clientX; camera.y = y + v.clientY; camera.fitted = false }, off, off) }
@@ -364,15 +365,15 @@ function pinch() {
   const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
 }
-stage.addEventListener('pointermove', e => { if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
+stage.addEventListener('pointermove', e => { if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools, #variant') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
 stage.addEventListener('pointerleave', () => { if (hover) { hover = null; marks() } })
 stage.addEventListener('dblclick', e => {
-  if ((e.target as Element).closest('#tools, #words')) return
+  if ((e.target as Element).closest('#tools, #variant, #words')) return
   place(); const s = single(), n = pick(pointer(e), false, true); if (!n) return
   if (n === s) { if (isText(n)) editText(n) } else { select([n.id!]) }
 })
 stage.addEventListener('wheel', e => {
-  if ((e.target as Element).closest('#tools')) return
+  if ((e.target as Element).closest('#tools, #variant')) return
   e.preventDefault(); const r = stage.getBoundingClientRect(), at = { x: e.clientX - r.left, y: e.clientY - r.top }
   if (e.ctrlKey || e.metaKey) return zoomTo(camera.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), at)
   // Over a selected scrolling frame, the wheel scrolls that.
@@ -400,6 +401,21 @@ export function align(k: 'x' | 'y', f: 0 | 0.5 | 1) {
     return { op: 'set', id: b.node.id!, props: { Position: v } } }))
 }
 
+/** What something goes on when there is nothing under it: the front screen, or the component. */
+const ground = () => app.component ? home() : roots.at(-1)?.node
+/** Put an instance where it was dropped. */
+export function dropComponent(id: string, e: { clientX: number; clientY: number }) {
+  place(); const p = pointer(e), into = path(p, true)?.filter(opens).at(-1) ?? ground(); if (!into || into.id === STAGE) return
+  const s = seen.get(into.id!)!, i = area(into), a = to(s.m.inverse(), p); insert(id, { x: (a.x - i.x) / s.box.k, y: (a.y - i.y) / s.box.k }, into)
+}
+/** A component as it looks, small. */
+export function thumb(doc: Doc, id: string, w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement('canvas'), d = devicePixelRatio; c.width = w * d; c.height = h * d
+  const list = resolve(staged(doc, id), { w: 1000, h: 700, insets: { left: 0, right: 0, top: 0, bottom: 0 } }); list.forEach(needed)
+  const { roots, seen } = laid(list, { w: 1000, h: 700, insets: { left: 0, right: 0, top: 0, bottom: 0 } }), b = seen.get(id)?.box, x = c.getContext('2d')!; if (!b) return c
+  const z = Math.min((w - 16) / b.w, (h - 16) / b.h, 1); x.setTransform(d * z, 0, 0, d * z, d * (w - b.w * z) / 2 - d * z * b.x, d * (h - b.h * z) / 2 - d * z * b.y); draw(x, roots, images); return c
+}
+
 /** One screen as it would be in a game, as an image. */
 export async function snapshot(scale = 2): Promise<Blob> {
   const v = view(), c = document.createElement('canvas'); c.width = v.w * scale; c.height = v.h * scale; const x = c.getContext('2d')!; x.scale(scale, scale); draw(x, roots, images)
@@ -407,9 +423,10 @@ export async function snapshot(scale = 2): Promise<Blob> {
 }
 
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
-export async function shoot(screens: Node[], d: Device, upright: boolean, element: string | null, guides: boolean) {
+export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look) {
+  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, screens = resolve(component ? staged(doc, component) : doc, v, look)
   await Promise.race([Promise.all([loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
-  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, { roots, seen } = laid(screens, v)
+  const { roots, seen } = laid(screens, v)
   let a: Area = { x: 0, y: 0, w: v.w, h: v.h }
   if (element) {
     const s = seen.get(element); if (!s) throw new Error('That element does not show: it, or something it is in, has Visible or Enabled off')
@@ -421,7 +438,7 @@ export async function shoot(screens: Node[], d: Device, upright: boolean, elemen
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)
   const all = review(roots, { kind: d.kind, ...v }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
-  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}` }
+  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}` }
 }
 
 watch(paint)

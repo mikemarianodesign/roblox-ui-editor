@@ -1,5 +1,7 @@
 // Out to Roblox: .rbxmx / .rbxlx for a file, Luau for a cloud task or a script.
 
+import type { Doc } from './edits.ts'
+import { base64, compile, conditions, kinds, packed, packedTransition, type Piece } from './sheet.ts'
 import { CLASSES, ENUMS, fontUrl, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type Value } from './model.ts'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -26,15 +28,28 @@ function xml(name: string, kind: Kind, v: Value): string {
   }
 }
 
-function item(n: Node, id: { n: number }): string {
-  const kinds = CLASSES[n.class]!
-  const props = Object.entries(n.props ?? {}).map(([k, v]) => xml(k, kinds[k]!, v)).join('')
-  return `<Item class="${n.class}" referent="R${id.n++}"><Properties><string name="Name">${esc(n.name ?? n.class)}</string>${props}</Properties>${(n.children ?? []).map(c => item(c, id)).join('')}</Item>`
+/** Studio reads these from a file as their own packed bytes. */
+function special(n: Piece, refs: Map<Piece, string>): string {
+  const bin = (name: string, data: string) => `<BinaryString name="${name}">${data}</BinaryString>`
+  return [
+    n.tags.length ? bin('Tags', base64(n.tags.join('\0'))) : '',
+    n.tokens?.length ? bin('AttributesSerialize', packed(n.tokens.map(t => [t.name, t.kind, t.value]))) : '',
+    n.rule ? `<string name="Selector">${esc(n.rule.selector)}</string><int name="Priority">${n.rule.priority}</int>${bin('PropertiesSerialize', packed(kinds(n.rule)))}${n.rule.transition ? bin('PropertyTransitionsSerialize', packedTransition(n.rule.transition)) : ''}` : '',
+    n.query ? bin('ConditionsSerialize', packed(conditions(n.query))) : '',
+    n.sheet ? `<Ref name="StyleSheet">${refs.get(n.sheet)}</Ref>` : '',
+  ].join('')
 }
+function item(n: Piece, id: { n: number }, refs: Map<Piece, string>): string {
+  const kinds = CLASSES[n.class]!, me = `R${id.n++}`; refs.set(n, me)
+  const props = Object.entries(n.props).map(([k, v]) => xml(k, kinds[k]!, v)).join('')
+  return `<Item class="${n.class}" referent="${me}"><Properties><string name="Name">${esc(n.name)}</string>${props}${special(n, refs)}</Properties>${n.children.map(c => item(c, id, refs)).join('')}</Item>`
+}
+const file = (v: Doc | Node[]): Doc => Array.isArray(v) ? { version: 1, screens: v } : v
+const items = (v: Doc | Node[], from: number) => { const id = { n: from }, refs = new Map<Piece, string>(); return compile(file(v)).map(r => item(r, id, refs)).join('') }
 
-export const toRbxmx = (roots: Node[]) => { const id = { n: 0 }; return `<roblox version="4">${roots.map(r => item(r, id)).join('')}</roblox>` }
+export const toRbxmx = (v: Doc | Node[]) => `<roblox version="4">${items(v, 0)}</roblox>`
 /** A whole place holding only these screens, to open in Studio. */
-export const toRbxlx = (roots: Node[]) => { const id = { n: 1 }; return `<roblox version="4"><Item class="StarterGui" referent="R0"><Properties><string name="Name">StarterGui</string></Properties>${roots.map(r => item(r, id)).join('')}</Item></roblox>` }
+export const toRbxlx = (v: Doc | Node[]) => `<roblox version="4"><Item class="StarterGui" referent="R0"><Properties><string name="Name">StarterGui</string></Properties>${items(v, 1)}</Item></roblox>`
 
 export const luaString = (s: string) => `"${[...new TextEncoder().encode(s)].map(b => b === 34 || b === 92 || b < 32 || b > 126 ? `\\${String(b).padStart(3, '0')}` : String.fromCharCode(b)).join('')}"`
 export function luaValue(kind: Kind, v: Value): string {
@@ -54,8 +69,21 @@ export function luaValue(kind: Kind, v: Value): string {
   }
 }
 
-/** Luau that returns the tree. Recursive, so a big screen does not run out of local registers. */
-export function toLuau(root: Node): string {
-  const one = (n: Node): string => `N(${luaString(n.class)},${luaString(n.name ?? n.class)},{${Object.entries(n.props ?? {}).map(([k, v]) => `${k}=${luaValue(CLASSES[n.class]![k]!, v)}`)}},{${(n.children ?? []).map(one)}})`
-  return `local function N(class,name,props,children)\n\tlocal i=Instance.new(class)\n\ti.Name=name\n\tfor k,v in props do i[k]=v end\n\tfor _,c in children do c.Parent=i end\n\treturn i\nend\nreturn ${one(root)}\n`
+/** Luau that returns the first screen. Recursive, so a big one does not run out of local registers. */
+export function toLuau(v: Doc | Node): string {
+  const root = compile('version' in v ? v : file([v]))[0]!, styled = root.children.some(c => c.class === 'StyleSheet'), table = (e: [string, string][]) => `{${e.map(([k, v]) => `${k}=${v}`)}}`
+  const val = (kind: string, v: Value) => kind === 'token' ? luaString(`$${(v as { token: string }).token}`) : luaValue(kind === 'number' ? 'float' : kind as Kind, v)
+  const one = (n: Piece): string => {
+    if (n.rule) { const t = n.rule.transition; return `Rule(${luaString(n.rule.selector)},${n.rule.priority},${table(kinds(n.rule).map(([k, kind, v]) => [k, val(kind, v)]))}${t ? `,TweenInfo.new(${t.time},Enum.EasingStyle.${t.style ?? 'Quad'},Enum.EasingDirection.${t.direction ?? 'Out'})` : ''})` }
+    if (n.query) return `Query(${luaString(n.name)},${table(conditions(n.query).map(([k, kind, v]) => [k, val(kind, v)]))})`
+    if (n.tokens) return `Sheet(${table(n.tokens.map(t => [t.name, val(t.kind, t.value)]))},{${n.children.map(one)}})`
+    return `N(${luaString(n.class)},${luaString(n.name)},${table(Object.entries(n.props).map(([k, v]) => [k, luaValue(CLASSES[n.class]![k]!, v)]))},{${n.children.map(one)}}${n.tags.length ? `,{${n.tags.map(luaString)}}` : ''})`
+  }
+  const make = (tags: boolean) => `local function N(class,name,props,children${tags ? ',tags' : ''})\n\tlocal i=Instance.new(class)\n\ti.Name=name\n\tfor k,v in props do i[k]=v end\n${tags ? '\tfor _,t in tags or {} do i:AddTag(t) end\n' : ''}\tfor _,c in children do c.Parent=i end\n\treturn i\nend\n`
+  if (!styled) return `${make(false)}return ${one(root)}\n`
+  root.children = root.children.filter(c => c.class !== 'StyleLink')
+  return `${make(true)}local function Rule(selector,priority,props,transition)\n\tlocal r=Instance.new("StyleRule")\n\tr.Name=selector\n\tr.Selector=selector\n\tr.Priority=priority\n\tr:SetProperties(props)\n\tif transition then r:SetDefaultPropertyTransition(transition) end\n\treturn r\nend
+local function Query(name,conditions)\n\tlocal q=Instance.new("StyleQuery")\n\tq.Name=name\n\tfor k,v in conditions do q:SetCondition(k,v) end\n\treturn q\nend
+local function Sheet(tokens,rules)\n\tlocal s=Instance.new("StyleSheet")\n\ts.Name="Styles"\n\tfor k,v in tokens do s:SetAttribute(k,v) end\n\tfor _,r in rules do r.Parent=s end\n\treturn s\nend
+local root=${one(root)}\nlocal link=Instance.new("StyleLink")\nlink.StyleSheet=root.Styles\nlink.Parent=root\nreturn root\n`
 }

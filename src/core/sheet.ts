@@ -1,0 +1,101 @@
+// Styles, variants, tokens and queries as Roblox has them: a StyleSheet, a StyleLink and StyleQueries in the ScreenGui, and
+// tags on the elements. What a rule must win over is taken off the instance, as a property set there beats every rule.
+
+import { carried, expand } from './components.ts'
+import type { Doc, Query, Token } from './edits.ts'
+import { stylesOf } from './resolve.ts'
+import { CLASSES, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
+
+export interface Rule { selector: string; cls: string; props: Props; transition?: Transition; priority: number }
+export interface Piece { class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece }
+const piece = (cls: string, name: string, more: Partial<Piece> = {}): Piece => ({ class: cls, name, props: {}, tags: [], children: [], ...more })
+
+const plainly = (v: unknown): string => { const f = v as FontFace; return f && typeof f === 'object' && 'family' in f ? `${fontUrl(f.family)} ${f.weight ?? 400} ${!!f.italic}` : JSON.stringify(v) }
+/** Studio takes a property set to its default as one that is not set, and lets a style have it. */
+const isDefault = (cls: string, k: string, v: Value) => plainly(v) === plainly(DEFAULTS[cls]?.[k])
+const covers = (l: Layer) => new Set([...Object.keys(l.props ?? {}), ...Object.values(l.when ?? {}).flatMap(p => Object.keys(p))])
+
+export function compile(doc: Doc): Piece[] { return doc.screens.map(s => screen(doc, s)) }
+function screen(doc: Doc, root: Node): Piece {
+  const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set((used.styles ?? []).map(s => s.name!)), tagged = new Map<string, string>(), queries = (used.queries ?? []).map(q => q.name)
+  const states: State[] = ['Hover', 'Press', 'NonInteractable']
+  /** What wins over what: queries, then states, then both, as in resolve. */
+  const rank = (w: { query?: string; state?: State }) => w.query && w.state ? 2000 + queries.indexOf(w.query) * 10 + states.indexOf(w.state) : w.state ? 1000 + states.indexOf(w.state) : 1 + queries.indexOf(w.query!)
+  const say = (l: Layer, cls: string, base: number, t: Transition | undefined, selector: (state?: State) => string | null, always = false) => {
+    if (always || Object.keys(l.props ?? {}).length) rules.push({ selector: selector()!, cls, props: l.props ?? {}, level: base, ...(t ? { transition: t } : {}) })
+    for (const [k, props] of Object.entries(l.when ?? {})) { const w = parseWhen(k)!, to = selector(w.state); if (to && Object.keys(props).length) rules.push({ selector: `${w.query ? `@${w.query} >> ` : ''}${to}`, cls, props, level: base + rank(w), ...(t ? { transition: t } : {}) }) }
+  }
+  for (const s of used.styles ?? []) {
+    const at = (tail: string) => (state?: State) => `${s.class}.${s.name}${state ? `:${state}` : ''}${tail}`
+    say(s, s.class, 0, s.transition, at(''))
+    const mods = (n: Node, tail: string) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? s.transition, at(t), true); mods(c, t) } }
+    mods(s, '')
+  }
+  const walk = (n: Node, button: string | null): Piece => {
+    const self = isButton(n), styles = stylesOf(doc, n, n.class), under = new Set(styles.flatMap(s => [...covers(s)])), changes = new Set(Object.values(n.when ?? {}).flatMap(p => Object.keys(p)))
+    if (self) button = n.class
+    const props: Props = {}, base: Props = {}
+    for (const [k, v] of Object.entries(n.props ?? {})) (isToken(v) || changes.has(k) || under.has(k) && isDefault(n.class, k, v) ? base : props)[k] = v
+    const out = piece(n.class, n.name ?? n.class, { props, tags: styles.map(s => s.name!) })
+    if (Object.keys(base).length || changes.size) {
+      const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, key = JSON.stringify([n.class, self ? '' : button, mine, n.transition])
+      let tag = tagged.get(key)
+      if (!tag) {
+        const stem = (n.name ?? n.class).replace(/[^\w-]+/g, '').replace(/^[^A-Za-z]+/, '') || n.class; tag = stem; for (let i = 2; names.has(tag); i++) tag = `${stem}-${i}`
+        names.add(tag); tagged.set(key, tag); const t = tag
+        say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}:${s}` : button ? `${button}:${s} >> .${t}` : null)
+      }
+      out.tags.push(tag)
+    }
+    out.children = (n.children ?? []).map(c => walk(c, button)); return out
+  }
+  const out = walk(expand(doc, root), null); if (!rules.length) return out
+  const tokens = [...used.tokens ?? []]
+  // Text such as "$100" would be taken for a token, so it becomes one.
+  const literal = (v: Value): Value => { if (typeof v !== 'string' || !/^\$\w+$/.test(v)) return v; let t = tokens.find(t => t.kind === 'string' && t.value === v); if (!t) { let i = 1; while (tokens.some(t => t.name === `Text${i}`)) i++; tokens.push(t = { name: `Text${i}`, kind: 'string', value: v }) } return { token: t.name } }
+  const sheet = piece('StyleSheet', 'Styles', { children: rules.map((r, i) => ({ r, i })).sort((a, b) => a.r.level - b.r.level || a.i - b.i).map(({ r: { level: _, ...r } }, i) => piece('StyleRule', r.selector, { rule: { ...r, props: Object.fromEntries(Object.entries(r.props).map(([k, v]) => [k, literal(v)])), priority: i + 1 } })) })
+  sheet.tokens = tokens
+  out.children.unshift(sheet, piece('StyleLink', 'StyleLink', { sheet }), ...(used.queries ?? []).map(q => piece('StyleQuery', q.name, { query: q }))); return out
+}
+
+// MARK: the packed form that Roblox files keep these in, read from what Studio writes
+
+class Bytes {
+  private out: number[] = []
+  private view = new DataView(new ArrayBuffer(8))
+  private from(n: number) { for (let i = 0; i < n; i++) this.out.push(this.view.getUint8(i)); return this }
+  u8(...v: number[]) { this.out.push(...v); return this }
+  u16(v: number) { this.view.setUint16(0, v, true); return this.from(2) }
+  u32(v: number) { this.view.setUint32(0, v, true); return this.from(4) }
+  i32(v: number) { this.view.setInt32(0, v, true); return this.from(4) }
+  f32(...a: number[]) { for (const v of a) { this.view.setFloat32(0, v, true); this.from(4) } return this }
+  f64(v: number) { this.view.setFloat64(0, v, true); return this.from(8) }
+  text(s: string) { const b = new TextEncoder().encode(s); this.u32(b.length); for (const x of b) this.out.push(x); return this }
+  base64() { return btoa(this.out.map(b => String.fromCharCode(b)).join('')) }
+}
+export const base64 = (s: string) => { const b = new TextEncoder().encode(s); return btoa(Array.from(b, x => String.fromCharCode(x)).join('')) }
+const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+function value(o: Bytes, kind: Kind | 'number' | 'token', v: Value) {
+  const a = v as number[]
+  if (kind.startsWith('Enum.')) return o.u8(0x15).text(kind.slice(5)).u32(ENUMS[kind.slice(5)]![v as string]!)
+  switch (kind) {
+    case 'token': return o.u8(0x02).text(`$${(v as { token: string }).token}`)
+    case 'string': case 'Content': return o.u8(0x02).text(v as string)
+    case 'bool': return o.u8(0x03, v ? 1 : 0)
+    case 'int': case 'float': case 'number': return o.u8(0x06).f64(v as number)
+    case 'UDim': return o.u8(0x09).f32(a[0]!).i32(Math.round(a[1]!))
+    case 'UDim2': return o.u8(0x0A).f32(a[0]!).i32(Math.round(a[1]!)).f32(a[2]!).i32(Math.round(a[3]!))
+    case 'Color3': return o.u8(0x0F).f32(...rgb(v as string))
+    case 'Vector2': return o.u8(0x10).f32(...a)
+    case 'Rect': return o.u8(0x1C).f32(...a)
+    case 'NumberSequence': { const s = v as NumberSeq; o.u8(0x17).u32(s.length); for (const [t, x] of s) o.f32(0, t, x); return o }
+    case 'ColorSequence': { const s = v as ColorSeq; o.u8(0x19).u32(s.length); for (const [t, c] of s) o.f32(0, t, ...rgb(c)); return o }
+    case 'Font': { const f = v as FontFace; return o.u8(0x21).u16(f.weight ?? 400).u8(f.italic ? 1 : 0).text(fontUrl(f.family)).text('') }
+    default: throw new Error(`${kind} cannot go in a style`)
+  }
+}
+/** Sorted by name, as Studio has them. */
+export function packed(entries: [string, Kind | 'number' | 'token', Value][]): string { const o = new Bytes().u32(entries.length); for (const [k, kind, v] of [...entries].sort((a, b) => a[0] < b[0] ? -1 : 1)) value(o.text(k), kind, v); return o.base64() }
+export const packedTransition = (t: Transition) => new Bytes().u8(2, 0).u32(1).text('*').u8(0x24).f32(t.time, 0).i32(0).u32(ENUMS.EasingStyle![t.style ?? 'Quad']!).u32(ENUMS.EasingDirection![t.direction ?? 'Out']!).u8(0).base64()
+export const kinds = (r: Rule): [string, Kind | 'token', Value][] => Object.entries(r.props).map(([k, v]) => [k, isToken(v) ? 'token' : CLASSES[r.cls]![k]!, v])
+export const conditions = (q: Query): [string, 'Vector2', Value][] => (['MinSize', 'MaxSize'] as const).flatMap(k => q[k] ? [[k, 'Vector2', q[k]!] as [string, 'Vector2', Value]] : [])

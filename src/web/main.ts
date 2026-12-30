@@ -2,11 +2,14 @@
 
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { DEVICE, DEVICES } from '../core/devices.ts'
-import type { Node } from '../core/model.ts'
+import { isGui, type Node } from '../core/model.ts'
+import { slim } from '../core/components.ts'
+import type { Doc } from '../core/edits.ts'
 import { shopScene } from '../../spike/scenes.ts'
-import { above, app, ask, commit, connect, keep, node, open, opened, redo, refresh, select, setOnFiles, setOnOther, settled, single, tops, undo, watch } from './state.ts'
+import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, redo, refresh, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
-import { bounds, camera, editText, nudge, ready, shoot, snapshot, toolNow, useTool, zoomTo } from './view.ts'
+import { newComponent, styleMenu } from './library.ts'
+import { bounds, camera, dropComponent, editText, nudge, ready, shoot, snapshot, toolNow, useTool, zoomTo } from './view.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
 import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
@@ -73,9 +76,11 @@ for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.o
 export function elementMenu(under: HTMLElement) {
   const s = single(), screen = s?.class === 'ScreenGui', any = app.selected.size > 0
   if (!any) return
+  if (styleOf(s?.id)) return styleMenu(under)
   menu(under, [
     ...(s ? [['edit', 'Rename', () => rename(s.id!)] as [string, string, () => void]] : []),
     ['content_copy', keys('Duplicate  ⌘D'), duplicate],
+    ...(!screen && s?.component ? [['category', 'Edit component', () => openComponent(s.component!)]] as [string, string, () => void][] : !screen && s ? [['category', keys('Create component…  ⌥⌘K'), () => void newComponent()]] as [string, string, () => void][] : []),
     ...(screen ? [['visibility', 'Show only this screen', () => commit(app.doc.screens.map(x => ({ op: 'set', id: x.id!, props: { Enabled: x.id === s!.id } })))] as [string, string, () => void]]
       : [['crop_square', keys('Wrap in Frame  ⌘G'), group] as [string, string, () => void], ...(s ? [['flip_to_front', keys('Bring to front  ⌘]'), () => stack(1, true)], ['flip_to_back', keys('Send to back  ⌘['), () => stack(-1, true)]] as [string, string, () => void][] : [])]),
     null, ['delete', 'Delete', remove, true],
@@ -89,16 +94,16 @@ function save(name: string, data: Blob | string, type = 'application/octet-strea
   const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data), a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 /** What is exported: the screens that are selected or hold what is selected, or all of them. */
-function roots(): Node[] { const ids = new Set(tops(app.selected).map(id => (above(id).at(-1) ?? node(id)!).id)); return ids.size ? app.doc.screens.filter(s => ids.has(s.id)) : app.doc.screens }
+function roots(): Node[] { const ids = new Set(tops(app.selected).map(id => (above(id).at(-1) ?? node(id)!).id)); const some = app.doc.screens.filter(s => ids.has(s.id)); return some.length ? some : app.doc.screens }
 /** Roblox only knows its own ids, so images go up first and their ids go in. */
-const out = (some: Node[], f: (roots: Node[]) => unknown) => attempt(async () => { if (await onRoblox(some)) await f(resolved(some, assetOf).roots) })
+const out = (some: Node[], f: (doc: Doc) => unknown) => attempt(async () => { const d = slim(app.doc, some); if (await onRoblox(d)) await f(resolved(d, assetOf).doc) })
 $('export').onclick = () => {
   const some = roots(), what = some.length === app.doc.screens.length ? some.length === 1 ? 'the screen' : `all ${some.length} screens` : some.length === 1 ? `“${some[0]!.name}”` : `${some.length} screens`
   if (!some.length) return toast('There is no screen to export')
   menu($('export'), [
     ['download', `Roblox model of ${what} (.rbxmx)`, () => out(some, r => { save(`${app.name}.rbxmx`, toRbxmx(r)); toast('In Studio, right-click StarterGui and choose Insert from File') })],
     ['download', `Place to open in Studio (.rbxlx)`, () => out(some, r => { save(`${app.name}.rbxlx`, toRbxlx(r)); toast('Open it in Studio: the screens are in StarterGui') })],
-    ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => out(some, async r => { await navigator.clipboard.writeText(toLuau(r[0]!)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
+    ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => out(some, async r => { await navigator.clipboard.writeText(toLuau(r)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
     null,
     ['image', 'Image of this preview (.png)', () => attempt(async () => save(`${app.name}.png`, await snapshot()))],
   ])
@@ -115,14 +120,15 @@ addEventListener('keydown', e => {
   else if (mod && k === 'y') run(redo)
   else if (mod && k === 'd') run(duplicate)
   else if (mod && k === 'g') run(group)
-  else if (mod && k === 'a') run(() => { const p = one ? above(one.id!)[0] ?? one : app.doc.screens.find(s => s.props?.Enabled !== false); select((p?.children ?? []).filter(c => 'Size' in (c.props ?? {})).map(c => c.id!)) })
+  else if (mod && e.altKey && e.code === 'KeyK') run(() => void newComponent())
+  else if (mod && k === 'a') run(() => { const p = one ? above(one.id!)[0] ?? one : screens().find(s => s.props?.Enabled !== false); select((p?.children ?? []).filter(isGui).map(c => c.id!)) })
   else if (mod && (k === '=' || k === '+')) run(() => zoomTo(camera.z * 1.25)); else if (mod && k === '-') run(() => zoomTo(camera.z / 1.25)); else if (mod && k === '0') run(() => zoomTo('fit')); else if (mod && k === '1') run(() => zoomTo(1))
   else if (mod && k === ']') run(() => stack(1, true)); else if (mod && k === '[') run(() => stack(-1, true))
   else if (mod || e.altKey) return
   else if (k === ']') run(() => stack(1)); else if (k === '[') run(() => stack(-1))
   else if (k === 'delete' || k === 'backspace') run(remove)
   else if (k === 'arrowleft') run(() => nudge(-by, 0)); else if (k === 'arrowright') run(() => nudge(by, 0)); else if (k === 'arrowup') run(() => nudge(0, -by)); else if (k === 'arrowdown') run(() => nudge(0, by))
-  else if (k === 'escape') run(() => { if (toolNow()) return useTool(null); const p = one && above(one.id!)[0]; select(p && p.class !== 'ScreenGui' ? [p.id!] : []) })
+  else if (k === 'escape') run(() => { if (toolNow()) return useTool(null); if (app.state || app.query) { app.state = app.query = null; return refresh() } if (app.component && (!one || one.id === app.component)) return openComponent(null); const p = one && above(one.id!)[0]; select(p && p.class !== 'ScreenGui' ? [p.id!] : []) })
   else if (k === 'enter' && one && !(e.target as Element).closest('button')) run(() => editText(one))
   else { const t = { v: '', f: 'Frame', t: 'TextLabel', b: 'TextButton', i: 'ImageLabel', n: 'TextBox', s: 'ScrollingFrame' }[k]; if (t !== undefined) run(() => useTool(t || null)) }
 })
@@ -138,15 +144,16 @@ async function dropped(files: File[]) {
   const ps = await bring(files); if (!ps.length) return toast('Drop PNG or JPEG images')
   for (const p of ps) { const into = home(); if (!into) return; const k = Math.min(1, 240 / Math.max(p.w, p.h)); make('ImageLabel', into, undefined, { name: p.name, size: [p.w * k, p.h * k], props: { Image: LOCAL + p.id } }) }
 }
-$('stage').addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
-$('stage').addEventListener('drop', e => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); void dropped([...e.dataTransfer.files]) })
+const COMPONENT = 'application/x-rbxui-component'
+$('stage').addEventListener('dragover', e => { if (e.dataTransfer?.types.some(t => t === 'Files' || t === COMPONENT)) e.preventDefault() })
+$('stage').addEventListener('drop', e => { const c = e.dataTransfer?.getData(COMPONENT); if (c) { e.preventDefault(); return dropComponent(c, e) } if (!e.dataTransfer?.files.length) return; e.preventDefault(); void dropped([...e.dataTransfer.files]) })
 // Not open the file instead, when a drop misses the canvas.
 for (const k of ['dragover', 'drop'] as const) addEventListener(k, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 
 const jobs = new Map<string, AbortController>()
 /** What the server asks this tab to do for an agent. */
 async function work(m: any): Promise<unknown> {
-  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc.screens, DEVICE[d.id]!, d.upright, m.element, m.guides)); return r }
+  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined)); return r }
   if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)
 }

@@ -1,14 +1,16 @@
 // The panel on the right: the properties of what is selected, under the names Roblox gives them.
 
-import { flowOf, newId, type Edit } from '../core/edits.ts'
-import { child, CLASSES, ENUMS, get, isGui, isImage, isText, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { fits, flowOf, newId, TOKEN_KINDS, type Edit } from '../core/edits.ts'
+import { detach } from '../core/components.ts'
+import { child, CLASSES, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { addModifier, setAll } from './actions.ts'
+import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
 import { assetOf, chooser, imageOf } from './images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
-import { app, ask, chosen, commit, node, parent, preview, rewind, watch } from './state.ts'
-import { $, el } from './ui.ts'
+import { app, ask, chosen, commit, node, openComponent, own, parent, preview, refresh, resets, rewind, said, select, styleOf, watch, where, written } from './state.ts'
+import { $, attempt, el, menu } from './ui.ts'
 import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
 
 const panel = $('inspector')
@@ -20,7 +22,7 @@ export const loadFonts = async () => { fonts = await ask('fonts'); shape = '' }
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), n && [mods(n).map(m => [m.id, m.class, seqLength(m), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && !!written(n.id!)?.transition, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -78,22 +80,43 @@ function sum(s: string): number | null {
   const add = (): number => { let v = times(); while (t[i] === '+' || t[i] === '-') v = t[i++] === '+' ? v + times() : v - times(); return v }
   const v = add(); return Number.isFinite(v) && i === t.length ? v : null
 }
-const num = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => number(() => get<number>(now(t), k), v => put(t, { [k]: v }), { whole: CLASSES[t.n.class]![k] === 'int', mixed: () => mixed(t, k), ...o })
+/** What a control is for can also come from a token, a style or a component; a small button at its side says so and changes it. */
+function linked<T extends HTMLElement>(t: Target, k: string, c: T): HTMLElement {
+  const kind = CLASSES[t.n.class]![k]!, tokens = () => (app.doc.tokens ?? []).filter(x => fits(kind, x)), can = !fixed(t.n.class, k) && TOKEN_KINDS.some(x => fits(kind, { name: '', kind: x, value: 0 }))
+  const id = t.n.id!, chip = el('button', { type: 'button', className: 'token' }), dot = iconButton('tag', k), box = div('value', c, chip, dot); dot.className = 'dot'
+  const open = (under: HTMLElement) => {
+    const now_ = said(id, k), used = isToken(now_) ? now_.token : null
+    menu(under, [
+      ...(can ? tokens().map(x => ['tag', x.name, () => put(t, { [k]: { token: x.name } })] as [string, string, () => void]) : []),
+      ...(can && !used ? [['add', 'Create token…', async () => { const name = await tokenDialog(null, kind === 'int' || kind === 'float' ? 'number' : kind as any, get(now(t), k)); if (name) put(t, { [k]: { token: name } }) }] as [string, string, () => void]] : []),
+      ...(used ? [['edit', `Edit ${used}…`, () => { const x = app.doc.tokens!.find(x => x.name === used)!; void tokenDialog(x) }], ['close', 'Detach token', () => put(t, { [k]: get(now(t), k) })]] as [string, string, () => void][] : []),
+      ...(resets(id, k) ? [null, ['restart_alt', `Reset ${k}${where(id, k) ? ` in ${where(id, k)}` : ''}`, () => put(t, { [k]: null })] as [string, string, () => void]] : []),
+    ])
+  }
+  dot.onclick = () => open(dot); chip.onclick = () => open(chip)
+  refreshers.push(() => {
+    const v = said(id, k), used = isToken(v) ? v.token : null, own_ = resets(id, k); c.hidden = !!used; chip.hidden = !used; dot.hidden = !!used || !can && !own_; const at = where(id, k); box.classList.toggle('set', own_); box.classList.toggle('varied', !!at); box.classList.toggle('unset', v === undefined && !!styleOf(id)); dot.title = at ? `${k} is set for ${at}: changes go there` : own_ ? `${k} is set here: reset it${can ? ', or use a token' : ''}` : `Use a token for ${k}`; delete dot.dataset.tip
+    if (used) { const g = get(now(t), k); chip.textContent = used; chip.title = `${k} is the token ${used}`; if (kind === 'Color3') chip.prepend(Object.assign(el('i'), { style: `background:${g}` })) }
+  })
+  return box
+}
+const num = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => linked(t, k, plainNum(t, k, o))
+const plainNum = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => number(() => get<number>(now(t), k), v => put(t, { [k]: v }), { whole: CLASSES[t.n.class]![k] === 'int', mixed: () => mixed(t, k), ...o })
 const part = (t: Target, k: string, i: number, o: Parameters<typeof number>[2] = {}) => number(() => get<number[]>(now(t), k)[i]!, v => putPart(t, k, i, v), { mixed: () => mixed(t, k, i), ...o })
 /** Clearness from 0 to 1, as Roblox has it. */
 const clear = (t: Target, k: string) => num(t, k, { glyph: '◐', tip: `${k} (0 = opaque, 1 = invisible)`, min: 0, max: 1, step: 0.05 })
 /** A share of the parent and pixels, side by side. */
-const udim = (t: Target, k: string, at: number, glyph: string, name: string) => div('pair', part(t, k, at, { glyph, tip: `${name} Scale (fraction of parent)`, step: 0.01 }), part(t, k, at + 1, { glyph: 'px', tip: `${name} Offset (pixels)` }))
-const vec = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => div('pair', part(t, k, 0, { glyph: 'X', tip: `${k} X`, ...o }), part(t, k, 1, { glyph: 'Y', tip: `${k} Y`, ...o }))
+const udim = (t: Target, k: string, at: number, glyph: string, name: string) => linked(t, k, div('pair', part(t, k, at, { glyph, tip: `${name} Scale (fraction of parent)`, step: 0.01 }), part(t, k, at + 1, { glyph: 'px', tip: `${name} Offset (pixels)` })))
+const vec = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => linked(t, k, div('pair', part(t, k, 0, { glyph: 'X', tip: `${k} X`, ...o }), part(t, k, 1, { glyph: 'Y', tip: `${k} Y`, ...o })))
 
 function choice(t: Target, k: string, names: Record<string, string> = {}) {
   const items = Object.keys(ENUMS[CLASSES[t.n.class]![k]!.slice(5)]!), s = el('select', { ariaLabel: k }, ...items.map(v => el('option', { value: v, textContent: names[v] ?? v })))
-  s.onchange = () => put(t, { [k]: s.value }); refreshers.push(() => { s.value = mixed(t, k) ? '' : get<string>(now(t), k) }); return s
+  s.onchange = () => put(t, { [k]: s.value }); refreshers.push(() => { s.value = mixed(t, k) ? '' : get<string>(now(t), k) }); return linked(t, k, s)
 }
 function segments(t: Target, k: string, items: [string, string, string][]) {
   const all = items.map(([v, i, tip]) => iconButton(i, tip, () => put(t, { [k]: v }))); refreshers.push(() => all.forEach((b, i) => { b.ariaPressed = String(!mixed(t, k) && get(now(t), k) === items[i]![0]) })); return div('segments', ...all)
 }
-function toggle(t: Target, k: string, name = k) { const c = el('input', { type: 'checkbox', onchange: () => put(t, { [k]: c.checked }) }); refreshers.push(() => { c.checked = get<boolean>(now(t), k); c.indeterminate = mixed(t, k) }); return el('label', { className: 'check', title: k }, c, el('span', { textContent: name })) }
+function toggle(t: Target, k: string, name = k) { const c = el('input', { type: 'checkbox', onchange: () => put(t, { [k]: c.checked }) }); refreshers.push(() => { c.checked = get<boolean>(now(t), k); c.indeterminate = mixed(t, k) }); return linked(t, k, el('label', { className: 'check', title: k }, c, el('span', { textContent: name }))) }
 
 function swatch(read: () => string, write: (v: string) => void, name: string, mix: () => boolean = () => false) {
   const c = el('input', { type: 'color', ariaLabel: name, title: name }), h = el('input', { type: 'text', spellcheck: false, maxLength: 7, ariaLabel: `${name}, as hex` })
@@ -104,7 +127,7 @@ function swatch(read: () => string, write: (v: string) => void, name: string, mi
   h.onblur = save; h.onkeydown = e => { if (e.key === 'Enter') { save(); h.select() } }; h.onfocus = () => h.select()
   return div('swatch', c, h)
 }
-const color = (t: Target, k: string) => swatch(() => get<string>(now(t), k), v => put(t, { [k]: v }), k, () => mixed(t, k))
+const color = (t: Target, k: string) => linked(t, k, swatch(() => get<string>(now(t), k), v => put(t, { [k]: v }), k, () => mixed(t, k)))
 function text(t: Target, k: string, long = false) {
   const i = long ? el('textarea', { rows: 2, spellcheck: false }) : el('input', { type: 'text', spellcheck: false, autocomplete: 'off' }); i.ariaLabel = k
   refreshers.push(() => { if (document.activeElement !== i) { i.value = mixed(t, k) ? '' : get<string>(now(t), k); i.placeholder = mixed(t, k) ? 'Mixed' : '' } })
@@ -116,20 +139,24 @@ function text(t: Target, k: string, long = false) {
 
 const nothing = () => [el('h2', {}, el('span', { textContent: 'Nothing selected' })), el('section', {}, el('p', { className: 'about', textContent: 'Click something on the canvas or in the list to change it. Double-click goes one level in.' }))]
 function build(all: Node[], n: Node): HTMLElement[] {
-  const t: Target = { n, ids: all.map(x => x.id!) }, one = all.length === 1, every = (f: (n: Node) => boolean) => all.every(f), name = el('span', { textContent: one ? n.name ?? n.class : `${all.length} selected` }), more = iconButton('more_horiz', 'More', () => elementMenu(more))
+  const t: Target = { n, ids: all.map(x => x.id!) }, one = all.length === 1, every = (f: (n: Node) => boolean) => all.every(f), style = styleOf(n.id), name = el('span', { textContent: one ? n.name ?? n.class : `${all.length} selected` }), more = iconButton('more_horiz', 'More', () => elementMenu(more))
   if (one) refreshers.push(() => { name.textContent = now(t).name ?? n.class })
-  const head: HTMLElement = el('h2', {}, icon(ICON[n.class] ?? 'dashboard'), name, el('small', { textContent: one ? n.class : '' }), more)
+  const head: HTMLElement = el('h2', {}, icon(style ? 'palette' : n.component ? 'category' : ICON[n.class] ?? 'dashboard'), name, el('small', { textContent: one ? style ? `${n.class} style` : n.class : '' }), more)
   if (n.class === 'ScreenGui') return [head, section('ScreenGui', [field('ScreenInsets', choice(t, 'ScreenInsets')), field('DisplayOrder', num(t, 'DisplayOrder', { tip: 'Higher is in front' })), toggle(t, 'Enabled'), toggle(t, 'ResetOnSpawn')]), ...(one ? modifiers(t) : [])]
   if (!every(isGui)) return [head]
   const flow = flowOf(parent(n.id!)), out = [head]
+  if (style) out.push(section('Style', [el('p', { className: 'about', textContent: uses(style.id!) }), ...moving(t)]))
+  else { if (one && n.component) out.push(instanceOf(n)); if (every(x => x.class === n.class)) out.push(dressed(t)) }
   const say = (what: 'Position' | 'Size', how: 'offset' | 'scale') => () => commit(t.ids.flatMap(id => { const v = restated(id, what, how); return v ? [{ op: 'set' as const, id, props: { [what]: v } }] : [] }))
   const unit = (what: 'Position' | 'Size') => { const s = el('button', { type: 'button', className: 'unit', textContent: 'Scale', title: `Convert ${what} to Scale`, onclick: say(what, 'scale') }), p = el('button', { type: 'button', className: 'unit', textContent: 'Offset', title: `Convert ${what} to Offset`, onclick: say(what, 'offset') }); return [s, p] }
-  if (!flow) out.push(section('Position', [
+  if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable')]))
+  if (!flow && !style) out.push(section('Position', [
     div('aligns', ...([['x', 0, 'align_horizontal_left', 'Left'], ['x', 0.5, 'align_horizontal_center', 'Middle'], ['x', 1, 'align_horizontal_right', 'Right'], ['y', 0, 'align_vertical_top', 'Top'], ['y', 0.5, 'align_vertical_center', 'Center'], ['y', 1, 'align_vertical_bottom', 'Bottom']] as const).map(([k, f, i, tip]) => iconButton(i, `Align ${tip.toLowerCase()}`, () => align(k, f)))),
     udim(t, 'Position', 0, 'X', 'X'), udim(t, 'Position', 2, 'Y', 'Y'), field('AnchorPoint', anchor(t), vec(t, 'AnchorPoint', { step: 0.1 })),
   ], ...unit('Position')))
   const grid = flow?.class === 'UIGridLayout'
-  out.push(section('Size', grid ? [el('p', { className: 'about', textContent: 'Set by the parent UIGridLayout (CellSize).' })] : [udim(t, 'Size', 0, 'W', 'Width'), udim(t, 'Size', 2, 'H', 'Height'), field('AutomaticSize', choice(t, 'AutomaticSize'))], ...(grid ? [] : unit('Size'))))
+  if (style) out.push(section('Size', [udim(t, 'Size', 0, 'W', 'Width'), udim(t, 'Size', 2, 'H', 'Height'), field('AutomaticSize', choice(t, 'AutomaticSize'))]))
+  else out.push(section('Size', grid ? [el('p', { className: 'about', textContent: 'Set by the parent UIGridLayout (CellSize).' })] : [udim(t, 'Size', 0, 'W', 'Width'), udim(t, 'Size', 2, 'H', 'Height'), field('AutomaticSize', choice(t, 'AutomaticSize'))], ...(grid ? [] : unit('Size'))))
   out.push(section('Layout & visibility', [flow ? field('LayoutOrder', num(t, 'LayoutOrder', { tip: 'LayoutOrder' })) : null, field('Rotation', num(t, 'Rotation', { glyph: '°', tip: 'Rotation' })), field('ZIndex', num(t, 'ZIndex', { tip: 'ZIndex: higher is in front of its siblings' })), toggle(t, 'Visible'), toggle(t, 'ClipsDescendants')]))
   if (every(isText)) out.push(typed(t))
   if (every(isImage)) out.push(pictured(t))
@@ -140,7 +167,6 @@ function build(all: Node[], n: Node): HTMLElement[] {
     el('small', { textContent: 'CanvasSize (scale is relative to the parent)' }), udim(t, 'CanvasSize', 0, 'W', 'Canvas width'), udim(t, 'CanvasSize', 2, 'H', 'Canvas height'), field('CanvasPosition', vec(t, 'CanvasPosition', { min: 0 })),
     field('ScrollBarThickness', num(t, 'ScrollBarThickness', { min: 0, tip: 'ScrollBarThickness' })), field('ScrollBarImageColor3', color(t, 'ScrollBarImageColor3')), field('VerticalScrollBarInset', choice(t, 'VerticalScrollBarInset')),
   ]))
-  if (every(x => 'AutoButtonColor' in CLASSES[x.class]!)) out.push(section('Button', [toggle(t, 'AutoButtonColor')]))
   if (one) out.push(...modifiers(t)); else out.push(el('section', {}, el('p', { className: 'about', textContent: 'Select a single element to edit its layout, UICorner, UIStroke and other modifiers.' })))
   return out
 }
@@ -158,16 +184,16 @@ function reanchor(t: Target, a: Vec2) {
 function typed(t: Target) {
   const face = () => get<any>(now(t), 'FontFace') as FontFace, of = (f: string) => fonts.find(x => x.family === f)
   const fam = el('select', { ariaLabel: 'Font' }), wt = el('select', { ariaLabel: 'Weight' }), W: Record<number, string> = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Heavy' }
-  fam.append(...fonts.map(f => el('option', { value: f.family, textContent: f.name }))); if (!of(face().family)) fam.append(el('option', { value: face().family, textContent: face().family }))
+  const face_ = linked(t, 'FontFace', div('stack', fam, wt)); fam.append(...fonts.map(f => el('option', { value: f.family, textContent: f.name }))); if (!of(face().family)) fam.append(el('option', { value: face().family, textContent: face().family }))
   const weights = of(face().family)?.weights ?? [400]; wt.append(...weights.map(w => el('option', { value: String(w), textContent: W[w] ?? String(w) })))
   fam.onchange = () => { const w = of(fam.value)?.weights ?? [400], want = face().weight ?? 400; put(t, { FontFace: { family: fam.value, weight: w.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a) } }) }
   wt.onchange = () => put(t, { FontFace: { ...face(), weight: Number(wt.value) } })
   refreshers.push(() => { fam.value = mixed(t, 'FontFace') ? '' : face().family; const w = face().weight ?? 400; wt.value = String(weights.reduce((a, b) => Math.abs(b - w) < Math.abs(a - w) ? b : a)) })
   const scaled = get(t.n, 'TextScaled')
-  return section('Text', [text(t, 'Text', true), t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), fam, div('pair', wt, num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
+  return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
     field('Color', color(t, 'TextColor3')), t.n.class === 'TextBox' && field('PlaceholderColor3', color(t, 'PlaceholderColor3')), field('Transparency', clear(t, 'TextTransparency')),
     div('pair', segments(t, 'TextXAlignment', [['Left', 'format_align_left', 'Left'], ['Center', 'format_align_center', 'Center'], ['Right', 'format_align_right', 'Right']]), segments(t, 'TextYAlignment', [['Top', 'align_vertical_top', 'Top'], ['Center', 'align_vertical_center', 'Middle'], ['Bottom', 'align_vertical_bottom', 'Bottom']])),
-    toggle(t, 'TextWrapped'), toggle(t, 'TextScaled'), field('TextTruncate', choice(t, 'TextTruncate')), field('LineHeight', num(t, 'LineHeight', { min: 1, max: 3, step: 0.05 }))])
+    div('pair', toggle(t, 'TextWrapped'), toggle(t, 'TextScaled')), field('TextTruncate', choice(t, 'TextTruncate')), field('LineHeight', num(t, 'LineHeight', { min: 1, max: 3, step: 0.05 }))])
 }
 function pictured(t: Target) {
   const about = el('small'), i = text(t, 'Image')
@@ -178,19 +204,44 @@ function pictured(t: Target) {
   return section('Image', [div('pair wide', i, chooser(v => put(t, { Image: v }))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
 }
 
+// MARK: styles, components and states
+
+const uses = (id: string) => { let n = 0; const walk = (x: Node) => { if (x.styles?.includes(id)) n++; x.children?.forEach(walk) }; [...app.doc.screens, ...app.doc.components ?? []].forEach(walk); return n ? `${n} ${n === 1 ? 'element has' : 'elements have'} this style.` : 'No element has this style yet.' }
+function dressed(t: Target) {
+  const have = written(t.n.id!)?.styles ?? [], all = app.doc.styles ?? [], set = (styles: string[]) => commit(t.ids.map(id => ({ op: 'set', id, styles })))
+  const plus: HTMLElement = iconButton('add', 'Add a style', () => menu(plus, [...all.filter(s => s.class === t.n.class && !have.includes(s.id!)).map(s => ['palette', s.name!, () => set([...have, s.id!])] as [string, string, () => void]), ...(t.ids.length === 1 && own(t.n.id!) && !t.n.component ? [['add', 'Create style from this element…', () => void newStyle(true)] as [string, string, () => void]] : []), ...(all.some(s => s.class === t.n.class) ? [] : [['palette', `New ${t.n.class} style…`, () => void newStyle(false, t.n.class)] as [string, string, () => void]])]))
+  // A later style in the sheet wins, so they are listed in its order.
+  return section('Styles', all.filter(s => have.includes(s.id!)).map(s => div('chip', el('button', { type: 'button', textContent: s.name!, title: 'Edit this style', onclick: () => select([s.id!]) }), iconButton('close', `Remove ${s.name}`, () => set(have.filter(x => x !== s.id))))), plus)
+}
+function instanceOf(n: Node) {
+  const c = app.doc.components!.find(c => c.id === n.component)!, layer = own(n.id!)?.node, more = Object.keys(layer?.over ?? {}).length + Object.keys(layer?.props ?? {}).filter(k => !['Position', 'AnchorPoint', 'LayoutOrder', 'Size'].includes(k)).length
+  return section('Component', [el('p', { className: 'about', textContent: `Instance of ${c.name}${more ? `, with ${more} ${more === 1 ? 'override' : 'overrides'}` : ''}.` }), div('pair', el('button', { type: 'button', textContent: 'Edit component', onclick: () => openComponent(c.id!) }), el('button', { type: 'button', textContent: 'Detach', disabled: !layer, onclick: () => attempt(() => commit(detach(app.doc, n.id!), [n.id!])) }))])
+}
+/** The state on the canvas, which is also the one that changes are for. */
+function states() {
+  const all: [string, State | null][] = [['Default', null], ...STATES.map(s => [s, s] as [string, State])], b = all.map(([name, s]) => el('button', { type: 'button', className: 'plain', textContent: name, title: s ? `Show and edit :${s}` : 'Show and edit the default look', onclick: () => { app.state = s; refresh() } }))
+  refreshers.push(() => b.forEach((x, i) => { x.ariaPressed = String(app.state === all[i]![1]) })); return div('segments words states', ...b)
+}
+function moving(t: Target): (HTMLElement | null)[] {
+  const now_ = () => written(t.n.id!)?.transition, set = (v: Partial<Transition> | null) => commit(t.ids.map(id => ({ op: 'set', id, transition: v && { time: 0.15, ...written(id)?.transition, ...v } })))
+  if (!now_()) return [el('button', { type: 'button', className: 'link', textContent: 'Add transition', onclick: () => set({}) })]
+  const pick = (k: 'style' | 'direction', of: string, or: string) => { const s = el('select', { ariaLabel: of }, ...Object.keys(ENUMS[of]!).map(v => el('option', { value: v, textContent: v }))); s.onchange = () => set({ [k]: s.value }); refreshers.push(() => { s.value = now_()?.[k] ?? or }); return s }
+  return [field('Transition', number(() => now_()?.time ?? 0, v => { if (!scrubbing) set({ time: v }) }, { glyph: 's', tip: 'Seconds', min: 0, max: 10, step: 0.05 })), div('pair', pick('style', 'EasingStyle', 'Quad'), pick('direction', 'EasingDirection', 'Out')), el('button', { type: 'button', className: 'link', textContent: 'Remove transition', onclick: () => set(null) })]
+}
+
 // MARK: what changes an element from inside it
 
 function modifiers(t: Target): HTMLElement[] {
   const n = t.n, text_ = isText(n), screen = n.class === 'ScreenGui', kids = !text_ && !isImage(n), out: HTMLElement[] = []
   const minus = (m: Node, tip: string) => iconButton('remove', tip, () => commit([{ op: 'delete', id: m.id! }])), plus = (tip: string, run: () => void) => iconButton('add', tip, run)
-  const mod = (cls: string, title: string, props: Record<string, Value>, fields: (m: Target) => (HTMLElement | null | false)[]) => { const m = child(n, cls); out.push(m ? section(title, fields({ n: m, ids: [m.id!] }), minus(m, `Remove ${title}`)) : section(title, [], plus(`Add ${title}`, () => { if (!child(now(t), cls)) addModifier(now(t), cls, props) }))) }
-  if (flowOf(n) || kids) layoutOf(t, out, minus, plus)
-  if (!screen && flowOf(parent(n.id!))?.class === 'UIListLayout') mod('UIFlexItem', 'UIFlexItem', { FlexMode: 'Fill' }, m => [field('FlexMode', choice(m, 'FlexMode'))])
+  const mod = (cls: string, title: string, props: Record<string, Value>, fields: (m: Target) => (HTMLElement | null | false)[]) => { const m = child(n, cls); if (m?.styled) { out.push(section(title, [el('p', { className: 'about', textContent: 'From its style.' })], plus(`Give it its own ${title}`, () => addModifier(now(t), cls, m.props ?? {})))); return } out.push(m ? section(title, fields({ n: m, ids: [m.id!] }), minus(m, `Remove ${title}`)) : section(title, [], plus(`Add ${title}`, () => { if (!child(now(t), cls)) addModifier(now(t), cls, props) }))) }
+  const style = !!styleOf(n.id); if (!style && (flowOf(n) || kids)) layoutOf(t, out, minus, plus)
+  if (!screen && !style && flowOf(parent(n.id!))?.class === 'UIListLayout') mod('UIFlexItem', 'UIFlexItem', { FlexMode: 'Fill' }, m => [field('FlexMode', choice(m, 'FlexMode'))])
   mod('UIPadding', 'UIPadding', { PaddingLeft: [0, 12], PaddingRight: [0, 12], PaddingTop: [0, 12], PaddingBottom: [0, 12] }, m => ([['PaddingLeft', 'L', 'Left'], ['PaddingRight', 'R', 'Right'], ['PaddingTop', 'T', 'Top'], ['PaddingBottom', 'B', 'Bottom']] as const).map(([k, g, name]) => udim(m, k, 0, g, name)))
   if (!screen) {
     mod('UICorner', 'UICorner', { CornerRadius: [0, 12] }, m => [udim(m, 'CornerRadius', 0, 'R', 'Corner')])
-    const strokes = mods(n).filter(m => m.class === 'UIStroke')
-    out.push(section('UIStroke', strokes.flatMap(s => { const m: Target = { n: s, ids: [s.id!] }, g = child(s, 'UIGradient'); return [div('stroke', div('pair', color(m, 'Color'), num(m, 'Thickness', { glyph: 'px', tip: 'Thickness', min: 0, max: 100, step: 0.5 })), div('pair', clear(m, 'Transparency'), choice(m, 'LineJoinMode')), text_ && choice(m, 'ApplyStrokeMode', { Contextual: 'Contextual (text)', Border: 'Border' }), g && el('small', { textContent: 'Has its own UIGradient' }), el('button', { type: 'button', className: 'link', textContent: 'Remove UIStroke', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))] }), plus('Add UIStroke', () => addModifier(n, 'UIStroke', { Color: '#ffffff', Thickness: 2, ...(text_ && strokes.length ? { ApplyStrokeMode: 'Border' } : {}) }))))
+    const strokes = mods(n).filter(m => m.class === 'UIStroke' && !m.styled), lent = mods(n).find(m => m.class === 'UIStroke' && m.styled)
+    out.push(section('UIStroke', lent ? [el('p', { className: 'about', textContent: 'From its style.' })] : strokes.flatMap(s => { const m: Target = { n: s, ids: [s.id!] }, g = child(s, 'UIGradient'); return [div('stroke', div('pair', color(m, 'Color'), num(m, 'Thickness', { glyph: 'px', tip: 'Thickness', min: 0, max: 100, step: 0.5 })), div('pair', clear(m, 'Transparency'), choice(m, 'LineJoinMode')), text_ && choice(m, 'ApplyStrokeMode', { Contextual: 'Contextual (text)', Border: 'Border' }), g && el('small', { textContent: 'Has its own UIGradient' }), el('button', { type: 'button', className: 'link', textContent: 'Remove UIStroke', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))] }), plus('Add UIStroke', () => addModifier(n, 'UIStroke', lent?.props ?? { Color: '#ffffff', Thickness: 2, ...(text_ && strokes.length ? { ApplyStrokeMode: 'Border' } : {}) }))))
     mod('UIGradient', 'UIGradient', { Color: [[0, '#ffffff'], [1, '#8a93b8']], Rotation: 90 }, m => gradient(m))
     mod('UIAspectRatioConstraint', 'UIAspectRatioConstraint', { AspectRatio: 1 }, m => [field('AspectRatio', num(m, 'AspectRatio', { min: 0.01, step: 0.05, tip: 'Width ÷ height' })), field('AspectType', choice(m, 'AspectType')), field('DominantAxis', choice(m, 'DominantAxis'))])
     mod('UISizeConstraint', 'UISizeConstraint', {}, m => [field('MinSize', vec(m, 'MinSize', { min: 0 })), field('MaxSize', vec(m, 'MaxSize', { min: 0 }))])

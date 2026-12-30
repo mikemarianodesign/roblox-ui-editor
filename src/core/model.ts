@@ -9,9 +9,21 @@ export interface FontFace { family: string; weight?: number; italic?: boolean }
 /** [time, "#rrggbb"] and [time, value] */
 export type ColorSeq = [number, string][]
 export type NumberSeq = [number, number][]
-export type Value = string | number | boolean | number[] | FontFace | ColorSeq | NumberSeq
+/** A value that has a name in the file, and is that everywhere it is used. */
+export interface TokenRef { token: string }
+export type Value = string | number | boolean | number[] | FontFace | ColorSeq | NumberSeq | TokenRef
+export type Props = Record<string, Value>
 
-export interface Node { class: string; name?: string; id?: string; /** Only for the editor: not to be picked on the canvas. */ locked?: boolean; props?: Record<string, Value>; children?: Node[] }
+/** What a node sets, by itself and in a variant: "@Short" (a style query), ":Hover" (a GuiState) or "@Short:Hover". */
+export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition }
+/** How long a styled property takes to change, as TweenInfo has it. */
+export interface Transition { time: number; style?: string; direction?: string }
+export interface Node extends Layer {
+  class: string; name?: string; id?: string; /** Only for the editor: not to be picked on the canvas. */ locked?: boolean; children?: Node[]
+  /** An instance of a component has its id here, no children, and what it has of its own for what is inside: by id, or "id/id" in an instance inside it. */
+  component?: string; over?: Record<string, Layer>
+  /** Only once resolved: this modifier comes from a style. */ styled?: boolean
+}
 
 export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'Rect' | `Enum.${string}`
 
@@ -40,11 +52,13 @@ export const ENUMS: Record<string, Record<string, number>> = {
   ScrollBarInset: { None: 0, ScrollBar: 1, Always: 2 },
   ItemLineAlignment: { Automatic: 0, Start: 1, Center: 2, End: 3, Stretch: 4 },
   StartCorner: { TopLeft: 0, TopRight: 1, BottomLeft: 2, BottomRight: 3 },
+  EasingStyle: { Linear: 0, Sine: 1, Back: 2, Quad: 3, Quart: 4, Quint: 5, Bounce: 6, Elastic: 7, Exponential: 8, Circular: 9, Cubic: 10 },
+  EasingDirection: { In: 0, Out: 1, InOut: 2 },
 }
 
 const GUI: Record<string, Kind> = {
   Position: 'UDim2', Size: 'UDim2', AnchorPoint: 'Vector2', Rotation: 'float', AutomaticSize: 'Enum.AutomaticSize', SizeConstraint: 'Enum.SizeConstraint',
-  LayoutOrder: 'int', ZIndex: 'int', Visible: 'bool', ClipsDescendants: 'bool', BackgroundColor3: 'Color3', BackgroundTransparency: 'float', BorderSizePixel: 'int',
+  LayoutOrder: 'int', ZIndex: 'int', Visible: 'bool', Interactable: 'bool', ClipsDescendants: 'bool', BackgroundColor3: 'Color3', BackgroundTransparency: 'float', BorderSizePixel: 'int',
 }
 const TEXT: Record<string, Kind> = {
   Text: 'string', TextSize: 'float', TextColor3: 'Color3', TextTransparency: 'float', FontFace: 'Font', TextWrapped: 'bool', TextScaled: 'bool', LineHeight: 'float',
@@ -89,9 +103,19 @@ export function prop<T extends Value>(n: Node | undefined, name: string, or: T):
 /** What the engine has when a property is not set (scripts/learn.ts). */
 export const DEFAULTS = defaults as unknown as Record<string, Record<string, Value>>
 export const get = <T extends Value = Value>(n: Node, name: string): T => (n.props?.[name] ?? DEFAULTS[n.class]?.[name]) as T
+export const isButton = (n: Pick<Node, 'class'>) => n.class === 'TextButton' || n.class === 'ImageButton'
 export const isContainer = (n: Node) => ['ScreenGui', 'Frame', 'ScrollingFrame', 'CanvasGroup'].includes(n.class)
 /** UICorner, UIListLayout and the like: they change what they are in, and have no place of their own. */
 export const isModifier = (n: Node) => n.class !== 'ScreenGui' && !isGui(n)
+
+export const isToken = (v: unknown): v is TokenRef => typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as TokenRef).token === 'string'
+export const STATES = ['Hover', 'Press', 'NonInteractable'] as const
+export type State = typeof STATES[number]
+export interface When { query?: string; state?: State }
+export function parseWhen(key: string): When | null { const m = /^(?:@([A-Za-z]\w*))?(?::(Hover|Press|NonInteractable))?$/.exec(key); return m && key ? { ...(m[1] ? { query: m[1] } : {}), ...(m[2] ? { state: m[2] as State } : {}) } : null }
+export const whenKey = (w: When) => `${w.query ? `@${w.query}` : ''}${w.state ? `:${w.state}` : ''}`
+/** What a style, a variant or a token cannot set. */
+export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'TextBox' && k === 'Text' || k === 'Interactable'
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num), hex = (v: unknown) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 const seq = (v: unknown, ok: (x: unknown) => boolean) => Array.isArray(v) && v.length >= 2 && v.length <= 20 && v.every((k, i) => Array.isArray(k) && k.length === 2 && num(k[0]) && ok(k[1]) && (i ? k[0] >= v[i - 1][0] : k[0] === 0)) && v.at(-1)[0] === 1
@@ -114,13 +138,18 @@ export function valid(kind: Kind, v: unknown): boolean {
 
 /** Every property, checked against its class. A misspelt one is refused here rather than lost in Studio. */
 export function check(n: Node, path = n.name ?? n.class): string[] {
-  const kinds = Object.hasOwn(CLASSES, n.class) ? CLASSES[n.class] : undefined
+  const kinds: Record<string, Kind> | undefined = Object.hasOwn(CLASSES, n.class) ? CLASSES[n.class] : undefined
   if (!kinds) return [`${path}: ${n.class} is not supported`]
   const bad: string[] = []
   for (const [k, v] of Object.entries(n.props ?? {})) {
     const kind = kinds[k]
     if (!kind) bad.push(`${path}: ${n.class} has no ${k}`)
-    else if (!valid(kind, v)) bad.push(`${path}.${k}: ${JSON.stringify(v)} is not a ${kind}`)
+    else if (isToken(v) ? fixed(n.class, k) : !valid(kind, v)) bad.push(isToken(v) ? `${path}.${k} cannot use a token` : `${path}.${k}: ${JSON.stringify(v)} is not a ${kind}`)
   }
+  for (const [w, props] of Object.entries(n.when ?? {})) {
+    if (!parseWhen(w)) bad.push(`${path}: ${w} is not a variant. Use @Query, :Hover, :Press, :NonInteractable, or both as @Query:Hover`)
+    for (const [k, v] of Object.entries(props)) if (!Object.hasOwn(kinds, k)) bad.push(`${path}: ${n.class} has no ${k}`); else if (fixed(n.class, k)) bad.push(`${path}: ${n.class}.${k} cannot change in a variant`); else if (!isToken(v) && !valid(kinds[k]!, v)) bad.push(`${path}.${k} (${w}): ${JSON.stringify(v)} is not a ${kinds[k]}`)
+  }
+  const t = n.transition; if (t && !(num(t.time) && t.time >= 0 && t.time <= 10 && (t.style === undefined || Object.hasOwn(ENUMS.EasingStyle!, t.style)) && (t.direction === undefined || Object.hasOwn(ENUMS.EasingDirection!, t.direction)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out"}`)
   return bad.concat(...(n.children ?? []).map(c => check(c, `${path}/${c.name ?? c.class}`)))
 }

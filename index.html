@@ -19,12 +19,19 @@
   <button class="primary" id="export" data-icon="download">Export</button>
 </header>
 <aside id="layers" aria-label="Elements">
-  <h2><span>Elements</span><button class="plain" id="addscreen" title="Add a screen" data-icon="add"></button></h2>
-  <div class="box find" data-icon="search"><input id="find" type="search" placeholder="Find" aria-label="Find an element"></div>
-  <div id="layerlist"></div>
+  <div id="panels" role="tablist"><button data-panel="elements" aria-pressed="true">Elements</button><button data-panel="components">Components</button><button data-panel="styles">Styles</button></div>
+  <div id="elements"><div class="findrow"><div class="box find" data-icon="search"><input id="find" type="search" placeholder="Find" aria-label="Find an element"></div><button class="plain" id="addscreen" title="Add a ScreenGui" data-icon="add"></button></div>
+  <div id="layerlist"></div></div>
+  <div id="componentlist" class="library" hidden></div><div id="stylelist" class="library" hidden></div>
 </aside>
 <main id="stage">
   <canvas id="canvas"></canvas><svg id="overlay"></svg><textarea id="words" hidden aria-label="Text" spellcheck="false"></textarea>
+  <div id="variant" role="toolbar" aria-label="Variant">
+    <button class="plain" id="back" title="Back to the screens" data-icon="close" hidden></button><b id="scope" hidden></b>
+    <select id="query" aria-label="Style query" title="Screens that changes are for"></select>
+    <select id="state" aria-label="State" title="Button state to show and edit"><option value="">Default</option><option value="Hover">:Hover</option><option value="Press">:Press</option><option value="NonInteractable">:NonInteractable</option></select>
+    <span id="variantabout"></span>
+  </div>
   <div id="tools" role="toolbar" aria-label="Tools">
     <button class="plain" data-tool="" aria-pressed="true" title="Select V" data-icon="pointer"></button>
     <button class="plain" data-tool="Frame" title="Frame F" data-icon="crop_square"></button>

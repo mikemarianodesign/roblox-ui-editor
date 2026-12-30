@@ -3,7 +3,7 @@
 An editor for Roblox UI that runs on your own computer: design in the browser, with your own AI agent if you like, and
 send it to Roblox. The document is a tree of real Roblox instances with real property names, so nothing is converted on the way out.
 
-The editor, agent tools, image generation and image upload work. Components, styles and states, and syncing packages and places, come next.
+The editor, components and styles, agent tools, image generation and image upload work. Syncing packages and places comes next.
 
 ## Use it
 
@@ -17,8 +17,10 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click the deepest.
 - **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
-- **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview.
-
+- **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries, with no scripts.
+- **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
+- **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
+- **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
 - **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Roblox images can't be changed, so new art gets a new id.
 
 ## Agents
@@ -45,6 +47,7 @@ The panel uses Roblox's names for things (UIStroke, ClipsDescendants, AutomaticS
 Not covered: RichText, fonts Studio downloads when needed, and Roblox's top bar in portrait, whose size is assumed to be the landscape one.
 
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
+- `src/core/components.ts`: instances and overrides · `resolve.ts`: the file as it comes out on one screen in one state · `sheet.ts`: the same as a StyleSheet
 - `src/core/agent.ts`: what an agent says, made into edits · `review.ts`: the list of problems
 - `src/server/`: files, images, Roblox, and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
@@ -71,6 +74,12 @@ Measured for the editor, Dec 30 2026 (scripts in `spike/`):
 - In a running game scroll bars are partly see-through and content is cut off beside them, even with the inset at None. Studio's edit view shows no bars.
 - With SafeAreaCompatibility at FullscreenExtension, the background of a full-size child reaches the edge of the screen, past the safe area. Its children don't.
 - Roblox's top bar is 58 px high. Its buttons reach 164 px along.
+
+Styles, measured the same day (`node scripts/styles-proof.ts <folder>`, and the editor's own export in a playtest):
+- Every styled value matches what Studio gives for each set of queries, but for CanvasPosition with nothing to scroll and CanvasGroup, which always clips. Hover and press match with a real mouse.
+- A property set to its engine default on an instance does not beat a style rule, so the export writes those as rules too.
+- A StyleQuery's MinSize and MaxSize hold only when both axes do. 100000 stands for no limit.
+- With a phone emulated in Studio, the mouse causes no hover or press.
 
 ## Does sync work without Studio?
 
