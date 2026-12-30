@@ -5,7 +5,7 @@ import { painted, type Line } from '../core/layout.ts'
 import { child, CORNERS, get, isImage, isModifier, isText, prop, type ColorSeq, type Node, type NumberSeq, type UDim, type UDim2, type Vec2 } from '../core/model.ts'
 import { rgb } from '../core/export.ts'
 import { fontsOf, type RunStroke } from '../core/rich.ts'
-import { cssFont, face, hasFont } from './fonts.ts'
+import { cssFont, face, growth, hasFont } from './fonts.ts'
 
 type Ctx = CanvasRenderingContext2D
 export type Images = Map<string, HTMLImageElement>
@@ -139,6 +139,12 @@ const part = (ctx: Ctx, b: Box, alpha: number, gradient: Node | undefined, draw:
 
 /** Scaled, a stroke goes by the label's TextSize, not by the run's own. */
 const thickness = (s: Pick<RunStroke, 'thickness' | 'scaled'>, b: Box) => s.thickness * (s.scaled ? b.text!.size : b.k)
+/** Set a run, grown if its bold has to be made; or outline it, this wide. */
+function set(c: Ctx, p: Line['parts'][number], x: number, y: number, outline?: number) {
+  const more = growth(p.font, p.size); x += more / 2; y -= more / 2
+  if (outline !== undefined) { c.lineWidth = outline + more; return c.strokeText(p.text, x, y) }
+  c.fillText(p.text, x, y); if (more) { c.save(); c.strokeStyle = c.fillStyle; c.lineWidth = more; c.lineJoin = 'miter'; c.miterLimit = 2; c.strokeText(p.text, x, y); c.restore() }
+}
 /** Goes through the runs of a label where they are set, with the baseline they share. */
 function letters(c: Ctx, b: Box, each: (p: Line['parts'][number], x: number, y: number, top: number) => void) {
   const t = b.text!, n = b.node, lh = prop(n, 'LineHeight', 1)
@@ -163,14 +169,14 @@ function lettering(ctx: Ctx, b: Box) {
   if (s) part(ctx, b, 1 - prop(s, 'Transparency', 0), gradientOf(s) ?? g, c => {
     c.strokeStyle = prop(s, 'Color', '#000000'); c.lineJoin = prop(s, 'LineJoinMode', 'Round').toLowerCase() as CanvasLineJoin
     const scaled = prop(s, 'StrokeSizingMode', 'FixedSize') === 'ScaledSize'
-    letters(c, b, (p, x, y) => { if (p.look.stroke) return; c.lineWidth = 2 * thickness({ thickness: prop(s, 'Thickness', 1), scaled }, b); if (c.lineWidth > 0) c.strokeText(p.text, x, y) })
+    letters(c, b, (p, x, y) => { if (p.look.stroke) return; const w = 2 * thickness({ thickness: prop(s, 'Thickness', 1), scaled }, b); if (w > 0) set(c, p, x, y, w) })
   }, 'letters')
   if (parts.some(p => p.look.stroke)) for (const [i, one] of [...new Set(parts.map(p => p.look.stroke).filter(x => !!x))].entries()) if (one.thickness > 0)
-    part(ctx, b, 1 - one.transparency, g, c => { c.strokeStyle = one.color; c.lineJoin = one.join; letters(c, b, (p, x, y) => { if (p.look.stroke === one) { c.lineWidth = 2 * thickness(one, b); c.strokeText(p.text, x, y) } }) }, `run ${i}`)
+    part(ctx, b, 1 - one.transparency, g, c => { c.strokeStyle = one.color; c.lineJoin = one.join; letters(c, b, (p, x, y) => { if (p.look.stroke === one) set(c, p, x, y, 2 * thickness(one, b)) }) }, `run ${i}`)
   const own = !alike(l => l.transparency)
   part(ctx, b, own ? 1 : 1 - dim, g, c => letters(c, b, (p, x, y, top) => {
     if (own) c.globalAlpha = 1 - (p.look.transparency ?? dim)
-    c.fillStyle = p.look.color ?? ink; c.fillText(p.text, x, y)
+    c.fillStyle = p.look.color ?? ink; set(c, p, x, y)
     const line = Math.ceil(p.size * 0.05 - 1e-6)
     if (p.look.under) c.fillRect(x, top + p.size - line, p.width, line)
     if (p.look.struck) c.fillRect(x, top + p.size * 0.535 - line / 2, p.width, line)
@@ -297,7 +303,7 @@ function shadows(ctx: Ctx, b: Box, which: 'under' | 'inset' | 'text') {
         soft(c, blur, color, c => { c.beginPath(); c.rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m); dropped(c); c.fill('evenodd') })
       } else {
         if (!text && !prop(s, 'ShowBehindParent', true)) { const m = reach(b) + 10; c.beginPath(); c.rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m); outline(c, b); c.clip('evenodd') }
-        if (text) { c.translate(dx, dy); soft(c, blur, color, c => letters(c, b, (p, x, y) => c.fillText(p.text, x, y))) }
+        if (text) { c.translate(dx, dy); soft(c, blur, color, c => letters(c, b, (p, x, y) => set(c, p, x, y))) }
         else soft(c, blur, color, c => { c.beginPath(); dropped(c); c.fill() })
       }
       c.restore()

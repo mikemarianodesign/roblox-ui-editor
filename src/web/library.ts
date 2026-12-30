@@ -2,6 +2,8 @@
 
 import { instances } from '../core/components.ts'
 import { NO_MAX, TOKEN_KINDS, newId, type Query, type Token, type TokenKind } from '../core/edits.ts'
+import { fontWords, nearest } from '../core/fonts.ts'
+import { fontButton, loadFamilies, weightOptions } from './fonts.ts'
 import { CLASSES, isGui, type FontFace, type Value } from '../core/model.ts'
 import { matches, matching, tokenValue } from '../core/resolve.ts'
 import { screenArea } from '../core/layout.ts'
@@ -46,10 +48,9 @@ function form(title: string, yes: string, body: HTMLElement[], done: () => void,
   })
 }
 const START: Record<TokenKind, Value> = { Color3: '#335fff', number: 16, UDim: [0, 12], UDim2: [0, 100, 0, 100], Vector2: [0, 0], Font: { family: 'BuilderSans', weight: 700 }, string: '' }
-let families: { family: string; name: string; weights: number[] }[] = []
 /** Add a token, or change one. Answers with its name. */
 export async function tokenDialog(t: Token | null, kind: TokenKind = t?.kind ?? 'Color3', value: Value = t?.value ?? START[kind]): Promise<string | null> {
-  if (!families.length) families = await server('fonts')
+  await loadFamilies()
   const name = el('input', { value: t?.name ?? '', placeholder: 'Primary', required: true, autocomplete: 'off' }), kinds = el('select', {}, ...TOKEN_KINDS.map(k => el('option', { value: k, textContent: k }))), slot = el('div'); let read = (): Value => value
   const fill = () => {
     const nums = (names: string[]) => { const v = value as number[], i = names.map((n, j) => number_(v[j] ?? 0, n)); read = () => i.map(x => { const n = Number(x.value); if (!x.value.trim() || !Number.isFinite(n)) throw new Error(`${x.value || 'Nothing'} is not a number`); return n }); return i }
@@ -57,7 +58,11 @@ export async function tokenDialog(t: Token | null, kind: TokenKind = t?.kind ?? 
     else if (kind === 'number') { const [i] = nums(['Value'].map(x => { value = Array.isArray(value) ? value : [value as number]; return x })), all = read; read = () => (all() as number[])[0]!; slot.replaceChildren(labeled('Value', i!)) }
     else if (kind === 'UDim') slot.replaceChildren(labeled('Scale, Offset', ...nums(['Scale', 'Offset']))); else if (kind === 'Vector2') slot.replaceChildren(labeled('X, Y', ...nums(['X', 'Y'])))
     else if (kind === 'UDim2') { const i = nums(['X Scale', 'X Offset', 'Y Scale', 'Y Offset']); slot.replaceChildren(labeled('X Scale, X Offset', i[0]!, i[1]!), labeled('Y Scale, Y Offset', i[2]!, i[3]!)) }
-    else if (kind === 'Font') { const f = value as FontFace, fam = el('select', {}, ...families.map(x => el('option', { value: x.family, textContent: x.name }))), w = el('select'); const ws = () => w.replaceChildren(...(families.find(x => x.family === fam.value)?.weights ?? [400]).map(x => el('option', { value: String(x), textContent: String(x) }))); fam.value = f.family; fam.onchange = ws; ws(); w.value = String(f.weight ?? 400); read = () => ({ family: fam.value, weight: Number(w.value) }); slot.replaceChildren(labeled('Family, weight', fam, w)) }
+    else if (kind === 'Font') {
+      let f = value as FontFace; const w = el('select', { ariaLabel: 'Weight' }), fam = fontButton({ now: () => f.family, pick: x => { f = { family: x.family, weight: nearest(x.weights, f.weight) }; ws() } })
+      const ws = () => { fam.fill(); w.replaceChildren(...weightOptions(f.family, f.weight ?? 400)); w.value = String(f.weight ?? 400) }
+      w.onchange = () => { f = { ...f, weight: Number(w.value) } }; ws(); read = () => f; slot.replaceChildren(labeled('Family, weight', fam.button, w))
+    }
     else { const i = el('input', { value: value as string }); read = () => i.value; slot.replaceChildren(labeled('Value', i)) }
   }
   kinds.value = kind; kinds.disabled = !!t; kinds.onchange = () => { kind = kinds.value as TokenKind; value = START[kind]; fill() }; fill(); let out = ''
@@ -113,7 +118,7 @@ function drawStyles() {
   const d = app.doc, plus: HTMLElement = iconButton('add', 'New style', () => { const s = single(); menu(plus, [...(s && isGui(s) && own(s.id!) && !s.component && !styleOf(s.id) ? [['palette', `From “${s.name ?? s.class}”…`, () => void newStyle(true)] as [string, string, () => void], null] : []), ...Object.keys(CLASSES).filter(c => 'Size' in CLASSES[c]! && c !== 'CanvasGroup').map(c => ['add', c, () => void newStyle(false, c)] as [string, string, () => void])]) })
   const row = (kids: (HTMLElement | string)[], run: () => void, on = false) => { const r = el('button', { type: 'button', className: `entry${on ? ' on' : ''}`, onclick: run }, ...kids); return r }
   const list = (d.styles ?? []).map(s => { const r = row([el('i', { className: 'sample', style: `background:${(tokenValue(d, s.props?.BackgroundColor3 ?? 'transparent') as string)};color:${tokenValue(d, s.props?.TextColor3 ?? '#ffffff') as string}` as any, textContent: 'TextSize' in CLASSES[s.class]! ? 'Aa' : '' }), el('span', { textContent: s.name! }), el('small', { textContent: s.class })], () => select([s.id!]), app.selected.has(s.id!)); r.oncontextmenu = e => { e.preventDefault(); select([s.id!]); styleMenu(r) }; r.ondblclick = () => void renameStyle(); return r })
-  const value = (t: Token) => t.kind === 'Color3' ? (t.value as string).toUpperCase() : t.kind === 'Font' ? `${(t.value as FontFace).family} ${(t.value as FontFace).weight ?? 400}` : Array.isArray(t.value) ? t.value.join(', ') : String(t.value)
+  const value = (t: Token) => t.kind === 'Color3' ? (t.value as string).toUpperCase() : t.kind === 'Font' ? fontWords(t.value as FontFace) : Array.isArray(t.value) ? t.value.join(', ') : String(t.value)
   styles.replaceChildren(heading('Styles', plus), ...(list.length ? list : [note('A style is a set of properties for one class, with its own Hover and Press. Elements that have it follow it.')]),
     heading('Tokens', iconButton('add', 'New token', () => void tokenDialog(null))), ...((d.tokens ?? []).length ? d.tokens!.map(t => row([t.kind === 'Color3' ? el('i', { className: 'sample', style: `background:${t.value}` as any }) : icon('tag'), el('span', { textContent: t.name }), el('small', { textContent: value(t) })], () => void tokenDialog(t))) : [note('A token is a named value, such as a color, to use in many places.')]),
     heading('Style queries', iconButton('add', 'New style query', () => void queryDialog(null, d.queries?.some(q => q.name === 'Short') ? {} : SHORT))), ...((d.queries ?? []).length ? d.queries!.map(q => { const r = row([icon('device'), el('span', { textContent: `@${q.name}` }), el('small', { textContent: says(q) })], () => void queryDialog(q), app.query === q.name); return r }) : [note('A style query lets elements differ on some screens, such as phones held sideways.')]))

@@ -1,10 +1,11 @@
 // The whole tool, on this computer only: the page, the files, and the fonts and images of the Studio installed here.
 
-import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { createServer as http, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import { Fonts } from './fonts.ts'
 import { refusal } from './guard.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { Library } from './library.ts'
@@ -19,7 +20,7 @@ import { Work } from './work.ts'
 
 const PORT = Number(process.env.RBXUI_PORT ?? 47620), root = fileURLToPath(new URL('../..', import.meta.url))
 const CONTENT = process.env.RBX_CONTENT ?? '/Applications/RobloxStudio.app/Contents/Resources/content'
-const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs()
+const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs(), fonts = new Fonts(CONTENT)
 const library = new Library(store.folder, () => page.tell({ type: 'images' })), work = new Work(store, library, settings), sync = new Sync(work)
 store.listen(e => page.tell(e))
 let agentAt = 0
@@ -37,16 +38,6 @@ function studioFile(url: string, res: ServerResponse) {
   if (!f.startsWith(base + (base.endsWith(sep) ? '' : sep)) && !f.startsWith(normalize(base))) return void res.writeHead(404).end()
   if (!type || f.includes('\0') || !existsSync(f)) return void res.writeHead(404).end()
   res.writeHead(200, { 'content-type': type, 'cache-control': 'max-age=86400' }); createReadStream(f).on('error', () => res.destroy()).pipe(res)
-}
-
-/** Families that Studio has on disk. The others are downloads, which only Studio can get. */
-function fonts() {
-  const dir = join(CONTENT, 'fonts', 'families')
-  if (!existsSync(dir)) return []
-  return readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
-    const d = JSON.parse(readFileSync(join(dir, f), 'utf8')), local = d.faces.filter((x: any) => x.assetId.startsWith('rbxasset://'))
-    return local.length ? [{ family: f.slice(0, -5), name: d.name ?? f.slice(0, -5), weights: [...new Set<number>(local.filter((x: any) => x.style === 'normal').map((x: any) => x.weight))].sort((a, b) => a - b), italic: local.some((x: any) => x.style === 'italic') }] : []
-  }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** The image behind an asset id. Roblox will not answer a browser, so it is asked from here; only the id is sent. */
@@ -88,7 +79,7 @@ async function agents(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') return no(405, 'POST only')
   if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Web, under Settings')
   agentAt = Date.now()
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, renamed, fonts)
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, renamed, () => fonts.list())
   res.on('close', () => { void transport.close(); void mcp.close() })
   try { await mcp.connect(transport as any); await transport.handleRequest(req, res) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
 }
@@ -98,7 +89,8 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
     if (req.method === 'GET') {
       if (what === 'files') return send({ files: store.list(), folder: store.folder })
       if (what === 'file') return send(store.read(q.get('name') ?? ''))
-      if (what === 'fonts') return send(fonts())
+      if (what === 'fonts') return send(fonts.list())
+      if (what === 'font') { const f = await fonts.asset(q.get('id') ?? ''); return void res.writeHead(200, { 'content-type': f.type, 'cache-control': 'max-age=86400' }).end(f.data) }
       if (what === 'image') { const id = q.get('id') ?? ''; if (!/^\d{1,20}$/.test(id)) throw new Error('Not an asset id'); return void res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600' }).end(await picture(id)) }
       if (what === 'images') return send(await library_())
       if (what === 'sync') return send(await sync.state(q.get('name') ?? ''))

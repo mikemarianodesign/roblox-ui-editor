@@ -57,7 +57,11 @@ Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, 
 
 The panel uses Roblox's names for things (UIStroke, ClipsDescendants, AutomaticSize). Keep it that way: the people using this know them.
 
-Not covered: fonts and weights Studio downloads when needed (the nearest weight is shown), and Roblox's top bar in portrait, whose size is assumed to be the landscape one.
+### Fonts
+
+The font picker has Studio's own families and the ones of the Creator Store (87 more; 5 are Studio's too), each drawn in itself. Store fonts, and weights that Studio itself downloads, come from Roblox by their asset id, without a key, and are then kept on this computer (`~/Library/Caches/Roblox UI Web/Fonts` on a Mac). Those above 1.5 MB show their size and are only downloaded when picked. In a file, and in Studio, a store font is `rbxassetid://<id>`: nothing has to be uploaded. Offline, a weight that is on disk stands in for one that is not. `node scripts/store-fonts.ts` gets the list again, from an address that Roblox does not document. Every store font but the 9 biggest was measured against Studio: text is within 0.6% of its width.
+
+Not covered: Roblox's top bar in portrait, whose size is assumed to be the landscape one.
 
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
 - `src/core/components.ts`: instances and overrides · `resolve.ts`: the file as it comes out on one screen in one state · `sheet.ts`: the same as a StyleSheet
@@ -121,6 +125,8 @@ What the engine does that its docs do not say:
 Measured for the editor, Dec 30 2026 (scripts in `spike/`):
 
 - 329 of 330 rectangles, 99 of 102 text sizes and 2429 of 2429 properties match, over nine screens opened from an exported .rbxlx. What is off: a label with a Light weight that Studio downloads, and the width Studio gives for truncated rich text, which looks the same. The last four screens hold UIShadow, corners, strokes, gradients and RichText.
+- A weight that a family lacks is 700 from 600 up and 400 below that, not the nearest one. If even that is lighter than 600, the engine makes a bold: letters grow by 1/24 of their size to the right and up, and the width stays.
+- The line gap of a font counts in the height of its line. Browsers leave it out of their font measures.
 - The default font, LegacyArial, is drawn 1.5 times its TextSize.
 - In a running game scroll bars are partly see-through and content is cut off beside them, even with the inset at None. Studio's edit view shows no bars.
 - With SafeAreaCompatibility at FullscreenExtension, the background of a full-size child reaches the edge of the screen, past the safe area. Its children don't. In a running game this is so for ScreenInsets DeviceSafeInsets only; with CoreUISafeInsets (the default) an overlay has to be larger than the screen, such as Size {1, 400}, {1, 400} from the middle.

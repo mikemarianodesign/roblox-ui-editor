@@ -2,6 +2,7 @@
 
 import { bring, carried, componentize, detach, expand, type Pack } from './components.ts'
 import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
+import { familyOf, fontName } from './fonts.ts'
 import { parts as guess } from './suggest.ts'
 import { REFS, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
 
@@ -70,7 +71,10 @@ function plain(doc: Doc, n: Node): Node {
   const set = (p: Props) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, enumed(n.class, k, v)]))
   return { ...n, props: set(n.props ?? {}), ...(n.when ? { when: Object.fromEntries(Object.entries(n.when).map(([k, p]) => [k, set(p)])) } : {}), ...(n.styles ? { styles: n.styles.map(s => style(doc, s)) } : {}), ...(n.children ? { children: n.children.map(c => plain(doc, c)) } : {}) }
 }
-const enumed = (cls: string, k: string, v: Value) => CLASSES[cls]?.[k]?.startsWith('Enum.') && typeof v === 'string' ? v.split('.').at(-1)! : v
+/** Fonts are said by name. */
+const fonted = (v: Value): Value => { const f = v as { family?: unknown } | null; return f && typeof f === 'object' && !Array.isArray(f) && typeof f.family === 'string' ? { ...f, family: familyOf(f.family) } as Value : v }
+const asSaid = (_: string, v: unknown) => v && typeof v === 'object' && typeof (v as any).family === 'string' ? { ...v, family: fontName((v as any).family) } : v
+const enumed = (cls: string, k: string, v: Value) => CLASSES[cls]?.[k] === 'Font' ? fonted(v) : CLASSES[cls]?.[k]?.startsWith('Enum.') && typeof v === 'string' ? v.split('.').at(-1)! : v
 /** Studio's own start for these is never wanted: a border, tiny text in an old font, lists in order of name. */
 function started(doc: Doc, n: Node, parent: Node | null, at: number): Node {
   const own: Props = n.props ?? {}, p: Props = { ...own }, order = isGui(n) && get(flowOf(parent) ?? n, 'SortOrder') === 'LayoutOrder'
@@ -195,7 +199,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
       } else if (s.op === 'delete') run([{ op: 'delete', id: find(d, s.id).id! }])
       else if (s.op === 'component') { const n = find(d, s.id), id = newId(); real(d, n); run(componentize(d, n.id!, s.name, id)); made.push({ id, name: s.name }) }
       else if (s.op === 'detach') run(detach(d, real(d, find(d, s.id)).node.id!))
-      else if (s.op === 'token') run([{ op: 'token', name: s.name, to: s.remove ? null : { ...(s.kind ? { kind: s.kind } : {}), ...(s.value !== undefined ? { value: s.value } : {}), ...(s.rename ? { name: s.rename } : {}) } }]), s.link && run(linked(d, d.tokens!.find(t => t.name === (s.rename ?? s.name))!))
+      else if (s.op === 'token') run([{ op: 'token', name: s.name, to: s.remove ? null : { ...(s.kind ? { kind: s.kind } : {}), ...(s.value !== undefined ? { value: fonted(s.value) } : {}), ...(s.rename ? { name: s.rename } : {}) } }]), s.link && run(linked(d, d.tokens!.find(t => t.name === (s.rename ?? s.name))!))
       else if (s.op === 'query') run([{ op: 'query', name: s.name, to: s.remove ? null : { ...(s.MinSize !== undefined ? { MinSize: s.MinSize } : {}), ...(s.MaxSize !== undefined ? { MaxSize: s.MaxSize && [s.MaxSize[0] || NO_MAX, s.MaxSize[1] || NO_MAX] } : {}), ...(s.rename ? { name: s.rename } : {}) } }])
       else throw new Error(`${JSON.stringify((s as any).op)} is not an op`)
     } catch (e) { throw fail(e, i, s.op) }
@@ -233,7 +237,7 @@ export function hidden(doc: Doc): string[] {
 
 /** The tree in as few words as say it all: one line each, with only what is set. */
 export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
-  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}`
+  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}`
   const line = (n: Node, d: number): string => { const c = n.component && doc?.components?.find(c => c.id === n.component); return `${'  '.repeat(d)}${n.class} ${n.name ?? n.class} #${n.id}${n.locked ? ' (locked)' : ''}${c ? ` (instance of ${c.name})` : ''}${styled(n)}${Object.entries(n.over ?? {}).map(([k, l]) => `\n${'  '.repeat(d + 1)}its #${n.id}/${k}:${styled(l)}`).join('')}` }
   const walk = (n: Node, d: number): string[] => [line(n, d), ...(d < depth ? (n.children ?? []).flatMap(c => walk(c, d + 1)) : n.children?.length ? [`${'  '.repeat(d + 1)}… ${n.children.length} in it`] : [])]
   return roots.flatMap(r => walk(r, 0)).join('\n')
@@ -241,7 +245,7 @@ export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
 /** A whole file: what is shared first, then the screens. */
 export function describe(doc: Doc, depth?: number): string {
   const part = (title: string, body: string) => body ? `${title}\n${body}\n` : ''
-  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}`).join('\n'))
+  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value, asSaid)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}`).join('\n'))
     + part('Styles', outline(doc.styles ?? [], undefined, doc)) + part('Components', outline(doc.components ?? [], undefined, doc)) + (doc.styles || doc.components || doc.tokens || doc.queries ? 'Screens\n' : '') + (outline(doc.screens, depth, doc) || '(empty: add a ScreenGui)')
 }
 export { TOKEN_KINDS }

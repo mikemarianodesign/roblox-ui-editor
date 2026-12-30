@@ -73,7 +73,7 @@ function fetchPicture(v: string): Promise<void> {
   const u = imageUrl(v), p = !u ? Promise.resolve(void missing.add(v)) : new Promise<void>(ok => { const i = new Image(); i.onload = () => { images.set(v, i); missing.delete(v); refresh(); ok() }; i.onerror = () => { if (!missing.has(v)) toast(localId(v) ? 'An image this file uses is not in Images any more' : `There is no image to show for ${v}`); missing.add(v); refresh(); ok() }; i.src = u })
   coming.set(v, p); return p
 }
-const fetchFont = (f: FontFace) => { const k = JSON.stringify(f), have = coming.get(k); if (have) return have; const p = loadFont(f).then(refresh, e => toast((e as Error).message)); coming.set(k, p); return p }
+const fetchFont = (f: FontFace) => { const k = JSON.stringify(f), have = coming.get(k); if (have) return have; const p = loadFont(f).then(note => { refresh(); if (note) toast(note) }, e => toast((e as Error).message)); coming.set(k, p); return p }
 /** The fonts and images of these that are not here yet. */
 function needed(n: Node): Promise<void>[] {
   const v = isImage(n) ? get<string>(n, 'Image') : ''

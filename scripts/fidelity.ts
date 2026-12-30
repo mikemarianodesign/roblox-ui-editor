@@ -5,9 +5,11 @@ import { join, normalize } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'vite'
 import { fontUrl, type FontFace, type Node } from '../src/core/model.ts'
+import { Fonts } from '../src/server/fonts.ts'
 import { scenes } from '../spike/scenes.ts'
 
 const CONTENT = '/Applications/RobloxStudio.app/Contents/Resources/content'
+const fonts = new Fonts(CONTENT)
 const real = JSON.parse(readFileSync('spike/out/studio.json', 'utf8')), [w, h] = real.viewport
 rmSync('spike/out/error.txt', { force: true })
 let finish!: () => void
@@ -16,6 +18,7 @@ const vite = await createServer({ logLevel: 'error', server: { port: 47690, host
   name: 'rig', configureServer(s) {
     s.middlewares.use((q, r, next) => {
       const url = decodeURIComponent(q.url!.split('?')[0]!), m = /^\/(rbxfonts|rbxcontent)\/(.+)/.exec(url)
+      if (url === '/api/font') return void fonts.asset(new URL(q.url!, 'http://x').searchParams.get('id') ?? '').then(f => r.end(f.data), () => { r.statusCode = 400; r.end() })
       if (m) { const f = normalize(join(CONTENT, m[1] === 'rbxfonts' ? 'fonts' : '', m[2]!)); if (f.startsWith(CONTENT) && existsSync(f)) return void createReadStream(f).pipe(r); r.statusCode = 404; return void r.end() }
       if (q.method === 'POST' && /^\/out\/[\w.]+$/.test(url)) { const b: Buffer[] = []; q.on('data', d => b.push(d)); q.on('end', () => { if (url === '/out/done') finish(); else writeFileSync('spike' + url, Buffer.concat(b)); r.end() }); return }
       next()

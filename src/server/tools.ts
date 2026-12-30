@@ -1,5 +1,6 @@
 // What an agent can do here, as MCP tools.
 
+import { KINDS, type Family } from '../core/fonts.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -25,7 +26,7 @@ const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, da
 /** Shorter than any agent's own limit on a call. */
 const PATIENCE = 40
 
-export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (name: string, to: string) => { name: string }, fonts: () => { family: string; weights: number[] }[]): McpServer {
+export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (name: string, to: string) => { name: string }, fonts: () => Family[]): McpServer {
   const { store, library, settings } = work
   const mcp = new McpServer({ name: 'roblox-ui-web', version: '0.1.0' }, { instructions })
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
@@ -55,7 +56,10 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     if (!Object.hasOwn(CLASSES, a.class)) throw new Error(`${a.class} is not supported. These are: ${Object.keys(CLASSES).join(', ')}`)
     return Object.entries(CLASSES[a.class]!).map(([k, kind]) => `${k}: ${kind.startsWith('Enum.') ? Object.keys(ENUMS[kind.slice(5)]!).join(' | ') : howTo(kind)} = ${JSON.stringify(DEFAULTS[a.class]?.[k])}`).join('\n')
   }, LOOK)
-  tool('list_fonts', 'The font families the preview can show, with their weights.', {}, () => fonts().map(f => `${f.family} ${f.weights.join(' ')}`).join('\n'), LOOK)
+  tool('list_fonts', 'The font families there are, by kind: those in Studio, and those of the Roblox Creator Store, which work the same and need no upload. Use the name in FontFace: {"family":"Poppins","weight":700}. search looks in names and kinds.', { search: z.string().max(60).optional(), kind: z.enum(KINDS).optional() }, a => {
+    const of = fonts().filter(f => (!a.kind || f.kind === a.kind) && (!a.search || `${f.name} ${f.family} ${f.kind}`.toLowerCase().includes(a.search.toLowerCase()))); if (!of.length) return 'No font has that name or kind. Leave out search to see them all.'
+    return (['Studio', 'Creator Store'] as const).flatMap(from => KINDS.flatMap(k => { const l = of.filter(f => f.from === from && f.kind === k); return l.length ? [`${from}, ${k}: ${l.map(f => `${from === 'Studio' ? f.family : f.name} ${f.weights.join(' ')}${f.italic ? ' +italic' : ''}${(f.kb ?? 0) > 1500 ? ` (${Math.round(f.kb! / 1000)} MB)` : ''}`).join('; ')}`] : [] })).join('\n')
+  }, LOOK)
 
   const PROPS = z.record(z.string(), z.any()), TIME = { time: z.number(), style: z.string().optional(), direction: z.string().optional(), delay: z.number().optional() }, SOME = { ...TIME, time: z.number().optional(), props: z.record(z.string(), z.object(TIME).strict()).optional() }
   const MOVE = z.object({ ...SOME, when: z.record(z.string(), z.object(SOME).strict()).optional() }).strict().describe('How long styled changes take: {"time":0.12,"props":{"Size":{"time":0.3,"style":"Back"}},"when":{":Press":{"time":0.04}}}.')
@@ -82,6 +86,7 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   }, a => {
     const s = at(a.file), r = edits(s.doc, a.edits as Said[], file => store.read(file).doc)
     for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
+    const families = new Set(fonts().map(f => f.family)); if (families.size) for (const [, f] of JSON.stringify(r.edits).matchAll(/"family":"([^"]*)"/g)) if (!f!.includes('://') && !families.has(f!)) throw new Error(`There is no font ${f}. list_fonts has them. Nothing was changed.`)
     const mid = centered(s.doc, r.edits); if (mid.skipped.length) r.notes.push(`Not given a center AnchorPoint, because its size depends on the screen or its content: ${mid.skipped.join(', ')}. Set AnchorPoint [0.5,0.5] and a Position that suits it.`); if (r.edits.length) store.edit(s.name, mid.edits)
     if (a.note && page.showing === s.name) page.say(a.note)
     return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`

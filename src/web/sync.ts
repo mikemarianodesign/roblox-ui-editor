@@ -1,5 +1,6 @@
 // Sending the file to Roblox without Studio: into a place, or as packages.
 
+import { fontName } from '../core/fonts.ts'
 import type { Done, Trouble } from '../core/sync.ts'
 import { isToken, type Value } from '../core/model.ts'
 import type { Change } from '../core/studio.ts'
@@ -24,7 +25,7 @@ const over = (t: Trouble & { changes?: Change[]; unknown?: string[] }): string[]
   ...(t.changes?.length ? [`${some(t.changes.length, 'change')} made in Studio will be replaced with what this file has: ${t.changes.slice(0, 6).map(c => `${c.who.split(' › ').slice(-2).join(' › ')} ${c.what}`).join(', ')}${t.changes.length > 6 ? ` and ${t.changes.length - 6} more` : ''}.`] : []),
   ...(t.unknown?.length ? [`${t.unknown.join(', ')} was last synced before the editor kept track of what it sent, so it can’t tell whether properties were changed in Studio since. Any that were are replaced.`] : []),
   ...troubles({ ...t, stale: false }).map(x => x.replace(/\bSyncing\b/g, 'Sending').replace(/\bsyncing\b/g, 'sending')), 'One undo in Studio takes it back.']
-const words = (v: Value | 'default' | undefined): string => v === undefined ? 'not set' : isToken(v) ? v.token : Array.isArray(v) ? v.length > 4 || Array.isArray(v[0]) ? `${v.length} stops` : v.length === 4 && typeof v[0] === 'number' ? `{${v[0]}, ${v[1]}}, {${v[2]}, ${v[3]}}` : v.join(', ') : typeof v === 'object' ? `${v.family}${v.weight ? ` ${v.weight}` : ''}${v.italic ? ' Italic' : ''}` : String(v) === '' ? 'none' : String(v).length > 60 ? `${String(v).slice(0, 58)}…` : String(v)
+const words = (v: Value | 'default' | undefined): string => v === undefined ? 'not set' : isToken(v) ? v.token : Array.isArray(v) ? v.length > 4 || Array.isArray(v[0]) ? `${v.length} stops` : v.length === 4 && typeof v[0] === 'number' ? `{${v[0]}, ${v[1]}}, {${v[2]}, ${v[3]}}` : v.join(', ') : typeof v === 'object' ? `${fontName(v.family)}${v.weight ? ` ${v.weight}` : ''}${v.italic ? ' Italic' : ''}` : String(v) === '' ? 'none' : String(v).length > 60 ? `${String(v).slice(0, 58)}…` : String(v)
 const chip = (v: Value | 'default' | undefined) => { const s = el('span', { textContent: words(v) }); if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) { const i = el('i'); i.style.background = v; s.prepend(i) } return s }
 
 const shut = (d: HTMLDialogElement) => { if (d.contains($('toast'))) $('stage').append($('toast')); d.remove() }

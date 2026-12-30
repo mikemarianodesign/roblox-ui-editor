@@ -5,7 +5,9 @@ import { detach } from '../core/components.ts'
 import { malformed } from '../core/rich.ts'
 import { parts, target, targets } from '../core/suggest.ts'
 import { FROM, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { nearest, type Family } from '../core/fonts.ts'
 import { addModifier, setAll } from './actions.ts'
+import { families, fontButton, loadFamilies, weightOptions } from './fonts.ts'
 import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
 import { assetOf, chooser, imageOf } from './images.ts'
@@ -18,15 +20,14 @@ import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
 const panel = $('inspector')
 /** Fields refresh in place; the panel is rebuilt only when it should hold other fields. */
 let refreshers: (() => void)[] = [], shape = ''
-let fonts: { family: string; name: string; weights: number[]; italic: boolean }[] = []
-export const loadFonts = async () => { fonts = await ask('fonts'); shape = '' }
+export const loadFonts = async () => { await loadFamilies(); shape = '' }
 
 /** Which timings there are, which is what the panel is built from. The numbers in them are filled in. */
 const timedKeys = (t: Transition | undefined) => t && [t, ...STATES.map(s => t.when?.[`:${s}`])].map(x => x && [x.time !== undefined, ...Object.keys(x.props ?? {})]).concat([[String(app.state && t.time !== undefined && secs(t as Timing))]])
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, fonts.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -201,13 +202,11 @@ function reanchor(t: Target, a: Vec2) {
     return { op: 'set', id, props: { AnchorPoint: a, Position: [round(p[0] + dx * w[0]!, 4), Math.round(p[1] + dx * w[1]!), round(p[2] + dy * h[0]!, 4), Math.round(p[3] + dy * h[1]!)] } } }))
 }
 function typed(t: Target) {
-  const face = () => get<any>(now(t), 'FontFace') as FontFace, of = (f: string) => fonts.find(x => x.family === f)
-  const fam = el('select', { ariaLabel: 'Font' }), wt = el('select', { ariaLabel: 'Weight' }), W: Record<number, string> = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Heavy' }
-  const face_ = linked(t, 'FontFace', div('stack', fam, wt)); fam.append(...fonts.map(f => el('option', { value: f.family, textContent: f.name }))); if (!of(face().family)) fam.append(el('option', { value: face().family, textContent: face().family }))
-  const weights = of(face().family)?.weights ?? [400]; wt.append(...weights.map(w => el('option', { value: String(w), textContent: W[w] ?? String(w) })))
-  fam.onchange = () => { const w = of(fam.value)?.weights ?? [400], want = face().weight ?? 400; put(t, { FontFace: { family: fam.value, weight: w.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a) } }) }
+  const face = () => get<any>(now(t), 'FontFace') as FontFace, was = face(), as = (f: Family): FontFace => ({ family: f.family, weight: nearest(f.weights, was.weight), ...(was.italic && f.italic ? { italic: true } : {}) })
+  const fam = fontButton({ now: () => mixed(t, 'FontFace') ? null : face().family, pick: f => put(t, { FontFace: as(f) }), attempt: f => { rewind(); if (f) { scrubbing = true; put(t, { FontFace: as(f) }); scrubbing = false } } })
+  const wt = el('select', { ariaLabel: 'Weight' }), face_ = linked(t, 'FontFace', div('stack', fam.button, wt)); let listed = ''
   wt.onchange = () => put(t, { FontFace: { ...face(), weight: Number(wt.value) } })
-  refreshers.push(() => { fam.value = mixed(t, 'FontFace') ? '' : face().family; const w = face().weight ?? 400; wt.value = String(weights.reduce((a, b) => Math.abs(b - w) < Math.abs(a - w) ? b : a)) })
+  refreshers.push(() => { fam.fill(); const f = face(), w = f.weight ?? 400, k = `${f.family} ${w}`; if (k !== listed) { listed = k; wt.replaceChildren(...weightOptions(f.family, w)) } wt.value = String(w) })
   const scaled = get(t.n, 'TextScaled'), wrong = el('small', { textContent: 'The tags are not well formed, so Roblox shows them as text.' }); refreshers.push(() => { wrong.hidden = !malformed(now(t)) })
   return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), wrong, t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
     field('Color', color(t, 'TextColor3')), t.n.class === 'TextBox' && field('PlaceholderColor3', color(t, 'PlaceholderColor3')), field('Transparency', clear(t, 'TextTransparency')),
