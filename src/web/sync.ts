@@ -1,7 +1,10 @@
 // Sending the file to Roblox without Studio: into a place, or as packages.
 
 import type { Done, Trouble } from '../core/sync.ts'
-import type { State } from '../server/sync.ts'
+import { isToken, type Value } from '../core/model.ts'
+import type { Change } from '../core/studio.ts'
+import type { LiveAnswer, Look, State } from '../server/sync.ts'
+import type { Open } from '../server/studio.ts'
 import { ready } from './images.ts'
 import { settings } from './settings.ts'
 import { app, ask, settled } from './state.ts'
@@ -16,6 +19,14 @@ export const troubles = (t: Trouble): string[] => [
 ]
 export const said = (d: Done & { ok: true }, name: string, publish: boolean) => `${publish ? 'Published to' : 'Saved in'} “${name}”: ${[d.added.length ? `${d.added.join(', ')} added` : '', d.updated.length ? `${d.updated.join(', ')} updated` : ''].filter(Boolean).join(', ')}${d.kept ? `. Kept ${some(d.kept, 'thing')} added in Studio` : ''}${d.left.length ? `. Not in this file any more, but still in the place: ${d.left.join(', ')}` : ''}`
 
+/** What sending to an open Studio would cost. */
+const over = (t: Trouble & { changes?: Change[]; unknown?: string[] }): string[] => [
+  ...(t.changes?.length ? [`${some(t.changes.length, 'change')} made in Studio will be replaced with what this file has: ${t.changes.slice(0, 6).map(c => `${c.who.split(' › ').slice(-2).join(' › ')} ${c.what}`).join(', ')}${t.changes.length > 6 ? ` and ${t.changes.length - 6} more` : ''}.`] : []),
+  ...(t.unknown?.length ? [`${t.unknown.join(', ')} was last synced before the editor kept track of what it sent, so it can’t tell whether properties were changed in Studio since. Any that were are replaced.`] : []),
+  ...troubles({ ...t, stale: false }).map(x => x.replace(/\bSyncing\b/g, 'Sending').replace(/\bsyncing\b/g, 'sending')), 'One undo in Studio takes it back.']
+const words = (v: Value | 'default' | undefined): string => v === undefined ? 'not set' : isToken(v) ? v.token : Array.isArray(v) ? v.length > 4 || Array.isArray(v[0]) ? `${v.length} stops` : v.length === 4 && typeof v[0] === 'number' ? `{${v[0]}, ${v[1]}}, {${v[2]}, ${v[3]}}` : v.join(', ') : typeof v === 'object' ? `${v.family}${v.weight ? ` ${v.weight}` : ''}${v.italic ? ' Italic' : ''}` : String(v) === '' ? 'none' : String(v).length > 60 ? `${String(v).slice(0, 58)}…` : String(v)
+const chip = (v: Value | 'default' | undefined) => { const s = el('span', { textContent: words(v) }); if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) { const i = el('i'); i.style.background = v; s.prepend(i) } return s }
+
 const shut = (d: HTMLDialogElement) => { if (d.contains($('toast'))) $('stage').append($('toast')); d.remove() }
 function question(title: string, lines: string[], yes: string, bad = false, drop?: AbortSignal): Promise<boolean> {
   return new Promise(resolve => {
@@ -25,16 +36,16 @@ function question(title: string, lines: string[], yes: string, bad = false, drop
   })
 }
 /** An agent wants to sync. */
-export const approveSync = (m: { file: string; to: 'place' | 'packages'; where: string; trouble?: Trouble }, drop: AbortSignal) => m.trouble
+export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'packages'; where: string; trouble?: Trouble & { unknown?: string[] } }, drop: AbortSignal) => m.to === 'studio' ? question(`Send “${m.file}” to “${m.where}” anyway?`, over(m.trouble!), 'Send anyway', true, drop) : m.trouble
   ? question(`Sync “${m.file}” anyway?`, troubles(m.trouble), 'Sync anyway', true, drop)
   : question('Your agent wants to sync to Roblox', [m.to === 'place' ? `It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.` : `It sends “${m.file}” to Roblox as ${m.where}. Places that use an earlier version get this one when they are opened in Studio, if AutoUpdate is on.`], 'Sync', false, drop)
 
 export async function sync() {
   if (document.querySelector('dialog.sync')) return
-  const d = el('dialog', { className: 'sync' }), body = el('div'), file = app.name; let busy = false
+  const d = el('dialog', { className: 'sync' }), live = el('section'), body = el('div'), file = app.name; let busy = false
   const run = (say: string, f: () => Promise<unknown>) => attempt(async () => {
     if (busy) return; busy = true; toast(say, true); for (const b of d.querySelectorAll<HTMLButtonElement>('section button')) b.disabled = true
-    try { await f() } finally { busy = false; if (d.isConnected) await load() }
+    try { await f() } finally { busy = false; if (d.isConnected) { for (const b of live.querySelectorAll('button')) b.disabled = b.dataset.off === 'yes'; await load() } }
   })
   const place = (publish: boolean, name: string) => attempt(async () => {
     await settled(); if (!await ready(app.doc)) return
@@ -53,6 +64,44 @@ export async function sync() {
       toast(bad ? `${bad.name}: ${bad.error}` : !sent.length ? 'Nothing has changed since the last sync' : sent.map(x => x.made ? `Created the package ${x.name}` : `Updated ${x.name} to version ${x.version}`).join('. '), !!bad)
     })
   })
+  // MARK: an open Studio
+  let studios: Open[] = [], studio = '', look: Look | null = null
+  const here = () => studios.find(s => s.id === studio)
+  const check = () => live.isConnected ? run('Checking Studio…', async () => { look = null; await find(); if (here() && !here()!.playing) look = await ask<Look>('studiolook', { name: file, studio }); $('toast').hidden = true; paint() }) : undefined
+  const find = async () => { studios = (await ask<{ studios: Open[] }>('studios', {})).studios; if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(`rbxui.studio.${file}`)) ?? studios[0])?.id ?? '' }
+  const send = () => attempt(async () => {
+    await settled(); if (!await ready(app.doc)) return
+    const name = here()!.name; let trouble = null as (Trouble & { changes: Change[]; unknown: string[] }) | null
+    const go = (anyway: boolean) => run('Sending to Studio…', async () => {
+      const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
+      trouble = null; localStorage.setItem(`rbxui.studio.${file}`, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
+      // Not read again: that would put a step of its own before this one in Studio's undo.
+      look = { studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }; paint()
+    })
+    await go(false); if (trouble && await question(trouble.changes.length ? 'Replace the changes made in Studio?' : 'Send anyway?', over(trouble), trouble.changes.length ? 'Replace them' : 'Send anyway', true)) await go(true)
+  })
+  const bring = (keys: string[]) => run('Bringing in changes…', async () => {
+    await settled(); const r = await ask<{ brought: Change[]; left: Change[] }>('studiobring', { name: file, keys, studio }); look = await ask<Look>('studiolook', { name: file, studio }); paint(); toast(`Brought in ${some(r.brought.length, 'change')}. Undo takes ${r.brought.length === 1 ? 'it' : 'them'} back.`)
+  })
+  const paint = () => {
+    const at = here(), pick = el('select', { ariaLabel: 'Open place', onchange: () => { studio = pick.value; void check() } }, ...studios.map(s => new Option(s.name, s.id))); pick.value = studio
+    const act = (text: string, icon: string, go: () => void, primary = false, off = false) => { const b = button(text, icon, go); if (primary) b.className = 'primary'; b.disabled = off; b.dataset.off = off ? 'yes' : ''; return b }
+    const c = look?.changes ?? [], can = c.filter(x => !x.no), boxes = new Map<string, HTMLInputElement>(), take = act('', '', () => void bring([...boxes].filter(([, b]) => b.checked).map(([k]) => k)))
+    const count = () => { const n = [...boxes.values()].filter(b => b.checked).length; take.textContent = `Bring in ${some(n, 'change')}`; take.disabled = !n; take.dataset.off = n ? '' : 'yes' }
+    const row = (x: Change) => {
+      const box = el('input', { type: 'checkbox', checked: !x.no && x.here === undefined, disabled: !!x.no, onchange: count }); if (!x.no) boxes.set(x.key, box)
+      return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.who }), ` ${x.what}`), ...(x.from !== undefined || x.to !== undefined ? [el('small', {}, chip(x.from), ' → ', chip(x.to))] : []), ...(x.here !== undefined ? [el('small', { className: 'bad' }, 'Also changed here, to ', chip(x.here), '. Bringing it in replaces that.')] : []), ...(x.no ? [el('small', { textContent: x.no })] : []))
+    }
+    const there = look?.screens.filter(s => s.there).length ?? 0, lost = look?.screens.filter(s => s.unknown).map(s => s.name) ?? []
+    const state = !look ? '' : c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send. Nothing was changed in Studio.' : 'Not sent yet.'
+    live.replaceChildren(el('h3', { textContent: 'Open Studio place' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place that is open in Studio on this computer, and brings back what you change there. No plugin needed. The place is not saved, and one undo in Studio takes a send back.' }),
+      ...(!studios.length ? [el('p', { className: 'note', textContent: 'No place is open in Studio.' })] : [studios.length > 1 ? el('label', { className: 'stack' }, 'Place', pick) : el('p', { className: 'note', textContent: `“${at!.name}”` })]),
+      ...(at?.playing ? [el('p', { className: 'note', textContent: 'It is playing. Stop the playtest first.' })] : []), ...(state ? [el('p', { className: look!.same ? 'note good' : 'note', textContent: state })] : []),
+      ...(c.length ? [el('div', { className: 'changes' }, ...c.map(row))] : []),
+      el('div', { className: 'bar' }, ...(can.length ? [take] : []), act('Send to Studio', '', () => void send(), !can.length, !at || at.playing), act('Check again', 'sync', () => void check())))
+    if (can.length) take.className = 'primary'; count()
+  }
+
   const show = (s: State, k: any) => {
     const which = el('input', { value: s.place?.place ?? '', placeholder: 'Place ID or its address', autocomplete: 'off', ariaLabel: 'Place ID' }), p = s.place
     which.onchange = () => run('Looking for the place…', async () => { await ask('syncto', { name: file, place: which.value }); $('toast').hidden = true })
@@ -60,7 +109,7 @@ export async function sync() {
     const act = (text: string, go: () => void, primary = false, off = false) => { const b = button(text, '', go); if (primary) b.className = 'primary'; b.disabled = off; return b }
     const sent = s.packages.filter(x => x.id), changed = s.packages.filter(x => !x.same)
     body.replaceChildren(
-      el('section', {}, el('h3', { textContent: 'Place' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place on Roblox. Studio is not needed. Scripts, attributes and tags you add to them in Studio are kept.' }),
+      el('section', {}, el('h3', { textContent: 'Place on Roblox' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place on Roblox. Studio is not needed. Scripts, attributes and tags you add to them in Studio are kept.' }),
         el('label', { className: 'stack' }, 'Place ID', which),
         ...(p ? [el('p', { className: p.same ? 'note good' : 'note', textContent: `“${p.name}”. ${!p.at ? 'Not synced yet.' : p.same ? `Up to date, ${p.published ? 'published' : 'saved'} ${ago(p.at)}.` : `Changed since the last sync, ${ago(p.at)}.`}` })] : []),
         ...(need ? [el('p', { className: 'note', textContent: need }), button('Settings…', 'settings', () => { d.close(); void settings() })] : p ? [el('div', { className: 'bar' }, act('Save to place', () => void place(false, p.name), true), act('Publish…', () => void place(true, p.name))), el('small', { textContent: 'Saving is not live: players see it once the place is published. Close the place in Studio first, since an open Team Create session blocks the save.' })] : [])),
@@ -69,6 +118,6 @@ export async function sync() {
         k.ready ? el('div', { className: 'bar' }, act(!changed.length ? 'Up to date' : sent.length ? changed.length > 1 ? `Update ${changed.length} packages` : 'Update package' : changed.length > 1 ? `Create ${changed.length} packages` : 'Create package', () => void packages(), false, !changed.length)) : el('p', { className: 'note', textContent: k.note })))
   }
   const load = async () => { const [s, k] = await Promise.all([ask<State>(`sync?name=${encodeURIComponent(file)}`), ask('settings')]); show(s, k.roblox) }
-  d.append(el('h2', { textContent: `Sync “${file}” to Roblox` }), body, el('menu', {}, button('Done', '', () => d.close())))
-  d.onclose = () => shut(d); body.append(el('p', { textContent: 'Checking…' })); document.body.append(d); d.showModal(); await attempt(async () => { await settled(); await load() })
+  d.append(el('h2', { textContent: `Sync “${file}”` }), live, body, el('menu', {}, button('Done', '', () => d.close())))
+  d.onclose = () => shut(d); body.append(el('p', { textContent: 'Checking…' })); document.body.append(d); d.showModal(); await attempt(async () => { await settled(); await load() }); live.append(el('h3', { textContent: 'Open Studio place' }), el('p', { className: 'note', textContent: 'Looking for Studio…' })); await check(); if (!look && live.isConnected && !live.querySelector('.bar')) paint()
 }

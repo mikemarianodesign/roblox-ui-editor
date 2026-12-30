@@ -14,7 +14,7 @@ The loop: list_files; open_file or new_file (duplicate_file before reworking som
 - Other looks for hover, press, selected or a small screen: variants, not extra elements.
 - Opening and closing windows, tabs, toggles and sliders: set interaction on the element. It works in the editor's Play mode and is exported with its script. Everything else, such as buying or saving, is for the game's own scripts: say what they have to do, by element name.
 
-upload_images and sync send things to Roblox: only when the person asks for it. Slow work answers with a job id: call job_status until it is done.`
+upload_images and sync send things to Roblox or Studio: only when the person asks for it. studio_changes brings in what they changed by hand in Studio. Slow work answers with a job id: call job_status until it is done.`
 
 /** By topic. Without one, the guide tool gives them all. */
 export const GUIDE = {
@@ -41,7 +41,9 @@ Ask get_screenshot for a state to see it, and for a phone and a computer to see 
 
 Between files, in apply_edits: {"op":"copy","from":"Daily rewards","id":"Window","in":"Screen"} copies an element (or, without "in", a ScreenGui) with everything it uses: styles, tokens, queries and components. id can be a list. {"op":"theme","from":"Daily rewards"} brings only those, for a new window in the same look; with "replace":true, tokens that both files have take the other file's values, which is how one color is changed in several files.
 
-{"op":"convert","id":"Items","to":"ScrollingFrame"} changes an element's class and keeps its children and whatever properties both classes have. A duplicate lands right after the original, also in a layout: duplicate the last one, or use move, to keep an order.`,
+{"op":"convert","id":"Items","to":"ScrollingFrame"} changes an element's class and keeps its children and whatever properties both classes have. A duplicate lands right after the original, also in a layout: duplicate the last one, or use move, to keep an order.
+
+An element that gets its first :Hover or :Press state gets AnchorPoint [0.5,0.5], with its Position changed so it stays where it is: it then grows and shrinks around its middle. Give AnchorPoint in the same call to choose another.`,
   interactions: `What a player can do, without writing a script. Put "interaction" on an element, in add or in set; null removes it:
 - {"does":"Open","target":"Shop"}, {"does":"Close","target":"Shop"} and {"does":"OpenClose","target":"Shop"} go on a TextButton or ImageButton. The target is a ScreenGui (its Enabled) or any element (its Visible). Set that to false on what starts closed.
 - {"does":"Tab","target":"PetsPage"} shows its page and hides the pages of the other tabs in the same parent, so keep a row of tabs in a Frame of its own and leave only the first page Visible.
@@ -56,6 +58,6 @@ Exports and syncs carry a LocalScript called Interactions in the ScreenGui. For 
 
 upload_images puts images on the person's Roblox account and gives each an asset id. It is public to Roblox and moderated, and cannot be undone here, so do it when they ask for it or when they want to export. They are asked in the browser unless they turned that off. If they say no, leave it. Files keep the local reference; the ids are filled in on export.
 
-sync sends a file to Roblox without Studio: into the place the person chose for it, or as packages. Do it when they ask for it. Saving in a place is not live until they publish it, which only they can do.`,
+sync sends a file into the place that is open in Studio (to studio), into a place on Roblox without Studio (to place), or as packages. Do it when they ask for it. With Studio open, people change things there too: studio_changes lists what is different since the last send, and brings it into the file. Do that before you go on editing, so nothing they did is sent over. In Studio nothing is saved until they save the place. Saving in a place is not live until they publish it, which only they can do.`,
 }
 export type Topic = keyof typeof GUIDE

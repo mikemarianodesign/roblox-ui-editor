@@ -80,6 +80,7 @@ const does: Record<string, (b: any) => unknown> = {
   import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
   make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, shape: b.shape, size: b.clear ? 512 : 1024 }), upload: b => work.upload(b.ids),
   syncto: b => sync.choose(b.name, String(b.place ?? '')), syncplace: b => sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => sync.packages(b.name, b.screens),
+  studios: async () => ({ studios: await sync.studios() }), studiolook: b => sync.look(b.name, b.studio), studiobring: b => sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => sync.send(b.name, b.anyway === true, b.studio),
 }
 /** Agents. Each request stands alone: the files are what is remembered. */
 async function agents(req: IncomingMessage, res: ServerResponse) {

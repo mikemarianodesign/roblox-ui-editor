@@ -15,8 +15,8 @@ test('every instance is known by where it is, twins too', () => {
   assert.deepEqual(p[''], ['s']); assert.deepEqual(p['Row'], ['a', 'Card']); assert.deepEqual(p['Row\t2'], ['b']); assert.deepEqual(p['Row\t2\nT'], ['t']); assert.deepEqual(p['Styles'], ['=Styles'])
 })
 test('the script saves without publishing unless told to, and says so once', () => {
-  const s = placeScript({ doc: doc(), key: 'k', rev: 2, last: 1, publish: false, anyway: false })
-  assert.match(s, /^local KEY,REV,LAST,PUBLISH,ANYWAY="k",2,1,false,false\n/); assert.equal(s.match(/SavePlaceAsync/g)!.length, 1); assert.ok(s.indexOf('return bad') < s.indexOf('SavePlaceAsync')); assert.throws(() => placeScript({ doc: { version: 1, screens: [] }, key: 'k', rev: 1, last: 0, publish: false, anyway: false }), /no screen/)
+  const s = placeScript({ doc: doc(), key: 'k', rev: 2, last: 1, publish: false, anyway: false, sent: 's' })
+  assert.match(s, /^local KEY,REV,LAST,PUBLISH,ANYWAY="k",2,1,false,false\n/); assert.equal(s.match(/SavePlaceAsync/g)!.length, 1); assert.ok(s.indexOf('return bad') < s.indexOf('SavePlaceAsync')); assert.throws(() => placeScript({ doc: { version: 1, screens: [] }, key: 'k', rev: 1, last: 0, publish: false, anyway: false, sent: 's' }), /no screen/)
 })
 test('a file goes to its place and to packages, and only its own', { timeout: 60_000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'rbxui-sync-')), roblox = await standIn(); process.env.RBXUI_ROBLOX_API = `http://127.0.0.1:${roblox.port}`; process.env.ROBLOX_API_KEY = 'k'.repeat(60)

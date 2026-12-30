@@ -6,6 +6,7 @@ import type { Insets } from '../core/layout.ts'
 import { definition, expand } from '../core/components.ts'
 import { chosenIn } from '../core/live.ts'
 import { fixed, isButton, isContainer, whenKey, type Layer, type Node, type State, type Value } from '../core/model.ts'
+import { centered } from '../core/anchor.ts'
 import { matching, resolve, settledStyle, staged, stylesOf, variants, type Look } from '../core/resolve.ts'
 import { toast } from './ui.ts'
 
@@ -136,6 +137,7 @@ export const settled = () => line
 export function commit(edits: Edit[], then?: string[]) {
   if (!edits.length) { rewind(); return }
   edits = varied(edits)
+  try { edits = centered(base, edits).edits } catch { /* what is wrong is said below */ }
   try { base = apply(base, edits) } catch (e) { toast((e as Error).message); return rewind() }
   if (then) app.selected = new Set(then)
   app.canUndo = true; app.canRedo = false // now, not when the answer comes: ⌘Z can be quicker

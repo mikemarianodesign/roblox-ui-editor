@@ -8,7 +8,7 @@ import { settle, stylesOf } from './resolve.ts'
 import { SCRIPT, scriptOf, SELECTED } from './script.ts'
 import { CLASSES, CORNERS, DEFAULTS, ENUMS, fontUrl, glides, isButton, isToken, lent, parseWhen, STATES, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Glides, type Timings, type Transition, type Value } from './model.ts'
 
-export interface Rule { selector: string; cls: string; props: Props; transition?: Glides; priority: number }
+export interface Rule { selector: string; cls: string; props: Props; transition?: Glides; priority: number; /** Where it comes from: the style, or the elements that share it, and which variant. */ ids: string[]; when?: string }
 export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece; /** A LocalScript's code. */ source?: string }
 const piece = (cls: string, name: string, more: Partial<Piece> = {}): Piece => ({ class: cls, name, props: {}, tags: [], children: [], ...more })
 
@@ -27,20 +27,20 @@ function cornered(doc: Doc): Doc {
   return { ...doc, screens: doc.screens.map(walk), ...(doc.components ? { components: doc.components.map(walk) } : {}), ...(doc.styles ? { styles: doc.styles.map(walk) } : {}) }
 }
 function screen(doc: Doc, root: Node): Piece {
-  const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set([SELECTED, ...(used.styles ?? []).map(s => s.name!)]), tagged = new Map<string, string>(), queries = (used.queries ?? []).map(q => q.name)
+  const used = carried(doc, [root]), rules: (Omit<Rule, 'priority'> & { level: number })[] = [], names = new Set([SELECTED, ...(used.styles ?? []).map(s => s.name!)]), tagged = new Map<string, { tag: string; ids: string[] }>(), queries = (used.queries ?? []).map(q => q.name)
   const states: readonly State[] = STATES, is = (s: State) => s === 'Selected' ? `.${SELECTED}` : `:${s}`
   /** What wins over what: queries, then states, then both, as in resolve. */
   const rank = (w: { query?: string; state?: State }) => w.query && w.state ? 2000 + queries.indexOf(w.query) * 10 + states.indexOf(w.state) : w.state ? 1000 + states.indexOf(w.state) : 1 + queries.indexOf(w.query!)
-  const say = (l: Layer, cls: string, base: number, t: Transition | undefined, selector: (state?: State) => string | null, always = false) => {
+  const say = (l: Layer, cls: string, base: number, t: Transition | undefined, selector: (state?: State) => string | null, ids: string[], always = false) => {
     // A style's timing is for its modifiers too, which have other properties.
-    const add = (to: string | null, props: Props, level: number, time: Timings | undefined, always = false) => { const g = Object.fromEntries(Object.entries(glides(time)).filter(([k]) => k === '*' || Object.hasOwn(CLASSES[cls]!, k))), has = Object.keys(g).length > 0; if (to && (always || has || Object.keys(props).length)) rules.push({ selector: to, cls, props, level, ...(has ? { transition: g } : {}) }) }
-    add(selector(), l.props ?? {}, base, t, always)
-    for (const k of new Set([...Object.keys(l.when ?? {}), ...Object.keys(t?.when ?? {})])) { const w = parseWhen(k)!, to = selector(w.state); add(to && `${w.query ? `@${w.query} >> ` : ''}${to}`, l.when?.[k] ?? {}, base + rank(w), t?.when?.[k]) }
+    const add = (to: string | null, props: Props, level: number, time: Timings | undefined, when?: string, always = false) => { const g = Object.fromEntries(Object.entries(glides(time)).filter(([k]) => k === '*' || Object.hasOwn(CLASSES[cls]!, k))), has = Object.keys(g).length > 0; if (to && (always || has || Object.keys(props).length)) rules.push({ selector: to, cls, props, level, ids, ...(when ? { when } : {}), ...(has ? { transition: g } : {}) }) }
+    add(selector(), l.props ?? {}, base, t, undefined, always)
+    for (const k of new Set([...Object.keys(l.when ?? {}), ...Object.keys(t?.when ?? {})])) { const w = parseWhen(k)!, to = selector(w.state); add(to && `${w.query ? `@${w.query} >> ` : ''}${to}`, l.when?.[k] ?? {}, base + rank(w), t?.when?.[k], k) }
   }
   for (const s of used.styles ?? []) {
     const at = (tail: string) => (state?: State) => `${s.class}.${s.name}${state ? is(state) : ''}${tail}`
-    say(s, s.class, 0, s.transition, at(''))
-    const mods = (n: Node, tail: string, time = s.transition) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? time, at(t), true); mods(c, t, c.transition ?? time) } }
+    say(s, s.class, 0, s.transition, at(''), [s.id!])
+    const mods = (n: Node, tail: string, time = s.transition) => { for (const c of n.children ?? []) { const t = `${tail}::${c.class}`, k = Object.keys(CLASSES[c.class]!)[0]!; say(Object.keys(c.props ?? {}).length ? c : { ...c, props: { [k]: DEFAULTS[c.class]![k]! } }, c.class, 0, c.transition ?? time, at(t), [c.id!], true); mods(c, t, c.transition ?? time) } }
     mods(s, '')
   }
   const chosen = JSON.stringify(doc.screens).includes('"interaction"') || JSON.stringify(doc.components ?? []).includes('"interaction"') ? chosenIn(doc.screens.map(s => settle(doc, expand(doc, s), []))) : new Set<string>()
@@ -52,11 +52,11 @@ function screen(doc: Doc, root: Node): Piece {
     const out = piece(n.class, n.name ?? n.class, { ...(n.id ? { id: n.id } : {}), props, tags: styles.map(s => s.name!) })
     if (Object.keys(base).length || changes.size || n.transition && under.size) {
       const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, key = JSON.stringify([n.class, self ? '' : button, mine, n.transition])
-      let tag = tagged.get(key)
+      const had = tagged.get(key); let tag = had?.tag; had?.ids.push(n.id!)
       if (!tag) {
         const stem = (n.name ?? n.class).replace(/[^\w-]+/g, '').replace(/^[^A-Za-z]+/, '') || n.class; tag = stem; for (let i = 2; names.has(tag); i++) tag = `${stem}-${i}`
-        names.add(tag); tagged.set(key, tag); const t = tag
-        say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}${is(s)}` : button ? `${button}${is(s)} >> .${t}` : null)
+        names.add(tag); const t = tag, ids = [n.id!]; tagged.set(key, { tag, ids })
+        say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}${is(s)}` : button ? `${button}${is(s)} >> .${t}` : null, ids)
       }
       out.tags.push(tag)
     }

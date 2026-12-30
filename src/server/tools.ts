@@ -7,6 +7,7 @@ import { basename, extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { describe, edits, find, hidden, howTo, outline, revealed, TOKEN_KINDS, type Said } from '../core/agent.ts'
 import { DEVICES, DEVICE } from '../core/devices.ts'
+import { centered } from '../core/anchor.ts'
 import { inside, slim } from '../core/components.ts'
 import { blank } from '../core/edits.ts'
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
@@ -81,7 +82,7 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   }, a => {
     const s = at(a.file), r = edits(s.doc, a.edits as Said[], file => store.read(file).doc)
     for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
-    if (r.edits.length) store.edit(s.name, r.edits)
+    const mid = centered(s.doc, r.edits); if (mid.skipped.length) r.notes.push(`Not given a center AnchorPoint, because its size depends on the screen or its content: ${mid.skipped.join(', ')}. Set AnchorPoint [0.5,0.5] and a Position that suits it.`); if (r.edits.length) store.edit(s.name, mid.edits)
     if (a.note && page.showing === s.name) page.say(a.note)
     return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`
   })
@@ -144,8 +145,24 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.doc) : format === 'rbxlx' ? toRbxlx(r.doc) : toLuau(r.doc))
     return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}${roots.some(x => x.props?.Enabled === false) ? ` These start with Enabled off: ${roots.filter(x => x.props?.Enabled === false).map(x => x.name).join(', ')}.` : ''}${format !== 'luau' && s.doc.tokens?.length ? ' Each ScreenGui has a StyleSheet called Styles; the tokens are its attributes, so a color can be changed there too. Change it here as well, or the next export undoes it.' : ''}`
   })
-  tool('sync', 'Send a file to Roblox without Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['place', 'packages']) }, async a => {
+  const STUDIO = z.string().optional().describe('The name of the open place, if several are open in Studio.')
+  tool('studio_changes', 'What was changed by hand in the place that is open in Studio, since the file was last sent there. With bring, takes changes into the file, as one undo step: "all" (without those that were also changed here), or keys from this list.', { file: FILE, studio: STUDIO, bring: z.union([z.literal('all'), z.array(z.string()).min(1)]).optional() }, async a => {
+    const s = at(a.file); if (a.bring) return await sync.bring(s.name, a.bring, a.studio)
+    const l = await sync.look(s.name, a.studio), lost = l.screens.filter(x => x.unknown).map(x => x.name)
+    return { studio: l.studio.name, not_there_yet: l.screens.filter(x => !x.there).map(x => x.name), ...(lost.length ? { cannot_tell_for: lost } : {}), up_to_date: l.same, changes: l.changes }
+  }, { openWorldHint: false })
+  tool('sync', 'Send a file to Studio or to Roblox. to studio: puts its screens in the place that is open in Studio on this computer, as one undo step there; nothing is saved. It stops if something was changed by hand there: see studio_changes. The others need no Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['studio', 'place', 'packages']), studio: STUDIO }, async a => {
     const s = at(a.file), st = await sync.state(s.name), free = settings.now.syncs
+    if (a.to === 'studio') {
+      const all = await sync.studios(), one = a.studio ? all.find(x => x.name === a.studio || x.id === a.studio) : all.length === 1 ? all[0] : undefined; if (!one) throw new Error(all.length ? `Say which place: ${all.map(x => x.name).join(', ')}` : 'No place is open in Studio. Ask the person to open it.')
+      const ask = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: 'studio', where: one.name, trouble, minutes: 15 }, 900) !== true) throw new Error('The person said no. Nothing was sent; do not ask again unless they bring it up.') }
+      return slow((async () => {
+        let r = await sync.send(s.name, false, one.id)
+        if ('trouble' in r) { if (r.trouble.changes.length) throw new Error(`Changed by hand in Studio since the last send. Nothing was sent. Look at them with studio_changes, bring in what the person wants to keep, then sync again. What cannot be brought in has to be sent over by the person, under Sync:\n- ${r.trouble.changes.slice(0, 20).map(c => `${c.who}: ${c.what}${c.no ? ' (cannot be brought in)' : ''}`).join('\n- ')}`); await ask(r.trouble); r = await sync.send(s.name, true, one.id) }
+        if ('trouble' in r) throw new Error('Studio changed meanwhile. Nothing was sent.')
+        const d = r.done; return [text({ sent_to: one.name, added: d.added, updated: d.updated, kept_from_studio: d.kept, ...(d.left.length ? { still_there_but_not_in_the_file: d.left } : {}), note: 'The place is not saved. One undo in Studio takes it back.' })]
+      })(), 'Sending to Studio.')
+    }
     if (a.to === 'place' && !st.place) throw new Error(`No place is chosen for “${s.name}”. Ask the person to choose one: Sync, at the top of the editor.`)
     const { keyInfo } = await import('./roblox.ts'), info = await keyInfo(settings); if (!info.name) throw new Error(info.note)
     const missing = await work.missing(work.used(s.name)); if (missing.length) throw new Error(`${missing.length} images are not on Roblox yet. Use upload_images first.`)

@@ -26,6 +26,11 @@ export class Work {
     const o = (await keyInfo(this.settings)).owner
     return id => { try { const u = this.library.get(id).uploads; return (o ? u[o] : Object.values(u).at(-1))?.id } catch { return undefined } }
   }
+  /** The other way: Roblox's ids back to the person's own images. */
+  locals(): { id: (asset: string) => string | undefined; doc: <T>(d: T) => T } {
+    const mine = new Map(this.library.list().flatMap(p => Object.values(p.uploads).map(u => [u.id, `local://${p.id}`]))), id = (a: string) => mine.get(a)
+    return { id, doc: d => JSON.parse(JSON.stringify(d).replace(/"rbxassetid:\/\/(\d+)"/g, (all, a) => { const to = id(a); return to ? `"${to}"` : all })) }
+  }
   /** Each on its own: one that is turned down does not stop the rest. */
   async upload(ids: string[]): Promise<{ id: string; name: string; asset?: string; error?: string }[]> {
     const info = await keyInfo(this.settings); if (!info.ready) throw new Error(info.note)

@@ -26,8 +26,9 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 
 ## Sync
 
-**Sync**, at the top, sends the file to Roblox without exporting it.
+**Sync**, at the top, sends the file to Studio or Roblox without exporting it.
 
+- **Open Studio place:** *Send to Studio* puts the screens in StarterGui of a place that is open in Studio on this computer. It goes through the MCP program that comes with Studio, so there is no plugin and no key. The place is not saved, and one undo in Studio takes a send back. When the panel opens, and on *Check again*, it lists what was changed by hand in Studio since the last send, with a checkbox for each; *Bring in* takes those into the file as one undo step. Sending over changes that were not brought in asks first.
 - **Place:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
 - **Packages:** each screen becomes a package, and a new version of it when it changes. Insert it once in Studio; with AutoUpdate on, copies you have not changed update when the place is opened there.
 
@@ -79,10 +80,23 @@ Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.
 
 A button, or what is in one, has a transition for each state: time, delay and easing, and any single property can have its own. They come out as `StyleRule:SetPropertyTransitions`. Measured in Studio, Dec 30 2026: the state it goes **to** decides (so `:Hover` has the way in and the default the way back), a state without a transition uses the default's, a property's own transition comes before the one for all even from a rule of lower priority, and a rule that sets no properties still counts for its transitions. A stroke or another modifier goes by its element's transition unless it has its own. Windows open and close by TweenService, in the `Interactions` script, and can go another way than they came.
 
+## Changes made in Studio
+
+What comes back: properties, text, images, names, parents, added and deleted elements, corner radii, style tags, tokens, the properties and transitions of styles and variants, and query sizes. A change to part of a component's instance becomes an override on that instance; a change to a rule every instance shares goes to the component. What was changed on both sides is marked, and only taken if you check it. What can't come back is listed with why: names, parents and deletions inside an instance, selectors, new or deleted style rules, and edits to the generated `Interactions` script.
+
+What was sent is kept in `Sent`, next to your files (the last 40 of each file), and `src/core/studio.ts` compares it with what Studio has. Syncing to a place on Roblox keeps it too, so changes made in Studio after that can be brought in once the place is open. That sync does not look for them itself: it still replaces changed properties without asking.
+
+Measured in Studio, Dec 30 2026: a script run over MCP is one undo step; its answer is cut at 100,000 characters, so longer ones come in parts; a property at its class default reads as not set, whatever a style gives it.
+
+## Center AnchorPoint
+
+An element that gets its first `:Hover` or `:Press` state, by itself or from a style, gets AnchorPoint 0.5, 0.5 and a Position that keeps it where it is (`src/core/anchor.ts`). Not if the same edit sets its AnchorPoint, or if its size depends on the screen or its content (AutomaticSize, UIAspectRatioConstraint, UISizeConstraint). Setting it to something else afterwards stays.
+
 ## Does the preview match Studio?
 
     npm test                      # layout against numbers recorded from Studio, and an agent session and a sync with a stand-in for Roblox
     node spike/sync-studio.ts <open file>   # the sync script in a real Studio, on folders of its own
+    node spike/live-studio.ts <open file>   # sends to a real Studio, changes things there, brings them in; use a place only for this
     node spike/make-place.ts      # then open spike/out/fidelity.rbxlx in Studio
     node scripts/capture.ts       # rectangles, properties and pictures from Studio (--rebuild tests the Luau export)
     node scripts/fidelity.ts      # the same screens in Chrome, compared

@@ -2,20 +2,26 @@
 // in them, so a copy of a file does not write over what the first one made.
 
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { slim } from '../core/components.ts'
-import type { Doc } from '../core/edits.ts'
 import { toLuau, toRbxmx } from '../core/export.ts'
 import { resolved } from '../core/images.ts'
+import { apply, type Doc, type Edit } from '../core/edits.ts'
+import { compile } from '../core/sheet.ts'
+import { based, changes, merged, readScript, standing, tidy, type Change, type Found, type Read, type Sent as Was } from '../core/studio.ts'
 import { placeScript, savedScript, type Done, type Trouble } from '../core/sync.ts'
 import { findPlace, keyInfo, NEEDS, pack, run, Unsure, type Place } from './roblox.ts'
+import { Helper, type Open, type Studios } from './studio.ts'
 import type { Work } from './work.ts'
 
 interface Sent { at: number; hash: string }
 interface Link { key: string; place?: Place & { rev: number; last?: Sent & { published: boolean; version: number } }; /** By owner and screen. */ packages?: Record<string, Sent & { id: string; version: string }> }
 export interface State { place: (Place & { at?: number; published?: boolean; same: boolean }) | null; packages: { screen: string; name: string; id?: string; version?: string; at?: number; same: boolean }[] }
 export type Answer = { done: Done & { ok: true } } | { trouble: Trouble }
+/** What is in an open Studio, next to the file. */
+export interface Look { studio: Open; screens: { screen: string; name: string; there: boolean; /** Sent before what was sent was kept, so changes made there cannot be told. */ unknown: boolean }[]; /** Nothing to send. */ same: boolean; changes: Change[] }
+export type LiveAnswer = { done: Done & { ok: true } } | { trouble: Trouble & { changes: Change[]; unknown: string[] } }
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 
@@ -23,8 +29,9 @@ export class Sync {
   private work: Work
   private all: Record<string, Link> = {}
   private going = new Set<string>()
-  constructor(work: Work) {
-    this.work = work
+  private studios_: Studios
+  constructor(work: Work, studios: Studios = new Helper()) {
+    this.work = work; this.studios_ = studios
     if (existsSync(this.path)) { const raw = JSON.parse(readFileSync(this.path, 'utf8')); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${this.path} is not what it should be`); this.all = raw }
   }
   private get path() { return join(this.work.store.folder, 'Sync.json') }
@@ -62,7 +69,7 @@ export class Sync {
     return this.alone(name, async () => {
       const l = this.all[name], p = l?.place; if (!p) throw new Error('Choose a place for this file first')
       const info = await keyInfo(this.work.settings); if (info.name && !info.places) throw new Error(`“${info.name}” may not change places. Give it ${NEEDS}, in the Creator Dashboard.`)
-      const doc = await this.ready(name), r = await run(this.work.settings, p, placeScript({ doc, key: l.key, rev: p.rev + 1, last: p.rev, ...o })).catch(e => { if (e instanceof Unsure) return this.saved(p, l.key, e); throw e }) as (Done & { unsure?: boolean }) | undefined
+      const doc = await this.ready(name), sent = this.keep(l.key, { doc, base: {} }), r = await run(this.work.settings, p, placeScript({ doc, key: l.key, rev: p.rev + 1, last: p.rev, sent, ...o })).catch(e => { if (e instanceof Unsure) return this.saved(p, l.key, e); throw e }) as (Done & { unsure?: boolean }) | undefined
       if (typeof r?.ok !== 'boolean') throw new Error('Roblox did not say what came of it. Look at the place before trying again.')
       if (!r.ok) return { trouble: { stale: r.stale, replace: list(r.replace), lost: list(r.lost), ...(r.sounds ? { sounds: r.sounds } : {}) } }
       p.rev++; p.last = { at: Date.now(), hash: whole(doc), published: o.publish && !r.unsure, version: r.version }; this.save()
@@ -70,6 +77,75 @@ export class Sync {
       return { done: { ...r, added: list(r.added), updated: list(r.updated), left: list(r.left) } }
     })
   }
+  // MARK: an open Studio
+
+  private kept(key: string) { return join(this.work.store.folder, 'Sent', key) }
+  /** What goes out is kept, to see later what was changed in Studio since. The last forty of a file are enough. */
+  private keep(key: string, was: Was, id = randomBytes(5).toString('hex')): string {
+    const dir = this.kept(key), path = join(dir, `${id}.json`); mkdirSync(dir, { recursive: true }); writeFileSync(path + '.tmp', JSON.stringify(was)); renameSync(path + '.tmp', path)
+    const all = readdirSync(dir).filter(f => f.endsWith('.json')); if (all.length > 40) for (const f of all.map(f => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(40)) rmSync(join(dir, f.f))
+    return id
+  }
+  private was(key: string, id: string | undefined): Was | undefined { if (!id || !/^[0-9a-f]{10}$/.test(id)) return; try { return JSON.parse(readFileSync(join(this.kept(key), `${id}.json`), 'utf8')) } catch { return } }
+
+  studios(): Promise<Open[]> { return this.studios_.list() }
+  private async studio(id?: string): Promise<Open> {
+    const all = await this.studios_.list(); if (!all.length) throw new Error('No place is open in Studio')
+    const s = id ? all.find(x => x.id === id || x.name === id) : all.length === 1 ? all[0] : undefined
+    if (!s) throw new Error(id ? 'That Studio is not open any more' : `Several places are open in Studio: ${all.map(x => x.name).join(', ')}. Say which.`)
+    if (s.playing) throw new Error(`“${s.name}” is playing. Stop the playtest first.`); return s
+  }
+  /** Each screen of this file that is there, with what it was when it was sent and what is different now. */
+  private async compare(name: string, s: Open) {
+    const l = this.link(name), cur = this.work.store.read(name).doc, { doc: out } = await this.out(name), local = this.work.locals()
+    let r = JSON.parse(await this.studios_.run(s.id, readScript(l.key))) as Read; const were = new Map<string, Was>(), old = (r.screens = Object.values(r.screens)).filter(x => !x.sent && l.place?.last?.hash === whole(out))
+    const at = (x: Read['screens'][number]) => x.sent ?? (old.includes(x) ? 'last' : ''), dirty = new Set<string>()
+    for (const x of r.screens) { const id = at(x); if (!id || were.has(id)) continue; const w = id === 'last' ? { doc: out, base: {} } : this.was(l.key, id); if (w) were.set(id, w) }
+    // Sent through Roblox's cloud: what it was is read from what it makes, once.
+    const lack = r.screens.filter(x => { const w = were.get(at(x)); return w && !w.base[x.id] && w.doc.screens.some(y => y.id === x.id) }), one = (w: Was, id: string) => slim(w.doc, w.doc.screens.filter(y => y.id === id))
+    if (lack.length) { const b = (JSON.parse(await this.studios_.run(s.id, readScript(l.key, lack.map(x => ({ id: x.id, make: toLuau(one(were.get(at(x))!, x.id), true) }))))) as Read).built; for (const x of lack) { const w = were.get(at(x))!; w.base[x.id] = based(tidy(b[x.id]!), compile(one(w, x.id))[0]!); if (at(x) !== 'last') dirty.add(at(x)) } }
+    for (const id of dirty) this.keep(l.key, were.get(id)!, id)
+    const found: Found[] = [], live: Record<string, Record<string, string[]>> = {}, unknown: string[] = [], tops = new Set(cur.screens.map(x => x.id))
+    // What was sent has Roblox's ids for the images; the file has its own.
+    for (const x of r.screens) { x.tree = tidy(x.tree); const w = were.get(at(x)); if (!w?.base[x.id]) { unknown.push(x.id); continue } if (!tops.has(x.id)) continue; const mine: Was = { doc: local.doc(w.doc), base: w.base }; live[x.id] = standing(w.base[x.id]!, x.tree); found.push(...changes(cur, mine, x.id, x.tree, local.id)) }
+    return { link: l, cur, read: r, were, at, found: merged(found), live, unknown }
+  }
+  async look(name: string, studio?: string): Promise<Look> {
+    const s = await this.studio(studio), c = await this.compare(name, s), doc = (await this.out(name)).doc, now = (id: string) => hash(toLuau(slim(doc, doc.screens.filter(x => x.id === id)), true))
+    const screens = doc.screens.map(x => ({ screen: x.id!, name: x.name ?? 'ScreenGui', there: c.read.screens.some(y => y.id === x.id), unknown: c.unknown.includes(x.id!) }))
+    const same = c.read.screens.length > 0 && !c.found.length && doc.screens.every(x => { const y = c.read.screens.find(y => y.id === x.id), w = y && c.were.get(c.at(y)); return !!w && w.doc.screens.some(z => z.id === x.id) && hash(toLuau(slim(w.doc, w.doc.screens.filter(z => z.id === x.id)), true)) === now(x.id!) })
+    return { studio: s, screens, same, changes: c.found.map(shown) }
+  }
+  /** Takes changes made in Studio into the file, as one undo step. Those that cannot be are named. */
+  bring(name: string, keys: string[] | 'all', studio?: string): Promise<{ brought: Change[]; left: Change[] }> {
+    return this.alone(name, async () => {
+      const s = await this.studio(studio), c = await this.compare(name, s), want = c.found.filter(f => !f.no && (keys === 'all' ? f.here === undefined : keys.includes(f.key)))
+      if (Array.isArray(keys)) { const gone = keys.filter(k => !c.found.some(f => f.key === k)); if (gone.length) throw new Error('Studio has changed since you looked. Check again.') }
+      const edits: Edit[] = [], done: Found[] = [], left = c.found.filter(f => !want.includes(f)); let doc = c.cur
+      for (const f of want) try { doc = apply(doc, f.edits); edits.push(...f.edits); done.push(f) } catch (e) { left.push({ ...f, no: (e as Error).message }) }
+      if (this.work.store.read(name).doc !== c.cur) throw new Error('The file changed meanwhile. Try again.')
+      if (edits.length) this.work.store.edit(name, edits)
+      for (const f of done) for (const t of f.take) t()
+      const ids = await this.work.ids()
+      for (const [id, w] of c.were) { for (const f of done) try { w.doc = apply(w.doc, resolvedEdits(f.edits, ids)) } catch { /* that part was not in what was sent */ } if (id !== 'last') this.keep(c.link.key, w, id) }
+      return { brought: done.map(shown), left: left.map(shown) }
+    })
+  }
+  /** Puts the screens in the place that is open in Studio. The place is not saved. */
+  send(name: string, anyway: boolean, studio?: string): Promise<LiveAnswer> {
+    return this.alone(name, async () => {
+      const s = await this.studio(studio), doc = await this.ready(name), c = await this.compare(name, s), lose = c.found.filter(f => !f.kept), names = c.read.screens.filter(x => c.unknown.includes(x.id) && doc.screens.some(y => y.id === x.id)).map(x => x.name)
+      const none = { stale: false, replace: [], lost: [] }; if (!anyway && (lose.length || names.length)) return { trouble: { ...none, changes: lose.map(shown), unknown: names } }
+      const sent = this.keep(c.link.key, { doc, base: {} }); this.save()
+      const r = JSON.parse(await this.studios_.run(s.id, placeScript({ doc, key: c.link.key, rev: 0, last: 0, publish: false, anyway, sent, live: c.live }))) as Done
+      if (typeof r?.ok !== 'boolean') throw new Error('Studio did not say what came of it. Look at the place before trying again.')
+      if (!r.ok) rmSync(join(this.kept(c.link.key), `${sent}.json`), { force: true })
+      if (!r.ok) return { trouble: { ...none, replace: list(r.replace), lost: list(r.lost), changes: [], unknown: [] } }
+      this.keep(c.link.key, { doc, base: Object.fromEntries(doc.screens.map(x => [x.id!, based(tidy(r.trees![x.id!]!), compile(slim(doc, [x]))[0]!)])) }, sent); this.save()
+      const { trees: _, ...rest } = r; return { done: { ...rest, added: list(r.added), updated: list(r.updated), left: list(r.left) } }
+    })
+  }
+
   /** After an error that does not settle it: is this version in the place? */
   private async saved(p: Place & { rev: number }, key: string, e: Unsure): Promise<Done & { ok: true; unsure?: boolean }> {
     const r = await run(this.work.settings, p, savedScript(key, p.rev + 1)).catch(() => { throw new Error(`${e.message.replace(/\.$/, '')}. It may have been saved all the same: look at the place before trying again.`) })
@@ -93,3 +169,5 @@ export class Sync {
 const whole = (d: Doc) => hash(d.screens.map(s => toLuau(slim(d, [s]), true)).join('\n'))
 /** An empty Luau table comes back as an object. */
 const list = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []
+const shown = ({ edits: _, take: __, order: ___, ...c }: Found | (Change & Partial<Found>)): Change => c as Change
+const resolvedEdits = (e: Edit[], id: (local: string) => string | undefined): Edit[] => JSON.parse(JSON.stringify(e).replace(/local:\/\/([a-z0-9]{12})/g, (all, x) => { const to = id(x); return to ? `rbxassetid://${to}` : all }))
