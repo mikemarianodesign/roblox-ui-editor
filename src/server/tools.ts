@@ -15,6 +15,7 @@ import { CLASSES, DEFAULTS, ENUMS, STATES } from '../core/model.ts'
 import { instructions } from './instructions.ts'
 import { SHAPES, type Shape } from './maker.ts'
 import type { Jobs, Page } from './page.ts'
+import type { Sync } from './sync.ts'
 import type { Work } from './work.ts'
 
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
@@ -22,7 +23,7 @@ const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, da
 /** Shorter than any agent's own limit on a call. */
 const PATIENCE = 40
 
-export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family: string; weights: number[] }[]): McpServer {
+export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, fonts: () => { family: string; weights: number[] }[]): McpServer {
   const { store, library, settings } = work
   const mcp = new McpServer({ name: 'roblox-ui-web', version: '0.1.0' }, { instructions })
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
@@ -126,6 +127,22 @@ export function tools(work: Work, page: Page, jobs: Jobs, fonts: () => { family:
     writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.doc) : format === 'rbxlx' ? toRbxlx(r.doc) : toLuau(r.doc))
     return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}`
   })
+  tool('sync', 'Send a file to Roblox without Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['place', 'packages']) }, async a => {
+    const s = at(a.file), st = await sync.state(s.name), free = settings.now.syncs
+    if (a.to === 'place' && !st.place) throw new Error(`No place is chosen for “${s.name}”. Ask the person to choose one: Sync, at the top of the editor.`)
+    const { keyInfo } = await import('./roblox.ts'), info = await keyInfo(settings); if (!info.name) throw new Error(info.note)
+    const missing = await work.missing(work.used(s.name)); if (missing.length) throw new Error(`${missing.length} images are not on Roblox yet. Use upload_images first.`)
+    const where = a.to === 'place' ? st.place!.name : st.packages.length === 1 ? 'a package' : `${st.packages.length} packages`, may = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: a.to, where, trouble, minutes: 15 }, 900) !== true) throw new Error('The person said no to syncing. Nothing was sent; do not ask again unless they bring it up.') }
+    return slow((async () => {
+      if (!free) await may()
+      if (a.to === 'packages') return [text((await sync.packages(s.name)).map(x => x.error ? `${x.name}: failed. ${x.error}` : `${x.name}: package ${x.id}, version ${x.version}${x.same ? ', nothing new' : x.made ? ', new' : ''}`).join('\n'))]
+      let r = await sync.place(s.name, { publish: false, anyway: false })
+      // What may cost them something is theirs to decide, whatever the setting says.
+      if ('trouble' in r) { await may(r.trouble); r = await sync.place(s.name, { publish: false, anyway: true }) }
+      if ('trouble' in r) throw new Error('The place changed meanwhile. Nothing was saved.')
+      const d = r.done; return [text({ saved_in: where, added: d.added, updated: d.updated, kept_from_studio: d.kept, ...(d.left.length ? { still_there_but_not_in_the_file: d.left } : {}), note: 'Players see it once the person publishes the place.' })]
+    })(), free ? 'Syncing.' : 'The person is being asked in the browser.')
+  }, { openWorldHint: true, destructiveHint: true })
   tool('job_status', 'What came of slow work, waiting for it if it is still going.', { job: z.string(), seconds: z.number().min(0).max(600).optional().describe(`How long to wait. Default ${PATIENCE}.`) }, async a => finished(a.job, await jobs.wait(a.job, a.seconds ?? PATIENCE), ''), LOOK)
   return mcp
 }

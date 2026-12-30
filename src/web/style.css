@@ -8,7 +8,7 @@ header { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padd
 button { font: inherit; font-weight: 500; color: inherit; background: var(--field); border: 0; border-radius: 6px; height: 32px; padding: 0 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; flex: none }
 button:hover { background: var(--hover) } button:disabled { opacity: .35; cursor: default; background: none }
 button.plain { background: none; padding: 0; width: 32px } button.plain:hover:enabled:not([aria-pressed=true]) { background: var(--field) }
-button.primary, button.plain[aria-pressed=true] { background: var(--accent); color: #08132e } button.primary:hover { background: #7aa2ff } #export { padding-left: 8px }
+button.primary, button.plain[aria-pressed=true] { background: var(--accent); color: #08132e } button.primary:hover { background: #7aa2ff } #export, #sync { padding-left: 8px }
 input, select, textarea { font: inherit; color: inherit; background: var(--field); border: 0; border-radius: 5px; height: 28px; padding: 0 8px; min-width: 0 }
 select { cursor: pointer } option, optgroup { background: var(--panel) } input::placeholder { color: var(--dim) }
 :focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1px }
@@ -86,7 +86,7 @@ button.danger { background: #d5483f; color: #fff } button.danger:hover { backgro
 }
 #tools #units { width: 58px; font-size: 11px }
 
-dialog.pictures { width: 640px } dialog.settings { width: 520px } dialog .bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px }
+dialog.pictures { width: 640px } :is(dialog.settings, dialog.sync) { width: 520px } dialog .bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; max-height: 52vh; overflow: auto; scrollbar-width: thin } .grid.small { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); max-height: 40vh; margin-bottom: 10px }
 figure { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0 } figure :is(.shot, img, > i, small) { grid-column: 1 / -1 } figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0 } figure .plain { width: 24px; height: 24px }
 button.shot { padding: 0; height: auto; border-radius: 8px; overflow: hidden } figure img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: repeating-conic-gradient(#3a3f4a 0 25%, #2c3039 0 50%) 0 0 / 16px 16px }
@@ -96,4 +96,4 @@ button.shot { padding: 0; height: auto; border-radius: 8px; overflow: hidden } f
 .code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; align-items: center } .code small { grid-column: 1 / -1 } .code code { background: var(--bg); border-radius: 5px; padding: 7px 9px; font: 11px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all }
 .pair.wide { grid-template-columns: minmax(0, 1fr) auto }
 @media (prefers-reduced-motion: reduce) { .making > i { animation: none } }
-@media (max-width: 760px) { #images, #settings { display: none } }
+@media (max-width: 760px) { #images, #settings, #sync { display: none } }

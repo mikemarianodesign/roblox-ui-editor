@@ -7,7 +7,7 @@ import { stylesOf } from './resolve.ts'
 import { CLASSES, DEFAULTS, ENUMS, fontUrl, isButton, isToken, parseWhen, type ColorSeq, type FontFace, type Kind, type Layer, type Node, type NumberSeq, type Props, type State, type Transition, type Value } from './model.ts'
 
 export interface Rule { selector: string; cls: string; props: Props; transition?: Transition; priority: number }
-export interface Piece { class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece }
+export interface Piece { /** The element it is, if it is one. */ id?: string; class: string; name: string; props: Props; tags: string[]; children: Piece[]; rule?: Rule; query?: Query; tokens?: Token[]; /** A StyleLink's sheet. */ sheet?: Piece }
 const piece = (cls: string, name: string, more: Partial<Piece> = {}): Piece => ({ class: cls, name, props: {}, tags: [], children: [], ...more })
 
 const plainly = (v: unknown): string => { const f = v as FontFace; return f && typeof f === 'object' && 'family' in f ? `${fontUrl(f.family)} ${f.weight ?? 400} ${!!f.italic}` : JSON.stringify(v) }
@@ -36,7 +36,7 @@ function screen(doc: Doc, root: Node): Piece {
     if (self) button = n.class
     const props: Props = {}, base: Props = {}
     for (const [k, v] of Object.entries(n.props ?? {})) (isToken(v) || changes.has(k) || under.has(k) && isDefault(n.class, k, v) ? base : props)[k] = v
-    const out = piece(n.class, n.name ?? n.class, { props, tags: styles.map(s => s.name!) })
+    const out = piece(n.class, n.name ?? n.class, { ...(n.id ? { id: n.id } : {}), props, tags: styles.map(s => s.name!) })
     if (Object.keys(base).length || changes.size) {
       const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, key = JSON.stringify([n.class, self ? '' : button, mine, n.transition])
       let tag = tagged.get(key)

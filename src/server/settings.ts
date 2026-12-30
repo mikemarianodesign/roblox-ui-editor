@@ -5,11 +5,11 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 
 export interface Choices {
-  agents: boolean; /** Agents may upload to Roblox without asking in the browser. */ uploads: boolean
+  agents: boolean; /** Agents may upload to Roblox without asking in the browser. */ uploads: boolean; /** And sync. */ syncs: boolean
   images: 'auto' | 'chatgpt' | 'openai' | 'off'; openaiKey: string
   robloxKey: string; /** A file that holds the key, instead of the key. */ robloxKeyFile: string; /** Uploads belong to this group; empty for the key's own account. */ group: string
 }
-const START: Choices = { agents: true, uploads: false, images: 'auto', openaiKey: '', robloxKey: '', robloxKeyFile: '', group: '' }
+const START: Choices = { agents: true, uploads: false, syncs: false, images: 'auto', openaiKey: '', robloxKey: '', robloxKeyFile: '', group: '' }
 
 export class Settings {
   now: Choices
@@ -36,7 +36,7 @@ export class Settings {
 /** Only what makes sense. `strict` says what does not, for what a person has just typed. */
 function clean(raw: any, strict = false): Partial<Choices> {
   const out: Partial<Choices> = {}, no = (s: string) => { if (strict) throw new Error(s) }
-  for (const k of ['agents', 'uploads'] as const) if (typeof raw?.[k] === 'boolean') out[k] = raw[k]
+  for (const k of ['agents', 'uploads', 'syncs'] as const) if (typeof raw?.[k] === 'boolean') out[k] = raw[k]
   if (['auto', 'chatgpt', 'openai', 'off'].includes(raw?.images)) out.images = raw.images
   if (typeof raw?.openaiKey === 'string') { const k = raw.openaiKey.trim(); if (!k || /^sk-[\w-]{20,}$/.test(k)) out.openaiKey = k; else no('An OpenAI key starts with sk-') }
   if (typeof raw?.robloxKey === 'string') { const k = raw.robloxKey.trim(); if (!k || /^[\w+/=.-]{40,8000}$/.test(k)) { out.robloxKey = k; if (k) out.robloxKeyFile = '' } else no('That is not a Roblox API key: it is one long line of letters and digits') }

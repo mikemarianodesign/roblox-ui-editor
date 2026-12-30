@@ -14,6 +14,7 @@ import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
 import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
 import { settings } from './settings.ts'
+import { approveSync, sync } from './sync.ts'
 import { LOCAL, resolved } from '../core/images.ts'
 import { keys } from './icons.ts'
 import { $, ago, ask as prompt, attempt, confirm, menu, toast } from './ui.ts'
@@ -48,7 +49,7 @@ $('new').onclick = () => menu($('new'), [
 ])
 $('filemenu').onclick = () => menu($('filemenu'), [
   // These have no room of their own on a small screen.
-  ...(matchMedia('(max-width: 760px)').matches ? [['image', 'Images…', () => images()], ['settings', 'Settings…', () => void settings()], null] as Parameters<typeof menu>[1] : []),
+  ...(matchMedia('(max-width: 760px)').matches ? [['image', 'Images…', () => images()], ['sync', 'Sync to Roblox…', () => void sync()], ['settings', 'Settings…', () => void settings()], null] as Parameters<typeof menu>[1] : []),
   ['edit', 'Rename…', async () => { const to = await prompt('Rename file', app.name, 'Rename'); if (to && to !== app.name) await attempt(async () => { await settled(); await opened(ask('rename', { name: app.name, to })) }) }],
   ['content_copy', 'Duplicate', () => attempt(async () => { await settled(); await opened(ask('duplicate', { name: app.name })) })],
   null,
@@ -138,7 +139,7 @@ addEventListener('paste', e => { if (typing(e) || document.querySelector('dialog
 
 // MARK: images and agents
 
-$('images').onclick = () => images(); $('settings').onclick = () => void settings()
+$('images').onclick = () => images(); $('settings').onclick = () => void settings(); $('sync').onclick = () => void sync()
 /** Files dropped or pasted on the canvas, each as an ImageLabel no bigger than a third of the screen. */
 async function dropped(files: File[]) {
   const ps = await bring(files); if (!ps.length) return toast('Drop PNG or JPEG images')
@@ -155,6 +156,7 @@ const jobs = new Map<string, AbortController>()
 async function work(m: any): Promise<unknown> {
   if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined)); return r }
   if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
+  if (m.kind === 'approvesync') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveSync(m, c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)
 }
 setOnOther(m => {

@@ -3,7 +3,7 @@
 An editor for Roblox UI that runs on your own computer: design in the browser, with your own AI agent if you like, and
 send it to Roblox. The document is a tree of real Roblox instances with real property names, so nothing is converted on the way out.
 
-The editor, components and styles, agent tools, image generation and image upload work. Syncing packages and places comes next.
+The editor, components and styles, agent tools, image generation, image upload and syncing to Roblox work.
 
 ## Use it
 
@@ -23,6 +23,17 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
 - **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Roblox images can't be changed, so new art gets a new id.
 
+## Sync
+
+**Sync**, at the top, sends the file to Roblox without exporting it.
+
+- **Place:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
+- **Packages:** each screen becomes a package, and a new version of it when it changes. Insert it once in Studio; with AutoUpdate on, copies you have not changed update when the place is opened there.
+
+A sync makes the screen anew, so properties changed in Studio go back to what the file says. What you add there stays: scripts, sounds, extra elements, attributes and tags, also when the element they are on was renamed or moved in the editor. It stops and asks before anything would be lost, before it replaces a screen that did not come from the file, and when Roblox has an older place than the last sync left. An object value that points at an element has to be set again.
+
+The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. Where a file goes is kept in `Sync.json` next to your files, so a duplicate starts with no place and no packages.
+
 ## Agents
 
 Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads.
@@ -37,7 +48,7 @@ The second one is for ChatGPT, through Codex. The ChatGPT website can't reach to
 Every `apply_edits` call is one undo step. Screenshots come with a list of what is wrong: text that doesn't fit or runs into something, things cut off, under a notch or under Roblox's buttons, and buttons too small to tap.
 
 Settings (the gear) holds the rest:
-- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading unless you turn that off.
+- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading or syncing unless you turn that off, and can't publish.
 - **Image generation:** ChatGPT through Codex, or an OpenAI API key.
 
 Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, and never sent to the page or to an agent.
@@ -49,13 +60,14 @@ Not covered: RichText, fonts Studio downloads when needed, and Roblox's top bar 
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
 - `src/core/components.ts`: instances and overrides · `resolve.ts`: the file as it comes out on one screen in one state · `sheet.ts`: the same as a StyleSheet
 - `src/core/agent.ts`: what an agent says, made into edits · `review.ts`: the list of problems
-- `src/server/`: files, images, Roblox, and the agent tools (`tools.ts`, `instructions.ts`)
+- `src/server/`: files, images, Roblox, syncing (`sync.ts`, with its script in `src/core/sync.ts`), and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
 - `spike/scenes.ts`: the test screens
 
 ## Does the preview match Studio?
 
-    npm test                      # layout against numbers recorded from Studio, and an agent session with a stand-in for Roblox
+    npm test                      # layout against numbers recorded from Studio, and an agent session and a sync with a stand-in for Roblox
+    node spike/sync-studio.ts <open file>   # the sync script in a real Studio, on folders of its own
     node spike/make-place.ts      # then open spike/out/fidelity.rbxlx in Studio
     node scripts/capture.ts       # rectangles, properties and pictures from Studio (--rebuild tests the Luau export)
     node scripts/fidelity.ts      # the same screens in Chrome, compared
@@ -89,4 +101,4 @@ Results, Dec 30 2026, with a key that has only assets read and write:
 - **Image:** works, 2 s, asset ID usable at once. An image can't be updated, so changed art gets a new ID.
 - **Package:** a .rbxmx we wrote ourselves uploads as a Model in 2 s, and loads in Studio whole (`spike/roundtrip.ts`). Uploading again
   to the same ID makes version 2, though the usage guide says only .fbx can be updated.
-- **Place:** not run. Needs a key with Luau execution and an empty test place.
+- **Place:** the script was run in a real Studio, all but its last step, the save. Not yet run on Roblox: that needs a key with Luau execution and an empty test place. To find out there: whether a task opens the place as last saved or as last published.

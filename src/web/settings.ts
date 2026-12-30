@@ -23,7 +23,7 @@ export async function settings() {
         ...(s.agents ? [line('Claude Code: run this in a terminal', `claude mcp add --transport http --scope user roblox-ui-web ${at}`), line('ChatGPT, through Codex: run this in a terminal', `codex mcp add roblox-ui-web --url ${at}`), line('Any other agent: add this as an HTTP MCP server', at),
           el('p', { className: 'note', textContent: s.agentAt ? `An agent was last here ${ago(s.agentAt)}.` : 'Start a new session after adding it. The ChatGPT website can’t reach tools on your computer; Codex can.' })] : [])),
       el('section', {}, el('h3', { textContent: 'Roblox' }), said(s.roblox.ready, s.roblox.note), el('label', { className: 'stack' }, 'Open Cloud API key', secret(s.has.roblox, 'robloxKey', 'Roblox API key')), ...(s.keyFile ? [el('small', { textContent: `Read from ${s.keyFile}` })] : []),
-        el('label', { className: 'stack' }, 'Upload for a group (its ID)', group), check(s.uploads, 'Let agents upload images without asking me', 'uploads')),
+        el('label', { className: 'stack' }, 'Upload for a group (its ID)', group), check(s.uploads, 'Let agents upload images without asking me', 'uploads'), check(s.syncs, 'Let agents sync without asking me', 'syncs')),
       el('section', {}, el('h3', { textContent: 'Image generation' }), el('label', { className: 'stack' }, 'Generate with', by), said(s.maker.chatgpt.ready, `ChatGPT: ${s.maker.chatgpt.note}`), el('label', { className: 'stack' }, 'OpenAI API key', secret(s.has.openai, 'openaiKey', 'OpenAI API key')), said(s.maker.openai.ready, s.maker.openai.note)))
   }
   d.append(el('h2', { textContent: 'Settings' }), body, el('menu', {}, button('Done', '', () => d.close())))

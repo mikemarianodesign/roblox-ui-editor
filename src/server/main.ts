@@ -13,13 +13,14 @@ import { Jobs, Page } from './page.ts'
 import { keyInfo } from './roblox.ts'
 import { Settings } from './settings.ts'
 import { Store } from './store.ts'
+import { Sync } from './sync.ts'
 import { tools } from './tools.ts'
 import { Work } from './work.ts'
 
 const PORT = Number(process.env.RBXUI_PORT ?? 47620), root = fileURLToPath(new URL('../..', import.meta.url))
 const CONTENT = process.env.RBX_CONTENT ?? '/Applications/RobloxStudio.app/Contents/Resources/content'
 const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs()
-const library = new Library(store.folder, () => page.tell({ type: 'images' })), work = new Work(store, library, settings)
+const library = new Library(store.folder, () => page.tell({ type: 'images' })), work = new Work(store, library, settings), sync = new Sync(work)
 store.listen(e => page.tell(e))
 let agentAt = 0
 
@@ -71,11 +72,12 @@ const body = (req: IncomingMessage) => new Promise<any>((ok, no) => {
 })
 const does: Record<string, (b: any) => unknown> = {
   edit: b => store.edit(b.name, b.edits), undo: b => store.undo(b.name), redo: b => store.redo(b.name),
-  create: b => store.create(b.name, b.doc), duplicate: b => store.duplicate(b.name), rename: b => store.rename(b.name, b.to), trash: b => { store.trash(b.name); return {} },
+  create: b => store.create(b.name, b.doc), duplicate: b => store.duplicate(b.name), rename: b => { const s = store.rename(b.name, b.to); sync.renamed(b.name, s.name); return s }, trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
   showing: b => { store.read(b.name); page.showing = b.name; return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },
   import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
   make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, shape: b.shape, size: b.clear ? 512 : 1024 }), upload: b => work.upload(b.ids),
+  syncto: b => sync.choose(b.name, String(b.place ?? '')), syncplace: b => sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => sync.packages(b.name, b.screens),
 }
 /** Agents. Each request stands alone: the files are what is remembered. */
 async function agents(req: IncomingMessage, res: ServerResponse) {
@@ -83,7 +85,7 @@ async function agents(req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') return no(405, 'POST only')
   if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Web, under Settings')
   agentAt = Date.now()
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, page, jobs, fonts)
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, fonts)
   res.on('close', () => { void transport.close(); void mcp.close() })
   try { await mcp.connect(transport as any); await transport.handleRequest(req, res) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
 }
@@ -96,6 +98,7 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
       if (what === 'fonts') return send(fonts())
       if (what === 'image') { const id = q.get('id') ?? ''; if (!/^\d{1,20}$/.test(id)) throw new Error('Not an asset id'); return void res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600' }).end(await picture(id)) }
       if (what === 'images') return send(await library_())
+      if (what === 'sync') return send(await sync.state(q.get('name') ?? ''))
       if (what === 'settings') return send(await choices())
       if (what === 'picture') { const id = q.get('id') ?? '', p = library.get(id); return void res.writeHead(200, { 'content-type': p.ext === 'png' ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' }).end(library.read(id)) }
       if (what === 'events') {

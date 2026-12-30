@@ -20,4 +20,6 @@ Images: generate_image makes one with the person's own ChatGPT or OpenAI account
 
 upload_images puts images on the person's Roblox account and gives each an asset id. It is public to Roblox and moderated, and cannot be undone here, so do it when they ask for it or when they want to export. They are asked in the browser unless they turned that off. If they say no, leave it. Files keep the local reference; the ids are filled in on export.
 
+sync sends a file to Roblox without Studio: into the place the person chose for it, or as packages. Do it when they ask for it. Saving in a place is not live until they publish it, which only they can do.
+
 Slow work answers with a job id: call job_status until it is done.`

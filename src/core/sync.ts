@@ -1,0 +1,134 @@
+// The script Roblox runs to put screens in a place. Nothing is changed for good until its last step saves, so all that
+// could go wrong is looked at first. A screen is known by a mark on it, not by its name. What was added to it in Studio
+// (scripts, sounds, attributes, tags) moves over to the new one.
+
+import type { Doc } from './edits.ts'
+import { slim } from './components.ts'
+import { luaString, toLuau } from './export.ts'
+import { CLASSES } from './model.ts'
+import { compile, type Piece } from './sheet.ts'
+
+export interface Ask { doc: Doc; /** The file's own mark. */ key: string; /** This sync's number, and the last one's. */ rev: number; last: number; publish: boolean; /** Go on in spite of what it warned about. */ anyway: boolean }
+export interface Trouble { /** The place Roblox opened is older than the last sync. */ stale: boolean; /** Screens with the same name that did not come from this file. */ replace: string[]; /** Added in Studio to an element that is gone. */ lost: string[] }
+export type Done = { ok: true; added: string[]; updated: string[]; /** Things from Studio that were carried over. */ kept: number; /** From this file, but not in it any more. */ left: string[]; version: number } | ({ ok: false } & Trouble)
+
+/** Where each instance is, by its names, and which element that is with the tags it was given. The script walks the same way. */
+export function parts(root: Piece): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  const go = (p: Piece, path: string) => {
+    out[path] = [p.id ?? `=${path}`, ...p.tags]; const seen = new Map<string, number>()
+    for (const c of p.children) { const n = (seen.get(c.name) ?? 0) + 1; seen.set(c.name, n); go(c, `${path && `${path}\n`}${c.name}${n > 1 ? `\t${n}` : ''}`) }
+  }
+  go(root, ''); return out
+}
+
+export function placeScript(a: Ask): string {
+  if (!a.doc.screens.length) throw new Error('There is no screen to sync')
+  const made = a.doc.screens.map(s => { const one = slim(a.doc, [s]); return `{id=${luaString(s.id!)},parts=${luaString(JSON.stringify(parts(compile(one)[0]!)))},make=function()\n${toLuau(one)}end}` })
+  return `local KEY,REV,LAST,PUBLISH,ANYWAY=${luaString(a.key)},${a.rev},${a.last},${a.publish},${a.anyway}
+local KNOWN={${[...Object.keys(CLASSES), 'StyleSheet', 'StyleRule', 'StyleLink', 'StyleQuery'].map(c => `${c}=true`)}}
+local MADE={
+${made.join(',\n')}
+}
+${BODY}`
+}
+
+const BODY = `local Http=game:GetService("HttpService")
+local StarterGui=game:GetService("StarterGui")
+local MARK,PARTS="UIWebSync","UIWebParts"
+local function json(i,name)
+	local v=i:GetAttribute(name)
+	if type(v)~="string" then return nil end
+	local ok,r=pcall(Http.JSONDecode,Http,v)
+	return ok and type(r)=="table" and r or nil
+end
+local function eachChild(i,path,f)
+	local seen={}
+	for _,c in i:GetChildren() do
+		local n=(seen[c.Name] or 0)+1
+		seen[c.Name]=n
+		f(c,(path=="" and "" or path.."\\n")..c.Name..(n>1 and "\\t"..n or ""))
+	end
+end
+
+local mine,newest={},0
+for _,root in {StarterGui,game:GetService("ReplicatedStorage"),game:GetService("ServerStorage")} do
+	for _,i in root:GetDescendants() do
+		if i:IsA("ScreenGui") then
+			local m=json(i,MARK)
+			if m and m.key==KEY then
+				mine[m.id]=mine[m.id] or i
+				newest=math.max(newest,m.rev or 0)
+			end
+		end
+	end
+end
+
+local out={ok=true,added={},updated={},kept=0,left={},version=0}
+local bad={ok=false,stale=newest<LAST,replace={},lost={}}
+local jobs,known,taken={},{},{}
+for _,m in MADE do
+	known[m.id]=true
+	local old=mine[m.id]
+	if not old then
+		for _,c in StarterGui:GetChildren() do
+			if c:IsA("ScreenGui") and not taken[c] and c.Name==m.make().Name then
+				local k=json(c,MARK)
+				-- One of this file's other screens keeps its place.
+				if not (k and k.key==KEY) then old=c taken[c]=true table.insert(bad.replace,c.Name) break end
+			end
+		end
+	end
+	table.insert(jobs,{m=m,old=old,mark=old and mine[m.id]==old})
+end
+for id,i in mine do if not known[id] then table.insert(out.left,i.Name) end end
+
+for _,j in jobs do
+	local ui=j.m.make()
+	local now=Http:JSONDecode(j.m.parts)
+	local byId,byPath={}, {}
+	local function learn(i,path)
+		byPath[path]=i
+		if now[path] then byId[now[path][1]]=i end
+		eachChild(i,path,learn)
+	end
+	learn(ui,"")
+	j.ui,j.moves=ui,{}
+	local was=j.mark and json(j.old,PARTS)
+	local function carry(i,path)
+		local p=was and was[path]
+		local to
+		if p then to=byId[p[1]] else to=byPath[path] end
+		if path=="" then to=ui end
+		if to and not i:IsA("StyleSheet") then
+			for k,v in i:GetAttributes() do
+				if k~=MARK and k~=PARTS and to:GetAttribute(k)==nil then to:SetAttribute(k,v) end
+			end
+			if p then for _,t in i:GetTags() do if not table.find(p,t,2) then to:AddTag(t) end end end
+		end
+		eachChild(i,path,function(c,at)
+			local ours
+			if was then ours=was[at]~=nil else ours=KNOWN[c.ClassName]==true end
+			if ours then carry(c,at)
+			elseif to and c:IsA("UIComponent") and to:FindFirstChildOfClass(c.ClassName) then return
+			elseif to then table.insert(j.moves,{c,to})
+			else table.insert(bad.lost,c.ClassName.." "..c:GetFullName()) end
+		end)
+	end
+	if j.old then carry(j.old,"") end
+end
+if not ANYWAY and (bad.stale or #bad.replace>0 or #bad.lost>0) then return bad end
+
+for _,j in jobs do
+	for _,v in j.moves do v[1].Parent=v[2] out.kept+=1 end
+	j.ui:SetAttribute(MARK,Http:JSONEncode({key=KEY,id=j.m.id,rev=REV}))
+	j.ui:SetAttribute(PARTS,j.m.parts)
+	local home=StarterGui
+	if j.old then home=j.old.Parent j.old:Destroy() end
+	j.ui.Parent=home
+	table.insert(j.old and out.updated or out.added,j.ui.Name)
+end
+game:GetService("AssetService"):SavePlaceAsync({SaveWithoutPublish=not PUBLISH})
+out.version=game.PlaceVersion
+return out
+`

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import type { Doc } from '../src/core/edits.ts'
+import { compile } from '../src/core/sheet.ts'
+import { parts, placeScript } from '../src/core/sync.ts'
+import { standIn } from './stand-in.ts'
+
+const doc = (): Doc => ({ version: 1, styles: [{ class: 'Frame', id: 'st', name: 'Card', props: { BackgroundColor3: '#102030' } }], screens: [{ class: 'ScreenGui', id: 's', name: 'Hud', children: [{ class: 'Frame', id: 'a', name: 'Row', styles: ['st'] }, { class: 'Frame', id: 'b', name: 'Row', children: [{ class: 'TextLabel', id: 't', name: 'T', props: { Text: ']] "quoted" \n' } }] }] }] })
+
+test('every instance is known by where it is, twins too', () => {
+  const p = parts(compile(doc())[0]!)
+  assert.deepEqual(p[''], ['s']); assert.deepEqual(p['Row'], ['a', 'Card']); assert.deepEqual(p['Row\t2'], ['b']); assert.deepEqual(p['Row\t2\nT'], ['t']); assert.deepEqual(p['Styles'], ['=Styles'])
+})
+test('the script saves without publishing unless told to, and says so once', () => {
+  const s = placeScript({ doc: doc(), key: 'k', rev: 2, last: 1, publish: false, anyway: false })
+  assert.match(s, /^local KEY,REV,LAST,PUBLISH,ANYWAY="k",2,1,false,false\n/); assert.equal(s.match(/SavePlaceAsync/g)!.length, 1); assert.ok(s.indexOf('return bad') < s.indexOf('SavePlaceAsync')); assert.throws(() => placeScript({ doc: { version: 1, screens: [] }, key: 'k', rev: 1, last: 0, publish: false, anyway: false }), /no screen/)
+})
+test('a file goes to its place and to packages, and only its own', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-sync-')), roblox = await standIn(); process.env.RBXUI_ROBLOX_API = `http://127.0.0.1:${roblox.port}`; process.env.ROBLOX_API_KEY = 'k'.repeat(60)
+  t.after(() => { store.flush(); roblox.close(); rmSync(dir, { recursive: true, force: true }) })
+  const [{ Sync }, { Work }, { Store }, { Library }, { Settings }] = await Promise.all([import('../src/server/sync.ts'), import('../src/server/work.ts'), import('../src/server/store.ts'), import('../src/server/library.ts'), import('../src/server/settings.ts')])
+  const store = new Store(dir), settings = new Settings(join(dir, 'settings.json')), work = new Work(store, new Library(dir, () => {}), settings), make = () => new Sync(work); let sync = make()
+  store.create('Game', doc()); const go = { publish: false, anyway: false }, rev = () => Number(/^local [^=]*="[^"]*",(\d+)/.exec(roblox.scripts.at(-1)!)![1])
+  await assert.rejects(sync.place('Game', go), /Choose a place/); await assert.rejects(sync.choose('Game', 'hello'), /place ID/); await assert.rejects(sync.choose('Game', '404'), /no place 404/)
+  let st = await sync.choose('Game', 'https://create.roblox.com/dashboard/creations/experiences/5/places/123/configure'); assert.deepEqual([st.place!.place, st.place!.universe, st.place!.name, st.place!.same], ['123', '5', 'Hat Game', false])
+
+  roblox.next.push({ ok: false, stale: false, replace: ['Hud'], lost: [] })
+  assert.deepEqual(await sync.place('Game', go), { trouble: { stale: false, replace: ['Hud'], lost: [] } }); assert.equal((await sync.state('Game')).place!.same, false, 'nothing was saved')
+  const r = await sync.place('Game', { publish: false, anyway: true }); assert.ok('done' in r && r.done.updated[0] === 'Hud'); assert.equal(rev(), 1); assert.match(roblox.scripts.at(-1)!, /,true\n/)
+  assert.equal((await sync.state('Game')).place!.same, true); sync = make(); assert.equal((await sync.state('Game')).place!.same, true, 'kept over a restart')
+  store.edit('Game', [{ op: 'set', id: 'a', props: { Visible: false } }]); assert.equal((await sync.state('Game')).place!.same, false)
+  roblox.next.push('An active Team Create session'); await assert.rejects(sync.place('Game', go), /Team Create/)
+  const two = [sync.place('Game', go), sync.place('Game', go)]; await assert.rejects(two[1]!, /already/); await two[0]; assert.equal(rev(), 2, 'the one that failed does not count')
+
+  assert.deepEqual(await sync.packages('Game'), [{ name: 'Hud', id: '9000', version: '1', made: true }]); assert.match((await sync.packages('Game'))[0]!.same ? 'same' : '', /same/)
+  store.edit('Game', [{ op: 'set', id: 'a', props: { Visible: true } }]); assert.equal((await sync.packages('Game'))[0]!.version, '2'); assert.deepEqual(roblox.packages.map(p => [p.method, p.asset]), [['POST', undefined], ['PATCH', '9000']])
+
+  store.duplicate('Game'); assert.deepEqual(await sync.state('Game copy').then(s => [s.place, s.packages[0]!.id]), [null, undefined], 'a copy has its own')
+  store.rename('Game', 'Best'); sync.renamed('Game', 'Best'); assert.equal((await sync.state('Best')).place!.place, '123'); assert.ok(!readFileSync(join(dir, 'Sync.json'), 'utf8').includes('"Game"'))
+  store.edit('Best', [{ op: 'add', parent: 's', node: { class: 'ImageLabel', id: 'i', name: 'I', props: { Image: 'local://aaaaaaaaaaaa' } } }]); const n = roblox.scripts.length; await assert.rejects(sync.place('Best', go), /not on Roblox yet/); assert.equal(roblox.scripts.length, n)
+  roblox.scopes = [{ name: 'asset', operations: ['read', 'write'] }]; const { keyInfo } = await import('../src/server/roblox.ts'); await keyInfo(settings, true); await assert.rejects(sync.place('Best', go), /luau-execution-sessions/)
+})
