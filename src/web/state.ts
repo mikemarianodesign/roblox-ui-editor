@@ -11,7 +11,7 @@ import { matching, resolve, settledStyle, staged, stylesOf, variants, type Look 
 import { toast } from './ui.ts'
 
 interface Snapshot { name: string; doc: Doc; rev: number; canUndo: boolean; canRedo: boolean }
-const saved = (k: string, or: string) => localStorage.getItem(`rbxui.${k}`) ?? or
+export const saved = (k: string, or: string) => localStorage.getItem(`rbxui.${k}`) ?? or
 export const keep = (k: string, v: string) => localStorage.setItem(`rbxui.${k}`, v)
 
 export const app = {

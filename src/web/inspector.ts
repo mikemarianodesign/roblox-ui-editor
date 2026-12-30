@@ -11,7 +11,7 @@ import { icon, iconButton } from './icons.ts'
 import { assetOf, chooser, imageOf } from './images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
-import { app, ask, chosen, commit, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, screens, select, styleOf, watch, where, whole, written } from './state.ts'
+import { app, ask, chosen, commit, keep, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, saved, screens, select, styleOf, watch, where, whole, written } from './state.ts'
 import { $, attempt, el, menu, toast } from './ui.ts'
 import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
 
@@ -49,7 +49,19 @@ function putPart(t: Target, k: string, i: number, v: number) {
 
 const div = (cls: string, ...kids: (Node_ | string | null | false | undefined)[]) => el('div', { className: cls }, ...kids.filter((k): k is Node_ | string => !!k))
 type Node_ = globalThis.Node
-function section(title: string, kids: (HTMLElement | null | false)[], ...actions: HTMLElement[]) { return el('section', {}, el('h3', {}, el('span', { textContent: title }), ...actions), ...kids.filter((k): k is HTMLElement => !!k)) }
+/** The sections that are collapsed, by title, whatever is selected. */
+const folded = new Set<string>(JSON.parse(saved('folded', '[]')))
+function section(title: string, kids: (HTMLElement | null | false)[], ...actions: HTMLElement[]) {
+  const rest = kids.filter((k): k is HTMLElement => !!k), name = el('span', { textContent: title })
+  if (!rest.length) { for (const a of actions) a.addEventListener('click', () => fold(title, false), true); return el('section', {}, el('h3', {}, name, ...actions)) }
+  const head = el('button', { type: 'button', className: 'heading' }, icon('keyboard_arrow_right'), name), out = el('section', {}, el('h3', {}, head, ...actions), ...rest)
+  const mark = () => { const shut = folded.has(title); out.classList.toggle('folded', shut); head.ariaExpanded = String(!shut) }
+  head.onclick = () => { fold(title, !folded.has(title)); mark() }
+  // What a header button adds is in the section, so show it.
+  for (const a of actions) a.addEventListener('click', () => { fold(title, false); mark() }, true)
+  mark(); return out
+}
+const fold = (title: string, shut: boolean) => { shut ? folded.add(title) : folded.delete(title); keep('folded', JSON.stringify([...folded])) }
 const field = (name: string, ...c: HTMLElement[]) => { const f = div('field', el('span', { textContent: name, title: name }), c.length === 1 ? c[0]! : div('pair', ...c)); for (const i of f.querySelectorAll('input, select')) i.ariaLabel ??= name; return f }
 
 const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d
