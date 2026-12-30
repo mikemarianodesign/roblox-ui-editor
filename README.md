@@ -72,7 +72,7 @@ Measured for the editor, Dec 30 2026 (scripts in `spike/`):
 - 189 of 189 rectangles, 40 of 40 text sizes and 1158 of 1158 properties match, over five screens opened from an exported .rbxlx. The fifth has scrolling frames, text boxes and elements left at their defaults.
 - The default font, LegacyArial, is drawn 1.5 times its TextSize.
 - In a running game scroll bars are partly see-through and content is cut off beside them, even with the inset at None. Studio's edit view shows no bars.
-- With SafeAreaCompatibility at FullscreenExtension, the background of a full-size child reaches the edge of the screen, past the safe area. Its children don't.
+- With SafeAreaCompatibility at FullscreenExtension, the background of a full-size child reaches the edge of the screen, past the safe area. Its children don't. In a running game this is so for ScreenInsets DeviceSafeInsets only; with CoreUISafeInsets (the default) an overlay has to be larger than the screen, such as Size {1, 400}, {1, 400} from the middle.
 - Roblox's top bar is 58 px high. Its buttons reach 164 px along.
 
 Styles, measured the same day (`node scripts/styles-proof.ts <folder>`, and the editor's own export in a playtest):

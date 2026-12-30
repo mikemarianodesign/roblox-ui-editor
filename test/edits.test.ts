@@ -56,7 +56,7 @@ test('scrolling frames size their canvas as Studio does', () => {
 test('a screen keeps clear of what its ScreenInsets say', () => {
   const p = DEVICES[0]!, r = (how: string) => { const b = layoutScreen({ class: 'ScreenGui', props: { ScreenInsets: how }, children: [f('a', [], { Size: [1, 0, 1, 0] })] }, p.w, p.h, p.land, () => []); return [[b.x, b.y, b.w, b.h], b.children[0]!.bleed?.w] }
   assert.deepEqual(r('None'), [[0, 0, 874, 402], undefined]); assert.deepEqual(r('DeviceSafeInsets'), [[62, 0, 750, 402], 874])
-  assert.deepEqual(r('CoreUISafeInsets'), [[62, 58, 750, 344], 874]); assert.deepEqual(r('TopbarSafeInsets'), [[226, 0, 586, 58], undefined])
+  assert.deepEqual(r('CoreUISafeInsets'), [[62, 58, 750, 344], undefined]); assert.deepEqual(r('TopbarSafeInsets'), [[226, 0, 586, 58], undefined])
 })
 test('files are kept, undone, renamed and trashed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rbxui-')), s = new Store(dir)

@@ -203,7 +203,8 @@ export function screenArea(how: string, w: number, h: number, i: Insets): Area {
 }
 export function layoutScreen(screen: Node, w: number, h: number, insets: Insets, measure: Measure): Box {
   const how = get<string>(screen, 'ScreenInsets'), box = place(screen, screenArea(how, w, h, insets), measure)
-  if (how !== 'None' && how !== 'TopbarSafeInsets' && get(screen, 'SafeAreaCompatibility') !== 'None')
+  // Not with CoreUISafeInsets, though Studio's edit view, which has no top bar, makes it look so.
+  if (how === 'DeviceSafeInsets' && get(screen, 'SafeAreaCompatibility') !== 'None')
     for (const c of box.children) if (!prop(c.node, 'Rotation', 0) && c.x <= box.x + 0.5 && c.y <= box.y + 0.5 && c.x + c.w >= box.x + box.w - 0.5 && c.y + c.h >= box.y + box.h - 0.5) c.bleed = { x: 0, y: 0, w, h }
   return box
 }
