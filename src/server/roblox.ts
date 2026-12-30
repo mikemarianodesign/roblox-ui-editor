@@ -74,21 +74,25 @@ export async function pack(s: Settings, name: string, file: string, asset?: stri
 
 export interface Place { place: string; universe: string; name: string }
 /** The place behind an id or an address from the Creator Dashboard or roblox.com. Only the id is sent. */
-export async function findPlace(said: string): Promise<Place> {
+export async function findPlace(said: string, s: Settings): Promise<Place> {
   const t = said.trim(), place = /^\d{1,20}$/.test(t) ? t : /(?:\/places\/|\/games\/|[?&]placeId=)(\d{1,20})/i.exec(t)?.[1]
   if (!place) throw new Error('Give a place ID, or the address of the place')
   const get = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout(15_000) }); return r.ok ? await r.json() as any : null }
   const universe = String((await get(`${API}/universes/v1/places/${place}/universe`).catch(() => { throw new Error('Roblox could not be reached') }))?.universeId ?? ''); if (!/^\d+$/.test(universe)) throw new Error(`Roblox has no place ${place}`)
-  const name = (await get(`${process.env.RBXUI_ROBLOX_API ?? 'https://games.roblox.com'}/v1/games?universeIds=${universe}`).catch(() => null))?.data?.[0]?.name
-  return { place, universe, name: typeof name === 'string' ? name : `Place ${place}` }
+  // The public name of a private experience is hidden, but the owner's key may see it.
+  let key = ''; try { key = s.robloxKey } catch { /* said in the panel */ }
+  const name = key ? (await ask(key, 'GET', `/cloud/v2/universes/${universe}/places/${place}`).catch(() => null))?.displayName : ''
+  return { place, universe, name: typeof name === 'string' && name.trim() ? name : `Place ${place}` }
 }
 
 export const NEEDS = 'the luau-execution-sessions API system with Write, for this experience'
-/** Run a script on the place as it is now, and give back what it returns. */
+/** Run a script on the place as it was last saved, published or not, and give back what it returns. */
 export async function run(s: Settings, p: Place, script: string): Promise<any> {
   const key = s.robloxKey; if (!key) throw new Error((await keyInfo(s)).note)
   if (Buffer.byteLength(script) > 4e6) throw new Error('This file is too large for Roblox to take at once (4 MB)')
-  const t = await ask(key, 'POST', `/cloud/v2/universes/${p.universe}/places/${p.place}/luau-execution-session-tasks`, { script, timeout: '120s' }, NEEDS)
+  // Named by its number, so a save never goes on top of an older one.
+  const newest = String((await ask(key, 'GET', `/assets/v1/assets/${p.place}`)).revisionId ?? ''); if (!/^\d+$/.test(newest)) throw new Error('Roblox did not say which version of the place is the newest')
+  const t = await ask(key, 'POST', `/cloud/v2/universes/${p.universe}/places/${p.place}/versions/${newest}/luau-execution-session-tasks`, { script, timeout: '120s' }, NEEDS)
   if (!/^universes\/\d+\/places\/\d+\/[\w/-]+$/.test(t.path ?? '')) throw new Error('Roblox did not start the script')
   for (let i = 0; i < 75; i++) {
     await wait(i < 5 ? 1000 : 2000); const j = await ask(key, 'GET', `/cloud/v2/${t.path}`, undefined, NEEDS)

@@ -101,4 +101,4 @@ Results, Dec 30 2026, with a key that has only assets read and write:
 - **Image:** works, 2 s, asset ID usable at once. An image can't be updated, so changed art gets a new ID.
 - **Package:** a .rbxmx we wrote ourselves uploads as a Model in 2 s, and loads in Studio whole (`spike/roundtrip.ts`). Uploading again
   to the same ID makes version 2, though the usage guide says only .fbx can be updated.
-- **Place:** the script was run in a real Studio, all but its last step, the save. Not yet run on Roblox: that needs a key with Luau execution and an empty test place. To find out there: whether a task opens the place as last saved or as last published.
+- **Place:** the script was run in a real Studio, all but its last step, the save. On Roblox it starts and reads the place; the save itself is not yet tested. Scripts run on the newest saved version by number. An open Team Create session does block the save. To find out: Roblox adds PlayerModule and RbxCharacterSounds to StarterPlayer when a task starts, and a save may write them into the place.

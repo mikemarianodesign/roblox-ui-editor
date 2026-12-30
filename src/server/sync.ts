@@ -52,7 +52,7 @@ export class Sync {
   async choose(name: string, said: string): Promise<State> {
     this.work.store.read(name)
     if (!said.trim()) { const l = this.link(name); delete l.place; this.save(); return this.state(name) }
-    const p = await findPlace(said), l = this.link(name)
+    const p = await findPlace(said, this.work.settings), l = this.link(name)
     if (l.place?.place !== p.place) l.place = { ...p, rev: 0 }; else Object.assign(l.place, p)
     this.save(); return this.state(name)
   }

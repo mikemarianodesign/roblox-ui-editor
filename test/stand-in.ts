@@ -10,10 +10,11 @@ export async function standIn(port = 0): Promise<StandIn> {
       const send = (v: object, code = 200) => r.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v)), body = Buffer.concat(b).toString('utf8'), u = q.url!
       if (u.endsWith('/introspect')) return send({ name: 'Test key', authorizedUserId: 77, enabled: true, expired: false, scopes: me.scopes })
       if (/^\/universes\/v1\/places\/\d+\/universe$/.test(u)) return send({ universeId: u.includes('/404/') ? null : 5 })
-      if (u.startsWith('/v1/games')) return send({ data: [{ name: 'Hat Game' }] })
       if (!q.headers['x-api-key']) return send({ message: 'no key' }, 401)
-      if (/luau-execution-session-tasks$/.test(u) && q.method === 'POST') { me.scripts.push(JSON.parse(body).script); return send({ path: `${u.slice('/cloud/v2/'.length).replace(/\/luau.*/, '')}/versions/3/luau-execution-sessions/a-1/tasks/b-${me.scripts.length}`, state: 'PROCESSING' }) }
+      if (/luau-execution-session-tasks$/.test(u) && q.method === 'POST') { me.scripts.push(JSON.parse(body).script); return send({ path: `${u.slice('/cloud/v2/'.length).replace(/\/luau.*/, '')}/luau-execution-sessions/a-1/tasks/b-${me.scripts.length}`, state: 'PROCESSING' }) }
       if (/\/tasks\/b-\d+$/.test(u)) { const v = me.next.shift() ?? { ok: true, added: [], updated: ['Hud'], kept: 0, left: [], version: 4 }; return send(typeof v === 'string' ? { state: 'FAILED', error: { code: 'SCRIPT_ERROR', message: v } } : { state: 'COMPLETE', output: { results: [v] } }) }
+      if (/^\/cloud\/v2\/universes\/5\/places\/\d+$/.test(u)) return send({ displayName: 'Hat Game' })
+      if (q.method === 'GET' && /^\/assets\/v1\/assets\/\d+$/.test(u)) return send({ revisionId: '3', assetType: 'Place' })
       const m = /^\/assets\/v1\/assets(?:\/(\d+))?$/.exec(u)
       if (m && q.method !== 'GET') { const id = m[1] ?? String(9000 + assets.size); assets.set(id, (assets.get(id) ?? 0) + 1); me.packages.push({ method: q.method!, ...(m[1] ? { asset: m[1] } : {}), body }); return send({ operationId: `op${id}`, done: false }) }
       const op = /operations\/op(\d+)$/.exec(u); if (op) return send({ done: true, response: { assetId: op[1], revisionId: String(assets.get(op[1]!)), moderationResult: { moderationState: 'Approved' } } })
