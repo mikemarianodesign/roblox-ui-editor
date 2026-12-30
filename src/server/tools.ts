@@ -90,9 +90,9 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     if (el && s.doc.styles?.some(x => x.id === el)) throw new Error('A style has no looks of its own: take an element that has it')
     const only = a.screen ? find(s.doc, a.screen) : null; if (only && only.class !== 'ScreenGui') throw new Error(`${a.screen} is not a ScreenGui`)
     const own = el && !component ? el : null, doc = revealed(s.doc, [...(a.show ?? []), ...(only ? [only.id!] : []), ...(own ? [own] : [])], a.hide ?? [], only?.id ?? own ?? undefined), gone = el ? [] : hidden(doc)
-    const shots = await page.ask<{ png: string; problems: string[]; note: string }[]>('shot', { doc, devices, element: el, component: component ?? null, state: a.state ?? null, guides: a.guides ?? !a.element }, 45)
+    const shots = await page.ask<{ png: string; problems: string[]; note: string; more?: string[] }[]>('shot', { doc, devices, element: el, component: component ?? null, state: a.state ?? null, guides: a.guides ?? !a.element }, 45)
     for (const x of shots) x.problems = grouped(x.problems)
-    return [...(gone.length ? [text(`Hidden here: ${gone.slice(0, 12).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}`), image(x.png)])]
+    return [...(gone.length ? [text(`Hidden here: ${gone.slice(0, 12).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}${x.more?.length ? `\nHas to be scrolled for the rest: ${x.more.slice(0, 8).join(', ')}.` : ''}`), image(x.png)])]
   }, LOOK)
 
   tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)

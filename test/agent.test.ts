@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { edits, find, findAll, hidden, outline, revealed, type Said } from '../src/core/agent.ts'
 import { apply, index, shown, type Doc } from '../src/core/edits.ts'
 import { layoutScreen } from '../src/core/layout.ts'
-import { grouped, review } from '../src/core/review.ts'
+import { grouped, review, scrolls } from '../src/core/review.ts'
 import { GUIDE, instructions } from '../src/server/instructions.ts'
 import type { Node } from '../src/core/model.ts'
 import { resolved, used } from '../src/core/images.ts'
@@ -119,4 +119,9 @@ test('an instance says what is different as it is added, a token takes over a co
     { op: 'add', in: 'List', node: { component: 'Row', name: 'Sound', class: undefined as any, parts: { Value: { Text: '90%', TextColor3: '#aabbcc' } } } }, { op: 'token', name: 'Edge', link: true }]).doc
   const v = find(d, 'Sound/Value'), row = d.components![0]!; assert.equal(v.props!.Text, '90%'); assert.deepEqual(v.props!.TextColor3, { token: 'Edge' }); assert.deepEqual(row.props!.BackgroundColor3, { token: 'Edge' })
   assert.ok(!('TextSize' in row.children![0]!.children![0]!.props!)); assert.ok(!('FontFace' in row.children![0]!.children![0]!.props!)); assert.throws(() => edits(d, [{ op: 'add', in: 'List', node: { component: 'Row', class: undefined as any, parts: { Nope: { Text: 'x' } } } }]), /no element/)
+})
+test('a * leaves out what cannot have the property, and a list says there is more', () => {
+  const r = edits(base(), [{ op: 'set', id: 'List/*', props: { Visible: false } }]).doc; assert.equal(find(r, 'a').props!.Visible, false); assert.equal(find(r, 'l').props!.Visible, undefined)
+  const v = { w: 900, h: 500, insets: { left: 0, right: 0, top: 0, bottom: 0 } } as any, b = layoutScreen({ class: 'ScreenGui', id: 's', children: [{ class: 'ScrollingFrame', id: 'q', name: 'Rows', props: { Size: [0, 200, 0, 100], CanvasSize: [0, 0, 0, 160] } }] }, v.w, v.h, v.insets, () => 9)
+  assert.deepEqual(scrolls([b]), ['Rows #q: 60 px below'])
 })

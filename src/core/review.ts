@@ -62,6 +62,11 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
   for (const r of roots) walk(r, { x: 0, y: 0, w: d.w, h: d.h }, false, false)
   return out
 }
+/** Not wrong, but easy to miss: what a list has further down. */
+export function scrolls(roots: Box[]): string[] {
+  const walk = (b: Box): string[] => { const c = b.canvas, more = c ? ([[c.h - b.h - c.y, 'below'], [c.w - b.w - c.x, 'to the right']] as const).filter(([n]) => n > 1).map(([n, at]) => `${Math.round(n)} px ${at}`) : []; return [...(more.length ? [`${b.node.name ?? b.node.class} #${b.node.id}: ${more.join(' and ')}`] : []), ...b.children.flatMap(walk)] }
+  return roots.flatMap(walk)
+}
 /** The same thing said of many, said once. */
 export function grouped(problems: string[]): string[] {
   const by = new Map<string, string[]>(); for (const p of problems) { const m = /^(.*? #[\w/~-]+): ([\s\S]*)$/.exec(p); if (!m) by.set(p, []); else by.set(m[2]!, [...by.get(m[2]!) ?? [], m[1]!]) }

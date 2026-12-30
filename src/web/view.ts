@@ -1,11 +1,11 @@
 // The canvas: the design on a device, and what is done to it with a pointer.
 
 import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
-import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT } from '../core/layout.ts'
+import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look } from '../core/resolve.ts'
 import { get, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { localId } from '../core/images.ts'
-import { review } from '../core/review.ts'
+import { review, scrolls } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
 import { fontsOf } from '../core/rich.ts'
@@ -443,7 +443,7 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)
   const all = review(roots, { kind: d.kind, ...v }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
-  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}` }
+  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}${roots.length ? `, a ScreenGui has ${[...new Set(roots.map(r => { const q = screenArea(get<string>(r.node, 'ScreenInsets'), v.w, v.h, v.insets); return `${Math.round(q.w)} × ${Math.round(q.h)}` }))].join(' or ')}` : ''}`, more: scrolls(element ? [seen.get(element)!.box] : roots) }
 }
 
 watch(paint)
