@@ -15,7 +15,9 @@ export type Value = string | number | boolean | number[] | FontFace | ColorSeq |
 export type Props = Record<string, Value>
 
 /** What a node sets, by itself and in a variant: "@Short" (a style query), ":Hover" (a GuiState) or "@Short:Hover". */
-export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion; /** The gamepad button that uses this one, from anywhere on the screen. */ shortcut?: string }
+export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion; /** Of a ParticleEmitter2D: when it emits how many at once. */ burst?: Burst; /** The gamepad button that uses this one, from anywhere on the screen. */ shortcut?: string }
+/** `button` is the one that sets it off, if that is not the one it is in. On Open goes by the window that it is in. */
+export interface Burst { on: 'Press' | 'Open'; count: number; button?: string }
 export const DOES = ['Open', 'Close', 'OpenClose', 'Tab', 'Switch', 'Slider'] as const
 /**
  * What an element does when a player uses it. Open, Close, OpenClose and Tab are for a target, a ScreenGui or an element
@@ -37,8 +39,10 @@ export interface Timing { time: number; style?: string; direction?: string; dela
 export interface Motion extends Timing { from: typeof FROM[number]; close?: Timing & { from?: typeof FROM[number] } }
 /** How it comes in, or how it goes. */
 export const going = (m: Motion, open: boolean): Timing & { from: typeof FROM[number] } => { if (!open) return { style: 'Quad', direction: 'In', ...(m.close ?? { time: m.time }), from: m.close?.from ?? m.from }; const { close: _, ...t } = m; return t }
+/** Every element that a layer goes by. */
+export const refs = (l: Layer): string[] => [...REFS.flatMap(k => l.interaction?.[k] ?? []), ...(l.burst?.button !== undefined ? [l.burst.button] : [])]
 /** The same layer, with its references put through `f`. */
-export function relinked<T extends Layer>(l: T, f: (id: string) => string): T { return l.interaction ? { ...l, interaction: { ...l.interaction, ...Object.fromEntries(REFS.flatMap(k => l.interaction![k] === undefined ? [] : [[k, f(l.interaction![k]!)]])) } } : l }
+export function relinked<T extends Layer>(l: T, f: (id: string) => string): T { if (l.burst?.button !== undefined) l = { ...l, burst: { ...l.burst, button: f(l.burst.button) } }; return l.interaction ? { ...l, interaction: { ...l.interaction, ...Object.fromEntries(REFS.flatMap(k => l.interaction![k] === undefined ? [] : [[k, f(l.interaction![k]!)]])) } } : l }
 /** How long styled properties take to change: all of them, and some by themselves. */
 export interface Timings extends Partial<Timing> { props?: Record<string, Timing> }
 /** And when it goes to a state, by ":Hover" and so on. As in the engine, what counts is the state it goes to. */
@@ -47,7 +51,7 @@ export interface Transition extends Timings { when?: Record<string, Timings> }
 export type Glides = Record<string, Timing>
 export function glides(t: Timings | undefined): Glides { const out: Glides = {}; if (!t) return out; if (t.time !== undefined) out['*'] = { time: t.time, ...(t.style ? { style: t.style } : {}), ...(t.direction ? { direction: t.direction } : {}), ...(t.delay ? { delay: t.delay } : {}) }; return Object.assign(out, t.props) }
 /** What changes an element from inside it goes by the element's timing, unless it has its own. */
-export const lent = (n: Node, c: Node): Node => n.transition && !c.transition && isModifier(c) ? { ...c, transition: n.transition } : c
+export const lent = (n: Node, c: Node): Node => n.transition && !c.transition && isModifier(c) && !isEmitter(c) ? { ...c, transition: n.transition } : c
 /** One over another. */
 export function timed(a: Transition | undefined, b: Transition | undefined): Transition | undefined {
   if (!a || !b) return b ?? a
@@ -62,7 +66,7 @@ export interface Node extends Layer {
   /** Only once resolved: this modifier comes from a style. */ styled?: boolean; /** Only once resolved: how long its changes take. */ glides?: Glides; /** Resolved only: a UIScale that gets smaller on :Press. */ shrinks?: boolean
 }
 
-export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'Rect' | `Enum.${string}`
+export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'NumberRange' | 'Rect' | `Enum.${string}`
 
 /** Enum items by value, as the engine numbers them. */
 export const ENUMS: Record<string, Record<string, number>> = {
@@ -97,6 +101,9 @@ export const ENUMS: Record<string, Record<string, number>> = {
   StartCorner: { TopLeft: 0, TopRight: 1, BottomLeft: 2, BottomRight: 3 },
   EasingStyle: { Linear: 0, Sine: 1, Back: 2, Quad: 3, Quart: 4, Quint: 5, Bounce: 6, Elastic: 7, Exponential: 8, Circular: 9, Cubic: 10 },
   EasingDirection: { In: 0, Out: 1, InOut: 2 },
+  ParticleEmitter2DEmissionMode: { Point: 0, BoundingBox: 1 },
+  ParticleFlipbookLayout: { None: 0, Grid2x2: 1, Grid4x4: 2, Grid8x8: 3, Custom: 4 },
+  ParticleFlipbookMode: { Loop: 0, OneShot: 1, PingPong: 2, Random: 3 },
 }
 
 const GUI: Record<string, Kind> = {
@@ -134,11 +141,18 @@ export const CLASSES: Record<string, Record<string, Kind>> = {
   UIAspectRatioConstraint: { AspectRatio: 'float', AspectType: 'Enum.AspectType', DominantAxis: 'Enum.DominantAxis' },
   UISizeConstraint: { MinSize: 'Vector2', MaxSize: 'Vector2' },
   UITextSizeConstraint: { MinTextSize: 'int', MaxTextSize: 'int' },
+  ParticleEmitter2D: {
+    Enabled: 'bool', TextureContent: 'Content', Color: 'ColorSequence', Transparency: 'NumberSequence', Size: 'NumberSequence', Squash: 'NumberSequence', Brightness: 'float', Blend: 'float', LightInfluence: 'float', ZIndex: 'int',
+    Rate: 'float', Lifetime: 'NumberRange', EmissionMode: 'Enum.ParticleEmitter2DEmissionMode', EmissionOffset: 'Vector2', EmissionSpread: 'Vector2', EmissionAngle: 'float', SpreadAngle: 'float',
+    Speed: 'NumberRange', Acceleration: 'Vector2', Drag: 'float', Rotation: 'NumberRange', RotSpeed: 'NumberRange', LockedToParent: 'bool', TimeScale: 'float',
+    FlipbookLayout: 'Enum.ParticleFlipbookLayout', FlipbookSizeX: 'int', FlipbookSizeY: 'int', FlipbookMode: 'Enum.ParticleFlipbookMode', FlipbookFramerate: 'NumberRange', FlipbookStartRandom: 'bool', FlipbookBlendFrames: 'bool',
+  },
 }
 
 /** Each corner by itself, clockwise from the top left. What is not set is CornerRadius. */
 export const CORNERS = ['TopLeftRadius', 'TopRightRadius', 'BottomRightRadius', 'BottomLeftRadius'] as const
-export const isGui = (n: Node) => 'Size' in (CLASSES[n.class] ?? {})
+export const isGui = (n: Node) => 'AnchorPoint' in (CLASSES[n.class] ?? {})
+export const isEmitter = (n: Pick<Node, 'class'>) => n.class === 'ParticleEmitter2D'
 export const isText = (n: Node) => 'TextSize' in (CLASSES[n.class] ?? {})
 export const isImage = (n: Node) => 'ImageColor3' in (CLASSES[n.class] ?? {})
 export const child = (n: Node, cls: string) => n.children?.find(c => c.class === cls)
@@ -162,7 +176,7 @@ export interface When { query?: string; state?: State }
 export function parseWhen(key: string): When | null { const m = /^(?:@([A-Za-z]\w*))?(?::(Hover|Press|Selected|NonInteractable))?$/.exec(key); return m && key ? { ...(m[1] ? { query: m[1] } : {}), ...(m[2] ? { state: m[2] as State } : {}) } : null }
 export const whenKey = (w: When) => `${w.query ? `@${w.query}` : ''}${w.state ? `:${w.state}` : ''}`
 /** What a style, a variant or a token cannot set. */
-export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'TextBox' && k === 'Text' || k === 'Interactable' || k === 'Active' || k === 'Selectable'
+export const fixed = (cls: string, k: string) => cls === 'ScreenGui' || cls === 'ParticleEmitter2D' || cls === 'TextBox' && k === 'Text' || k === 'Interactable' || k === 'Active' || k === 'Selectable'
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num), hex = (v: unknown) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 const seq = (v: unknown, ok: (x: unknown) => boolean) => Array.isArray(v) && v.length >= 2 && v.length <= 20 && v.every((k, i) => Array.isArray(k) && k.length === 2 && num(k[0]) && ok(k[1]) && (i ? k[0] >= v[i - 1][0] : k[0] === 0)) && v.at(-1)[0] === 1
@@ -170,6 +184,7 @@ export function valid(kind: Kind, v: unknown): boolean {
   if (kind.startsWith('Enum.')) return typeof v === 'string' && Object.hasOwn(ENUMS[kind.slice(5)]!, v)
   switch (kind) {
     case 'UDim': case 'Vector2': return nums(v, 2)
+    case 'NumberRange': return nums(v, 2) && (v as number[])[0]! <= (v as number[])[1]!
     case 'UDim2': case 'Rect': return nums(v, 4)
     case 'Color3': return hex(v)
     case 'bool': return typeof v === 'boolean'
@@ -200,6 +215,7 @@ export function unsound(l: Layer, path: string): string[] {
   }
   if (l.shortcut !== undefined && !(SHORTCUTS as readonly string[]).includes(l.shortcut)) bad.push(`${path}: ${JSON.stringify(l.shortcut)} cannot be a shortcut. These can: ${SHORTCUTS.join(', ')}${l.shortcut === 'ButtonA' ? '. A already uses the button that is selected' : ''}`)
   if (m && !(FROM.includes(m.from) && lasts(m, ['from', 'close']) && (m.close === undefined || typeof m.close === 'object' && m.close && lasts(m.close, ['from']) && (m.close.from === undefined || FROM.includes(m.close.from))))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out","delay":0,"close":{"from":"Fade","time":0.15}}, from ${FROM.join(', ')}`)
+  const b = l.burst; if (b && !(['Press', 'Open'].includes(b.on) && Number.isInteger(b.count) && b.count >= 1 && b.count <= 500 && (b.button === undefined || b.on === 'Press' && typeof b.button === 'string') && Object.keys(b).every(k => ['on', 'count', 'button'].includes(k)))) bad.push(`${path}: a burst is {"on":"Press","count":30} or {"on":"Open","count":30}, up to 500 at once, with "button" for a Press of a button that it is not in`)
   const t = l.transition; if (t && !(eases(t, ['when']) && Object.entries(t.when ?? {}).every(([k, x]) => k.startsWith(':') && parseWhen(k) && eases(x)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out","delay":0}, with "props":{"Size":{"time":0.3}} for some by themselves and "when":{":Hover":{"time":0.05}} for going to a state`)
   return bad
 }

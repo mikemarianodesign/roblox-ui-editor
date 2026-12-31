@@ -35,6 +35,8 @@ local function ser(v)
 	if t=="UDim2" then return {num(v.X.Scale),v.X.Offset,num(v.Y.Scale),v.Y.Offset} end
 	if t=="Vector2" then return {num(v.X),num(v.Y)} end
 	if t=="Color3" then return "#"..string.lower(Color3.new(math.clamp(v.R,0,1),math.clamp(v.G,0,1),math.clamp(v.B,0,1)):ToHex()) end
+	if t=="NumberRange" then return {num(v.Min),num(v.Max)} end
+	if t=="Content" then return v.Uri or "" end
 	if t=="Rect" then return {num(v.Min.X),num(v.Min.Y),num(v.Max.X),num(v.Max.Y)} end
 	if t=="EnumItem" then return v.Name end
 	if t=="Font" then return {family=v.Family,weight=v.Weight.Value,italic=v.Style==Enum.FontStyle.Italic} end

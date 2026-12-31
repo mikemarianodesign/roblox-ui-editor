@@ -5,7 +5,10 @@ import { detach, inside } from '../core/components.ts'
 import { malformed } from '../core/rich.ts'
 import { collapse, hint } from '../core/patterns.ts'
 import { parts, target, targets } from '../core/suggest.ts'
-import { FROM, glyphKey, SHORTCUTS, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { along, waits } from '../core/particles.ts'
+import { windows } from '../core/live.ts'
+import { add as addParticles, change as changePreset } from './particles.ts'
+import { FROM, glyphKey, isEmitter, type Burst, SHORTCUTS, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { nearest, type Family } from '../core/fonts.ts'
 import { addModifier, setAll } from './actions.ts'
 import { families, fontButton, loadFamilies, weightOptions } from './fonts.ts'
@@ -15,9 +18,9 @@ import { assetOf, chooser, imageOf, loadImages } from './images.ts'
 import { shown } from '../core/images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
-import { app, ask, chosen, commit, keep, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, saved, screens, select, styleOf, watch, where, whole, written } from './state.ts'
+import { above, app, ask, chosen, commit, keep, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, saved, screens, select, styleOf, watch, where, whole, written } from './state.ts'
 import { $, attempt, button, el, menu, toast } from './ui.ts'
-import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
+import { align, boxOf, imageUrl, kept, picture, restated, tryBurst } from './view.ts'
 
 const panel = $('inspector')
 /** Fields refresh in place; the panel is rebuilt only when it should hold other fields. */
@@ -29,11 +32,11 @@ const timedKeys = (t: Transition | undefined) => t && [t, ...STATES.map(s => t.w
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && [whole(n.id!)?.shortcut, (own(n.id!)?.node.children ?? []).length, inside(n).some(c => glyphKey(c.props?.Image))], n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && [whole(n.id!)?.shortcut, (own(n.id!)?.node.children ?? []).length, inside(n).some(c => glyphKey(c.props?.Image))], n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), isEmitter(m) && [m.name, SEQS.map(k => [get<NumberSeq>(m, k).length, level(m, k)]), when(m), whole(m.id!)?.burst?.button, get(m, 'FlipbookLayout')], child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
-const seqLength = (m: Node) => m.class === 'UIGradient' ? get<ColorSeq>(m, 'Color').length : 0
+const seqLength = (m: Node) => m.class === 'UIGradient' || isEmitter(m) ? get<ColorSeq>(m, 'Color').length : 0
 
 // MARK: what is being edited: one element, several of a kind, or a modifier in one of them
 
@@ -341,7 +344,7 @@ function modifiers(t: Target): HTMLElement[] {
     mod('UICorner', 'UICorner', { CornerRadius: [0, 12] }, m => cornered(m))
     const strokes = mods(n).filter(m => m.class === 'UIStroke' && !m.styled), lent = mods(n).find(m => m.class === 'UIStroke' && m.styled)
     out.push(section('UIStroke', lent ? [el('p', { className: 'about', textContent: 'From its style.' })] : strokes.flatMap(s => { const m: Target = { n: s, ids: [s.id!] }, g = child(s, 'UIGradient'); return [div('stroke', div('pair', color(m, 'Color'), num(m, 'Thickness', { glyph: 'px', tip: 'Thickness', min: 0, max: 100, step: 0.5 })), div('pair', clear(m, 'Transparency'), choice(m, 'LineJoinMode')), text_ && choice(m, 'ApplyStrokeMode', { Contextual: 'Contextual (text)', Border: 'Border' }), field('BorderStrokePosition', choice(m, 'BorderStrokePosition')), field('BorderOffset', udim(m, 'BorderOffset', 0, '↔', 'BorderOffset')), field('StrokeSizingMode', choice(m, 'StrokeSizingMode')), div('pair', num(m, 'ZIndex', { glyph: 'Z', tip: 'ZIndex: higher is in front of the other strokes' }), toggle(m, 'Enabled')), g && el('small', { textContent: 'Has its own UIGradient' }), el('button', { type: 'button', className: 'link', textContent: 'Remove UIStroke', onclick: () => commit([{ op: 'delete', id: s.id! }]) }))] }), plus('Add UIStroke', () => addModifier(n, 'UIStroke', lent?.props ?? { Color: '#ffffff', Thickness: 2, ...(text_ && strokes.length ? { ApplyStrokeMode: 'Border' } : {}) }))))
-    shadowsOf(n, out)
+    shadowsOf(n, out); if (!style) out.push(particles(t))
     mod('UIGradient', 'UIGradient', { Color: [[0, '#ffffff'], [1, '#8a93b8']], Rotation: 90 }, m => gradient(m))
     mod('UIAspectRatioConstraint', 'UIAspectRatioConstraint', { AspectRatio: 1 }, m => [field('AspectRatio', num(m, 'AspectRatio', { min: 0.01, step: 0.05, tip: 'Width ÷ height' })), field('AspectType', choice(m, 'AspectType')), field('DominantAxis', choice(m, 'DominantAxis'))])
     mod('UISizeConstraint', 'UISizeConstraint', {}, m => [field('MinSize', vec(m, 'MinSize', { min: 0 })), field('MaxSize', vec(m, 'MaxSize', { min: 0 }))])
@@ -381,14 +384,75 @@ function layoutOf(t: Target, out: HTMLElement[], minus: (m: Node, tip: string) =
     : [el('small', { textContent: 'CellSize' }), udim(m, 'CellSize', 0, 'W', 'Cell width'), udim(m, 'CellSize', 2, 'H', 'Cell height'), el('small', { textContent: 'CellPadding' }), udim(m, 'CellPadding', 0, '↔', 'Gap across'), udim(m, 'CellPadding', 2, '↕', 'Gap down'), field('FillDirectionMaxCells', num(m, 'FillDirectionMaxCells', { min: 0, tip: '0 = no limit' })), field('StartCorner', choice(m, 'StartCorner'))]), field('SortOrder', choice(m, 'SortOrder'))]))
   void minus
 }
-function gradient(m: Target) {
-  const stops = () => get<ColorSeq>(now(m), 'Color'), alphas = () => get<NumberSeq>(now(m), 'Transparency'), bar = div('ramp')
-  refreshers.push(() => { bar.style.background = `linear-gradient(in srgb-linear 90deg, ${stops().map(([p, c]) => `${c} ${p * 100}%`).join(', ')})` })
+/** The colors along something, each with its place. */
+function ramp(m: Target, space = 'srgb-linear'): (HTMLElement | null)[] {
+  const stops = () => get<ColorSeq>(now(m), 'Color'), bar = div('ramp')
+  refreshers.push(() => { bar.style.background = `linear-gradient(in ${space} 90deg, ${stops().map(([p, c]) => `${c} ${p * 100}%`).join(', ')})` })
   const set = (f: (s: ColorSeq) => void) => { const s = structuredClone(stops()) as ColorSeq; f(s); s.sort((a, b) => a[0] - b[0]); put(m, { Color: s }) }
   const rows = stops().map((_, i) => { const end = i === 0 || i === stops().length - 1, at = end ? el('small', { textContent: i ? 'End' : 'Start' }) : number(() => (stops()[i]?.[0] ?? 0) * 100, v => { const s = stops(); set(x => { x[i]![0] = Math.max(s[i - 1]![0] + 0.001, Math.min(s[i + 1]![0] - 0.001, v / 100)) }) }, { glyph: '%', tip: 'Where along it', min: 0, max: 100 })
     return div('stop', at, swatch(() => stops()[i]?.[1] ?? '#ffffff', v => set(s => { s[i]![1] = v }), `Color ${i + 1}`), end ? null : iconButton('remove', 'Remove color stop', () => set(s => { s.splice(i, 1) }))) })
+  return [bar, ...rows, stops().length < 10 ? el('button', { type: 'button', className: 'link', textContent: 'Add color stop', onclick: () => set(s => { let g = 0; s.forEach((x, i) => { if (i && x[0] - s[i - 1]![0] > s[g + 1]![0] - s[g]![0]) g = i - 1 }); s.splice(g + 1, 0, [(s[g]![0] + s[g + 1]![0]) / 2, s[g]![1]]) }) }) : null]
+}
+function gradient(m: Target) {
+  const alphas = () => get<NumberSeq>(now(m), 'Transparency')
   const fade = (last: boolean) => number(() => (last ? alphas().at(-1) : alphas()[0])![1], v => { const s = structuredClone(alphas()) as NumberSeq; s[last ? s.length - 1 : 0]![1] = v; put(m, { Transparency: s }) }, { glyph: '◐', tip: last ? 'Transparency at the end' : 'Transparency at the start', min: 0, max: 1, step: 0.05 })
-  return [toggle(m, 'Enabled'), field('Type', choice(m, 'Type')), bar, ...rows, stops().length < 10 ? el('button', { type: 'button', className: 'link', textContent: 'Add color stop', onclick: () => set(s => { let g = 0; s.forEach((x, i) => { if (i && x[0] - s[i - 1]![0] > s[g + 1]![0] - s[g]![0]) g = i - 1 }); s.splice(g + 1, 0, [(s[g]![0] + s[g + 1]![0]) / 2, s[g]![1]]) }) }) : null, field('Rotation', num(m, 'Rotation', { glyph: '°' })), field('Scale', num(m, 'Scale', { glyph: '×', min: 0.001, step: 0.05 })), field('TileMode', choice(m, 'TileMode')), field('Transparency', fade(false), fade(true)), field('Offset', vec(m, 'Offset', { step: 0.05 })), el('small', { textContent: 'Multiplies with the element’s color; use white to see it as is.' })]
+  return [toggle(m, 'Enabled'), field('Type', choice(m, 'Type')), ...ramp(m), field('Rotation', num(m, 'Rotation', { glyph: '°' })), field('Scale', num(m, 'Scale', { glyph: '×', min: 0.001, step: 0.05 })), field('TileMode', choice(m, 'TileMode')), field('Transparency', fade(false), fade(true)), field('Offset', vec(m, 'Offset', { step: 0.05 })), el('small', { textContent: 'Multiplies with the element’s color; use white to see it as is.' })]
+}
+
+// MARK: particles
+
+const SEQS = ['Size', 'Transparency', 'Squash'] as const
+/** Those that go from one value to another, or were asked to. */
+const varied = new Set<string>()
+const level = (n: Node, k: string) => { const s = get<NumberSeq>(n, k), id = `${n.id} ${k}`; if (s.length > 2 || s[0]![1] !== s[1]![1]) varied.add(id); return !varied.has(id) }
+/** A value over the life of a particle: one number while it stays the same, or its stops. */
+function curve(m: Target, k: typeof SEQS[number], o: Parameters<typeof number>[2]) {
+  const seq = () => get<NumberSeq>(now(m), k), set = (f: (s: NumberSeq) => void) => { const s = structuredClone(seq()) as NumberSeq; f(s); s.sort((a, b) => a[0] - b[0]); put(m, { [k]: s }) }, id = `${m.n.id} ${k}`
+  if (level(m.n, k)) { const b = iconButton('add', `Change ${k} over the life of a particle`, () => { varied.add(id); refresh() }); return [field(k, div('pair wide', number(() => seq()[0]![1], v => set(s => { for (const x of s) x[1] = v }), o), b))] }
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); line.setAttribute('viewBox', '0 0 100 24'); line.setAttribute('preserveAspectRatio', 'none'); line.setAttribute('class', 'curve')
+  refreshers.push(() => { const s = seq(), lo = Math.min(0, ...s.map(x => x[1])), hi = Math.max(k === 'Transparency' ? 1 : 1e-6, ...s.map(x => x[1])), at = ([t, v]: [number, number]) => `${t * 100},${22 - (v - lo) / (hi - lo) * 20}`; line.innerHTML = `<polyline points="${s.map(at).join(' ')}"/>` })
+  const rows = seq().map((_, i) => { const end = i === 0 || i === seq().length - 1, at = end ? el('small', { textContent: i ? 'End' : 'Start' }) : number(() => (seq()[i]?.[0] ?? 0) * 100, v => { const s = seq(); set(x => { x[i]![0] = Math.max(s[i - 1]![0] + 0.001, Math.min(s[i + 1]![0] - 0.001, v / 100)) }) }, { glyph: '%', tip: 'Share of its life', min: 0, max: 100 })
+    return div('stop', at, number(() => seq()[i]?.[1] ?? 0, v => set(s => { s[i]![1] = v }), o), end ? null : iconButton('remove', 'Remove stop', () => set(s => { s.splice(i, 1) }))) })
+  const more = seq().length < 10 && el('button', { type: 'button', className: 'link', textContent: 'Add stop', onclick: () => set(s => { let g = 0; s.forEach((x, i) => { if (i && x[0] - s[i - 1]![0] > s[g + 1]![0] - s[g]![0]) g = i - 1 }); const t = (s[g]![0] + s[g + 1]![0]) / 2; s.splice(g + 1, 0, [t, round(along(s, t))]) }) })
+  const one = el('button', { type: 'button', className: 'link', textContent: 'Same all along', onclick: () => { varied.delete(id); const v = Math[k === 'Transparency' ? 'min' : 'max'](...seq().map(x => x[1])); put(m, { [k]: [[0, v], [1, v]] }) } })
+  return [field(k, line as unknown as HTMLElement), ...rows, div('links', more, one)]
+}
+/** The least and the most: each particle gets its own in between. */
+function between(m: Target, k: string, o: Parameters<typeof number>[2] = {}) {
+  const v = () => get<[number, number]>(now(m), k)
+  return field(k, linked(m, k, div('pair', number(() => v()[0], x => put(m, { [k]: [x, Math.max(x, v()[1])] }), { ...o, glyph: '≥', tip: `${k} Min` }), number(() => v()[1], x => put(m, { [k]: [Math.min(x, v()[0]), x] }), { ...o, glyph: '≤', tip: `${k} Max` }))))
+}
+/** What makes it emit. */
+const when = (n: Node): 'Always' | 'Press' | 'Open' | 'Never' => whole(n.id!)?.burst?.on ?? (get(n, 'Enabled') ? 'Always' : 'Never')
+const shownGroups = new Set<string>(JSON.parse(saved('particles', '[]')))
+function group(title: string, ...kids: (HTMLElement | null | false)[]) { const d = el('details', { open: shownGroups.has(title) }, el('summary', { textContent: title }), div('stroke', ...kids)); d.ontoggle = () => { d.open ? shownGroups.add(title) : shownGroups.delete(title); keep('particles', JSON.stringify([...shownGroups])) }; return d }
+function particles(t: Target) {
+  const own_ = mods(t.n).filter(isEmitter)
+  return section('Particles', own_.map(e => {
+    const id = e.id!, m: Target = { n: e, ids: [id] }, kind = when(e), b = whole(id)?.burst, count = () => whole(id)?.burst?.count ?? 16
+    const go = el('select', { ariaLabel: 'Emit' }, ...([['Always', 'All the time'], ['Press', 'Burst on press'], ['Open', 'Burst when it opens'], ['Never', 'Only from a script']] as const).map(([k, name]) => el('option', { value: k, textContent: name }))); go.value = kind
+    go.onchange = () => {
+      const k = go.value as ReturnType<typeof when>; if (k !== 'Press' && k !== 'Open' && b && !layer(id)?.burst) { toast('This comes from its component: change it there'); go.value = kind; return }
+      commit([{ op: 'set', id, props: { Enabled: k === 'Always' ? null : false }, burst: k === 'Press' || k === 'Open' ? { on: k, count: count() } : null }])
+    }
+    const set = (v: Partial<Burst>) => { if (!scrubbing) commit([{ op: 'set', id, burst: { ...whole(id)!.burst!, ...v } }]) }, inButton = isButton(t.n) || !!above(t.n.id!).some(isButton)
+    const buttons = () => screens().flatMap(s => inside(s).filter(isButton).map(x => ({ n: { ...x, name: `${parent(x.id!)?.name ?? s.name} › ${x.name ?? x.class}` }, depth: 0 })))
+    const waiting = kind === 'Open' ? waits(screens(), new Set(windows(screens()).keys())).find(w => w.n.id === id)?.window : undefined
+    const img = text(m, 'TextureContent'), about = el('small'); refreshers.push(() => { const v = get<string>(now(m), 'TextureContent'), p = imageOf(v); about.textContent = v === get<string>({ class: 'ParticleEmitter2D' }, 'TextureContent') ? 'Roblox’s own sparkles, drawn here as something like them.' : !v ? 'Choose an image: nothing shows without one.' : p ? `${p.name}, ${p.w} × ${p.h}. ${assetOf(p.id) ? 'On Roblox.' : 'Uploaded to Roblox when you export.'}` : ''; about.hidden = !about.textContent })
+    img.onblur = () => { const v = img.value.trim(), u = /^\d+$/.test(v) ? `rbxassetid://${v}` : v; if (u !== get(now(m), 'TextureContent')) put(m, { TextureContent: u }); img.value = u }
+    const layout = get<string>(e, 'FlipbookLayout')
+    return div('stroke emitter', div('named', el('b', { textContent: e.name ?? e.class }), iconButton('swap_horiz', 'Change preset', () => changePreset(id)), iconButton('remove', `Remove ${e.name ?? 'particles'}`, () => commit([{ op: 'delete', id }]))),
+      field('Emit', go), kind === 'Always' && field('Rate', num(m, 'Rate', { min: 0, tip: 'Rate: particles per second' })),
+      (kind === 'Press' || kind === 'Open') && field('Count', number(count, v => set({ count: v }), { min: 1, max: 500, whole: true, tip: 'How many at once' })),
+      kind === 'Press' && pickOne('Button', b?.button, buttons(), v => { const { button: _, ...rest } = b!; commit([{ op: 'set', id, burst: v ? { ...rest, button: v } : rest }]) }, inButton ? 'The one it is in' : 'Choose…'),
+      kind === 'Open' && el('p', { className: 'about', textContent: waiting ? `Goes off when ${node(waiting)?.name ?? 'it'} opens.` : 'No button opens what it is in. It goes off when a script sets the attribute Open there.' }),
+      kind !== 'Always' && button('Play burst', 'play_arrow', () => tryBurst(id)),
+      field('Lifetime', between(m, 'Lifetime', { min: 0, max: 20, step: 0.1 }).lastElementChild as HTMLElement),
+      group('Look', div('pair wide', img, chooser(v => put(m, { TextureContent: v }))), about, el('small', { textContent: 'Color over its life, on top of the image’s own' }), ...ramp(m, 'srgb'), ...curve(m, 'Size', { min: 0, tip: 'Size: half of the width, in pixels' }), ...curve(m, 'Transparency', { min: 0, max: 1, step: 0.05, glyph: '◐', tip: 'Transparency (0 = opaque, 1 = invisible)' }), ...curve(m, 'Squash', { min: -3, max: 3, step: 0.1, tip: 'Squash: over 0 is taller, under 0 is wider' }), field('Blend', num(m, 'Blend', { min: 0, max: 1, step: 0.05, tip: 'Blend: 0 covers what is behind it, 1 adds light to it' })), field('Brightness', num(m, 'Brightness', { min: 0, step: 0.1, tip: 'Brightness' })), field('LightInfluence', num(m, 'LightInfluence', { min: 0, max: 1, step: 0.05, tip: 'LightInfluence: only in a SurfaceGui or BillboardGui' })), field('ZIndex', num(m, 'ZIndex', { tip: 'ZIndex: higher is in front of the other emitters here' }))),
+      group('Emission', field('EmissionMode', choice(m, 'EmissionMode', { BoundingBox: 'Bounding box' })), field('EmissionOffset', vec(m, 'EmissionOffset', { step: 0.05, tip: 'EmissionOffset: in shares of the element’s size' })), field('EmissionSpread', vec(m, 'EmissionSpread', { step: 0.05, tip: 'EmissionSpread: added to the area, in shares of the element’s size' })), field('EmissionAngle', num(m, 'EmissionAngle', { glyph: '°', tip: 'EmissionAngle: 0 is up, 90 is right' })), field('SpreadAngle', num(m, 'SpreadAngle', { glyph: '°', min: 0, max: 360, tip: 'SpreadAngle: 360 is every direction' }))),
+      group('Motion', between(m, 'Speed', {}), field('Acceleration', vec(m, 'Acceleration', { step: 10, tip: 'Acceleration: Y over 0 falls' })), field('Drag', num(m, 'Drag', { step: 0.1, tip: 'Drag: how fast it slows down' })), between(m, 'Rotation', {}), between(m, 'RotSpeed', {}), field('TimeScale', num(m, 'TimeScale', { min: 0, max: 1, step: 0.05, tip: 'TimeScale: the speed of the whole effect' })), toggle(m, 'LockedToParent')),
+      group('Flipbook', field('FlipbookLayout', choice(m, 'FlipbookLayout')), ...(layout === 'None' ? [] : [layout === 'Custom' && field('Columns, rows', num(m, 'FlipbookSizeX', { min: 1, glyph: 'X', tip: 'FlipbookSizeX' }), num(m, 'FlipbookSizeY', { min: 1, glyph: 'Y', tip: 'FlipbookSizeY' })), field('FlipbookMode', choice(m, 'FlipbookMode')), between(m, 'FlipbookFramerate', { min: 0 }), toggle(m, 'FlipbookStartRandom'), toggle(m, 'FlipbookBlendFrames')])))
+  }), iconButton('add', 'Add particles', () => addParticles(t.n.id!)))
 }
 export type { Kind }
 watch(show)

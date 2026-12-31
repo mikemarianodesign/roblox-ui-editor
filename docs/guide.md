@@ -82,6 +82,28 @@ The game's own scripts use attributes, and never have to change `Interactions`:
 
 Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
 
+## Particles
+
+Select an element, press + at **Particles** and choose a preset. It becomes a `ParticleEmitter2D` in that element, with all its properties under Roblox's own names, and its picture is added to your images. **Emit** says when:
+
+- **All the time**, while its element shows.
+- **Burst on press**, of the button it is in or another one.
+- **Burst when it opens**: the window it is in, whether a button or a script opens that.
+- **Only from a script**, for what your own code decides.
+
+On the canvas the emitters of the selected element move, and the rest are drawn as they are after a while. **Play** runs them all. Particles go over the text and strokes of their element and under its children, `ClipsDescendants` cuts them off, and they go when their element is hidden. Studio shows them in a playtest, not while editing.
+
+A burst from your own script:
+
+    emitter.Rate = 200
+    emitter.Enabled = true
+    task.wait(0.1)              -- 200 a second for 0.1 seconds: 20 particles
+    emitter.Enabled = false
+
+`emitter:Emit(20)` is meant for this, but it put nothing out in Studio 0.751 (tried Dec 31 2026), so the exported script does the above as well. An emitter gives at most about 400 a second.
+
+`src/core/particles.ts` has the motion, compared with a playtest in Studio 0.751: speed, `Drag`, `Acceleration`, `Squash`, `Blend`, `Brightness`, `UIScale`, rotation, clipping and order. Not compared: flipbooks and `LightInfluence`. A `ParticleEmitter2D` takes no styles, tokens or variants.
+
 ## Changes made in Studio
 
 What comes back: properties, text, images, names, parents, added and deleted elements, corner radii, style tags, tokens, the properties and transitions of styles and variants, and query sizes. A change to part of a component's instance becomes an override on that instance; a change to a rule every instance shares goes to the component. What was changed on both sides is marked, and only taken if you check it. What can't come back is listed with why: names, parents and deletions inside an instance, selectors, new or deleted style rules, and edits to the generated `Interactions` script.

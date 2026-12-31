@@ -2,6 +2,7 @@
 // exported script does in Roblox (src/core/script.ts). Without anything done yet, it is how the file starts.
 
 import { popups } from './input.ts'
+import { waits, type Emitting } from './particles.ts'
 import { get, going, isButton, isGui, type Interaction, type Motion, type Node, type Props, type Timing, type UDim2, type Value } from './model.ts'
 
 /** What has been done so far. What is not in here is as the file has it. */
@@ -51,9 +52,9 @@ export function windows(roots: Node[], also: string[] = []): Map<string, Node[]>
   roots.forEach(r => walk(r, null)); return out
 }
 
-/** What moves but no button opens or closes, so a script of the game does: the element, or the nearest thing around it that starts hidden. */
+/** What moves, or has a burst when it opens, but no button opens or closes, so a script of the game does: the element, or the nearest thing around it that starts hidden. */
 export function scripted(root: Node, has: Set<string>): string[] {
-  const out = new Set<string>(), walk = (n: Node, up: Node[]) => { up = [n, ...up]; if (n.motion && isGui(n) && !up.some(x => has.has(x.id!))) out.add((up.find(x => !shows(x)) ?? n).id!); n.children?.forEach(c => walk(c, up)) }
+  const out = new Set<string>(), walk = (n: Node, up: Node[]) => { up = [n, ...up]; if ((n.motion && isGui(n) || n.burst?.on === 'Open') && !up.some(x => has.has(x.id!))) out.add((up.find(x => (isGui(x) || x.class === 'ScreenGui') && !shows(x)) ?? (isGui(n) ? n : up[1]!)).id!); n.children?.forEach(c => walk(c, up)) }
   walk(root, []); return [...out]
 }
 
@@ -99,6 +100,8 @@ export class Player {
   private runs = new Map<string, Run>()
   private glides = new Map<string, Map<string, Glide>>()
   private last = new Map<string, Props>()
+  /** When each emitter was told to emit, and how many. */
+  private emitted = new Map<string, { at: number; count: number }[]>()
   private resolve: (live: Live) => Node[]
   /** The popups that were opened, the last one on top, and how each window was before. */
   private stack: string[] = []
@@ -111,12 +114,19 @@ export class Player {
     if (!this.live.open.has(id)) this.rest.set(id, shows(at.get(id)!.n))
     this.live.open.set(id, on); this.stack = this.stack.filter(x => x !== id); if (on && on !== this.rest.get(id) && popups(trees).has(id)) this.stack.push(id)
     if (time) this.runs.set(id, { open: on, at: now, time, ...(was ? { was } : {}) }); else this.runs.delete(id)
+    if (on) this.burst(trees, id, now)
     // One page at a time.
     if (on) for (const row of tabs(trees)) if (row.some(t => t.interaction!.target === id)) for (const t of row) if (t.interaction!.target !== id && this.isOpen(t.interaction!.target!, at)) this.open(t.interaction!.target!, false, now)
   }
+  /** The emitters that wait for this go off. */
+  private burst(trees: Node[], id: string, now: number) { for (const w of waits(trees, new Set(windows(trees).keys()))) if (w.button === id || w.window === id) this.emitted.set(w.n.id!, [...(this.emitted.get(w.n.id!) ?? []).slice(-9), { at: now, count: w.n.burst!.count }]) }
+  bursts(id: string): Emitting['bursts'] { return this.emitted.get(id) ?? [] }
+  /** When something last went off. */
+  get went(): number | null { const all = [...this.emitted.values()].flat().map(b => b.at); return all.length ? Math.max(...all) : null }
   /** A button is used. */
   press(id: string, now: number) {
-    const at = byId(this.resolve(this.live)), n = at.get(id)?.n, a = n?.interaction; if (!n || get(n, 'Interactable') === false) return
+    const trees = this.resolve(this.live), at = byId(trees), n = at.get(id)?.n, a = n?.interaction; if (!n || get(n, 'Interactable') === false) return
+    this.burst(trees, id, now)
     // A menu that closes by itself has done its work, unless this only changes what is in it.
     if (a?.does !== 'Switch' && a?.does !== 'Tab') for (const m of this.menus()) for (let p = at.get(id)?.parent; p; p = at.get(p.id!)?.parent) if (p.id === m.target && id !== m.button) { this.open(m.target, false, now); break }
     if (!a) return

@@ -1,7 +1,7 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
 import { type Links, definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, glides, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2, ENUMS } from './model.ts'
+import { check, glides, unsound, REFS, isEmitter, type Burst, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2, ENUMS } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
@@ -14,7 +14,7 @@ export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?
 export type Top = 'screens' | 'components' | 'styles'
 export type Edit =
   | { op: 'add'; node: Node; parent: string | null; index?: number; /** With no parent: a screen, unless this says otherwise. */ to?: Top }
-  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null }
+  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null }
   | { op: 'move'; id: string; parent: string | null; index?: number }
   | { op: 'delete'; id: string }
   /** Add one, change it, rename it (with to.name), or with null remove it: what used a token keeps its value, and a query takes its variants with it. */
@@ -45,6 +45,7 @@ export function refused(n: Node, parent: Node | null): string | null {
   if (n.class === 'ScreenGui') return 'A ScreenGui can only be at the top'
   if (isModifier(parent) && !(['UIStroke', 'UIShadow'].includes(parent.class) && n.class === 'UIGradient')) return `Nothing goes in a ${parent.class}`
   if (parent.class === 'ScreenGui' && isModifier(n) && ['UICorner', 'UIStroke', 'UIShadow', 'UIGradient', 'UIFlexItem', 'UISizeConstraint', 'UIAspectRatioConstraint'].includes(n.class)) return `A ${n.class} does nothing in a ScreenGui`
+  if (isEmitter(n) && !isGui(parent)) return `A ParticleEmitter2D has to be in an element, not in a ${parent.class}`
   if (n.class === 'UITextSizeConstraint' && !isText(parent)) return 'A UITextSizeConstraint is only for text'
   const others = (parent.children ?? []).filter(c => c !== n && c.id !== n.id)
   if (ONE.has(n.class) && others.some(c => c.class === n.class)) return `${parent.name ?? parent.class} already has a ${n.class}`
@@ -57,7 +58,7 @@ function refusedAt(n: Node, parent: Node | null, top: Top): string | null {
   if (n.component) { if (top === 'styles') return 'A component cannot go in a style'; if (n.children?.length) return 'What is in an instance comes from its component' }
   if (parent?.component) return `${parent.name ?? 'This'} is an instance: change its component, or detach it first`
   if (parent) {
-    if (top === 'styles') { if (!isModifier(n) || /Layout$|FlexItem$/.test(n.class)) return `A style can have modifiers such as UICorner and UIStroke in it, not a ${n.class}`; if (parent.children?.some(c => c !== n && c.id !== n.id && c.class === n.class)) return `The style already has a ${n.class}` }
+    if (top === 'styles') { if (!isModifier(n) || /Layout$|FlexItem$|^Particle/.test(n.class)) return `A style can have modifiers such as UICorner and UIStroke in it, not a ${n.class}`; if (parent.children?.some(c => c !== n && c.id !== n.id && c.class === n.class)) return `The style already has a ${n.class}` }
     return refused(n, parent)
   }
   if (top === 'screens') return refused(n, null)
@@ -84,6 +85,8 @@ function sound(doc: Doc) {
   const ids = index(doc), what = (id: string) => ids.get(id)?.node ?? inner(doc, id)?.node
   const act = (l: Layer, cls: string, who: string) => {
     if (l.shortcut && !isButton({ class: cls })) no(`${who}: a shortcut is for a TextButton or an ImageButton, not a ${cls}`)
+    if (l.burst) { if (!isEmitter({ class: cls })) no(`${who}: a burst is for a ParticleEmitter2D, not a ${cls}`); const id = l.burst.button, n = id === undefined ? undefined : what(id); if (id !== undefined && (!n || ids.get(id)?.in === 'styles')) delete l.burst.button; else if (n && !isButton(n)) no(`${who}: ${n.name ?? n.class} is a ${n.class}: a burst goes off with a TextButton or an ImageButton`) }
+    if (l.transition && isEmitter({ class: cls })) no(`${who}: a ParticleEmitter2D has no transitions, only what goes over the life of each particle`)
     const a = l.interaction; if (!a) return
     if (a.does !== 'Slider' && !isButton({ class: cls })) no(`${who}: ${a.does} is for a TextButton or an ImageButton, not a ${cls}`)
     if (a.does === 'Slider' && !isGui({ class: cls })) no(`${who}: a ${cls} cannot be a slider`)
@@ -125,11 +128,12 @@ function write(l: Layer, cls: string, props: Record<string, Value | null>, when?
   else if (Object.keys(to).length) (l.when ??= {})[when] = to
   else if (l.when) { delete l.when[when]; if (!Object.keys(l.when).length) delete l.when }
 }
-function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null }) {
+function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null }) {
   if (e.transition !== undefined && e.when !== undefined && !e.when.startsWith(':')) throw new Error('A transition can be for a state, such as :Hover, and not for a query')
-  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.shortcut ? { shortcut: e.shortcut } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
+  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.shortcut ? { shortcut: e.shortcut } : {}), ...(e.burst ? { burst: e.burst } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
   if (e.interaction === null) delete l.interaction; else if (e.interaction) l.interaction = { ...e.interaction }
   if (e.motion === null) delete l.motion; else if (e.motion) l.motion = { ...e.motion }
+  if (e.burst === null) delete l.burst; else if (e.burst) l.burst = { ...e.burst }
   if (e.shortcut === null) delete l.shortcut; else if (e.shortcut) l.shortcut = e.shortcut
   // An instance with an empty list has none, whatever its component has.
   if (e.styles === null) delete l.styles; else if (e.styles) l.styles = [...new Set(e.styles)]

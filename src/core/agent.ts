@@ -5,7 +5,8 @@ import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN
 import { collapse, hint as shortcut } from './patterns.ts'
 import { familyOf, fontName } from './fonts.ts'
 import { parts as guess } from './suggest.ts'
-import { REFS, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
+import { emitter, preset } from './particles.ts'
+import { REFS, type Burst, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
 
 /** An instance can say at once what is different about its parts: {"Label":{"Text":"Sound"}}. Null leaves a property to its style or to Roblox. */
 export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<string, Value | null>>; children?: Said1[] }
@@ -13,7 +14,9 @@ export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<str
 export type Said2 = { [K in keyof Interaction]: Interaction[K] | null }
 export type Said =
   | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
-  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; name?: string }
+  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; name?: string }
+  /** An emitter with a preset's settings and picture. */
+  | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string }
   /** A gamepad button for this one, with its picture on it. */
   | { op: 'hint'; id: string; key: string }
   /** A group of buttons that becomes one menu button where there is no room. */
@@ -31,7 +34,7 @@ export type Said =
   | { op: 'token'; name: string; kind?: TokenKind; value?: Value; rename?: string; remove?: boolean; /** Whatever has this value now takes the token. */ link?: boolean }
   | { op: 'query'; name: string; MinSize?: [number, number] | null; MaxSize?: [number, number] | null; PreferredInput?: string | null; rename?: string; remove?: boolean }
 
-const HOW: Partial<Record<Kind, string>> = { UDim: '[scale, offset]', UDim2: '[xScale, xOffset, yScale, yOffset]', Vector2: '[x, y]', Color3: '"#rrggbb"', Rect: '[left, top, right, bottom]', Font: '{"family":"BuilderSans","weight":700}', ColorSequence: '[[0,"#rrggbb"],[1,"#rrggbb"]]', NumberSequence: '[[0,0],[1,1]]' }
+const HOW: Partial<Record<Kind, string>> = { UDim: '[scale, offset]', UDim2: '[xScale, xOffset, yScale, yOffset]', Vector2: '[x, y]', Color3: '"#rrggbb"', Rect: '[left, top, right, bottom]', Font: '{"family":"BuilderSans","weight":700}', ColorSequence: '[[0,"#rrggbb"],[1,"#rrggbb"]]', NumberSequence: '[[0,0],[1,1]]', NumberRange: '[min, max]' }
 export const howTo = (k: Kind) => HOW[k] ?? k
 
 /** Everything by id, with what is in instances written out; screens first, then components and styles. */
@@ -133,14 +136,14 @@ function converted(n: Node, to: string): Node {
 }
 
 /** The edits, and the elements they made. Each sees what those before it did. `read` gives another file. */
-export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { edits: Edit[]; made: { id: string; name: string }[]; notes: string[]; doc: Doc } {
+export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, texture?: (name: string) => string): { edits: Edit[]; made: { id: string; name: string }[]; notes: string[]; doc: Doc } {
   const out: Edit[] = [], notes: string[] = [], other = (file: string) => { if (!read) throw new Error('There are no other files here'); return read(file) }
   /** What is in both by name but not the same is worth a word: this file's stays. */
   const differ = (pack: Pack) => { const t = (pack.tokens ?? []).filter(t => d.tokens?.some(x => x.name === t.name && JSON.stringify(x.value) !== JSON.stringify(t.value))).map(t => t.name); if (t.length) notes.push(`This file already had ${t.join(', ')} with another value, which it keeps.`) }
   const made: { id: string; name: string }[] = []; let d = doc
   const run = (e: Edit[]) => { if (e.length) { d = apply(d, e); out.push(...e) } }
   /** What elements do, which can be said before what they do it to is there. */
-  const waiting: { id: string; a: Said2; i: number; op: string }[] = []
+  const waiting: { go: () => void; i: number; op: string }[] = []
   const wire = (id: string, a: Said2) => {
     const maps = everything(d), all = maps.find(m => m.has(id)); if (!all) return
     const old = all.get(id)!.node.interaction, now: Record<string, unknown> = { ...(old?.does === (a.does ?? old?.does) ? old : {}) }
@@ -149,20 +152,23 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
     if (['Open', 'Close', 'OpenClose', 'Tab'].includes(now.does as string) && now.target === undefined) throw new Error(`${now.does} needs a target`)
     run([{ op: 'set', id, interaction: now as unknown as Interaction }])
   }
-  const does = (id: string, a: Said2, i: number, op: string) => { try { wire(id, a) } catch { waiting.push({ id, a, i, op }) } }
+  const later = (go: () => void, i: number, op: string) => { try { go() } catch { waiting.push({ go, i, op }) } }, does = (id: string, a: Said2, i: number, op: string) => later(() => wire(id, a), i, op)
+  /** When an emitter goes off. Its button is said as anywhere. */
+  const bursts = (id: string, b: Burst, i: number, op: string) => later(() => { const all = everything(d).find(m => m.has(id)); run([{ op: 'set', id, burst: { ...b, ...(b.button !== undefined && all ? { button: nearest(d, all, id, b.button).id! } : {}) } }]) }, i, op)
   const fail = (e: unknown, i: number, op: string) => { const m = (e as Error).message; return new Error(`Edit ${i + 1} (${op}): ${(m + hint(m)).replace(/\.$/, '')}. Nothing was changed.`) }
   said.forEach((s, i) => {
     try {
       if (s.op === 'add') {
         const into = s.in === undefined ? null : find(d, s.in)
         if (!s.node) throw new Error('Give a node'); if (s.to && into) throw new Error('Give in or to, not both')
-        const acts: [string, Said2][] = [], parts: [Node, Record<string, Record<string, Value | null>>][] = [], take = (c: Said1): Node => { const { parts: p, children, interaction, ...rest } = c as Said1 & { interaction?: Said2 }; if (interaction) { rest.id ??= newId(); acts.push([rest.id, interaction]) } const out: Node = { ...rest, ...(children ? { children: children.map(take) } : {}) }; if (p) { if (c.component === undefined) throw new Error('parts is for an instance of a component; give children instead'); out.id ??= newId(); parts.push([out, p]) } return out }
+        const acts: [string, Said2][] = [], sets: [string, Burst][] = [], parts: [Node, Record<string, Record<string, Value | null>>][] = [], take = (c: Said1): Node => { const { parts: p, children, interaction, burst, ...rest } = c as Said1 & { interaction?: Said2 }; if (burst) { rest.id ??= newId(); sets.push([rest.id, burst]) } if (interaction) { rest.id ??= newId(); acts.push([rest.id, interaction]) } const out: Node = { ...rest, ...(children ? { children: children.map(take) } : {}) }; if (p) { if (c.component === undefined) throw new Error('parts is for an instance of a component; give children instead'); out.id ??= newId(); parts.push([out, p]) } return out }
         const said = plain(d, take(s.node)), n = bare(s.to === 'styles' || into && index(d).get(into.id!)?.in === 'styles' ? { ...said, ...(isButton(said) && stated(said) ? { props: { AutoButtonColor: false, ...said.props } } : {}) } : started(d, said, s.to ? null : into, next(into))), before = s.before === undefined ? undefined : find(d, s.before)
         const ids = (c: Node) => { c.id ??= newId(); if (!/^[\w-]{1,40}$/.test(c.id)) throw new Error(`${JSON.stringify(c.id)} is not an id: use letters, digits, _ and -`); c.children?.forEach(ids) }; ids(n)
         run([{ op: 'add', node: n, parent: into?.id ?? null, ...(s.to ? { to: s.to } : {}), index: isGui(n) || !into ? undefined : 0 }])
         if (before) run(reorder(d, [n.id!], into && find(d, into.id!), before.id!))
         for (const [c, p] of parts) for (const [path, props] of Object.entries(p)) for (const x of findAll(d, `${c.id}/${path}`)) run([{ op: 'set', id: x.id!, props: Object.fromEntries(Object.entries(props).map(([k, v]) => [k, v === null ? v : enumed(x.class, k, v)])) }])
         for (const [id, a] of acts) does(id, a, i, s.op)
+        for (const [id, b] of sets) bursts(id, b, i, s.op)
         made.push({ id: n.id!, name: n.name ?? n.class })
       } else if (s.op === 'set') {
         // A * takes in modifiers as well: those that have none of this are not meant.
@@ -170,6 +176,17 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
         if (s.interaction || s.interaction === null || s.motion !== undefined || s.shortcut !== undefined) { if (s.when) throw new Error('interaction, motion and shortcut are the same in every variant: leave out when'); for (const n of some) { if (s.shortcut !== undefined) run([{ op: 'set', id: n.id!, shortcut: s.shortcut }]); if (s.interaction === null) run([{ op: 'set', id: n.id!, interaction: null }]); if (s.motion !== undefined) run([{ op: 'set', id: n.id!, motion: s.motion }]) } }
         for (const n of some) run([{ op: 'set', id: n.id!, ...(s.when !== undefined ? { when: s.when } : {}), ...(s.styles !== undefined ? { styles: s.styles && s.styles.map(x => style(d, x)) } : {}), ...(s.transition !== undefined ? { transition: s.transition } : {}), ...(s.props ? { props: Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, v === null ? v : enumed(n.class, k, v)])) } : {}), ...(s.name !== undefined ? { name: s.name } : {}) }, ...(s.when && parseWhen(s.when)?.state && isButton(n) && n.props?.AutoButtonColor === undefined && !d.styles?.some(x => n.styles?.includes(x.id!) && x.props?.AutoButtonColor !== undefined) ? [{ op: 'set', id: n.id!, props: { AutoButtonColor: false } } as Edit] : [])])
         if (s.interaction) for (const n of some) does(n.id!, s.interaction, i, s.op)
+        if (s.burst) for (const n of some) bursts(n.id!, s.burst, i, s.op); else if (s.burst === null) run(some.map(n => ({ op: 'set', id: n.id!, burst: null })))
+      } else if (s.op === 'particles') {
+        const p = preset(s.preset), into = find(d, s.in); if (!isGui(into)) throw new Error(`Particles come out of an element, and ${s.in} is a ${into.class}`)
+        if (!texture) throw new Error('There are no pictures for presets here')
+        const inButton = () => { for (let q = index(d).get(into.id!); q; q = q.parent ? index(d).get(q.parent.id!) : undefined) if (isButton(q.node)) return true; return false }
+        const on = s.on ?? (s.button !== undefined ? 'Press' : !p.burst ? 'Always' : inButton() ? 'Press' : 'Open'); if (on !== 'Press' && s.button !== undefined) throw new Error('button goes with on: "Press"')
+        const n = emitter(p, texture(p.texture), on === 'Always' ? undefined : { on, count: s.count ?? p.burst ?? 20 }), id = newId(), b = n.burst; delete n.burst
+        const props: Record<string, Value | null> = { ...n.props, ...(on === 'Always' ? { Enabled: null } : {}), ...s.props }
+        run([{ op: 'add', parent: into.id!, node: { ...n, id, name: s.name ?? n.name!, props: Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null).map(([k, v]) => [k, enumed(n.class, k, v as Value)])) as Props } }])
+        if (b) bursts(id, { ...b, ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op)
+        made.push({ id, name: s.name ?? n.name! })
       } else if (s.op === 'hint') run(shortcut(d, real(d, find(d, s.id)).node.id!, s.key))
       else if (s.op === 'collapse') { const m = collapse(d, real(d, find(d, s.id)).node.id!, { ...(s.name ? { name: s.name } : {}), ...(s.query ? { query: s.query } : {}) }); run(m.edits); made.push({ id: m.button, name: s.name ?? 'MenuButton' })
       } else if (s.op === 'move') {
@@ -212,7 +229,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
       else throw new Error(`${JSON.stringify((s as any).op)} is not an op`)
     } catch (e) { throw fail(e, i, s.op) }
   })
-  for (const w of waiting) try { wire(w.id, w.a) } catch (e) { throw fail(e, w.i, w.op) }
+  for (const w of waiting) try { w.go() } catch (e) { throw fail(e, w.i, w.op) }
   return { edits: out, made, notes: [...new Set(notes)], doc: d }
 }
 
@@ -251,7 +268,7 @@ export function hidden(doc: Doc): string[] {
 
 /** The tree in as few words as say it all: one line each, with only what is set. */
 export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
-  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}${l.shortcut ? ` shortcut ${l.shortcut}` : ''}`
+  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}${l.shortcut ? ` shortcut ${l.shortcut}` : ''}${l.burst ? ` burst ${JSON.stringify(l.burst)}` : ''}`
   const line = (n: Node, d: number): string => { const c = n.component && doc?.components?.find(c => c.id === n.component); return `${'  '.repeat(d)}${n.class} ${n.name ?? n.class} #${n.id}${n.locked ? ' (locked)' : ''}${c ? ` (instance of ${c.name})` : ''}${styled(n)}${Object.entries(n.over ?? {}).map(([k, l]) => `\n${'  '.repeat(d + 1)}its #${n.id}/${k}:${styled(l)}`).join('')}` }
   const walk = (n: Node, d: number): string[] => [line(n, d), ...(d < depth ? (n.children ?? []).flatMap(c => walk(c, d + 1)) : n.children?.length ? [`${'  '.repeat(d + 1)}… ${n.children.length} in it`] : [])]
   return roots.flatMap(r => walk(r, 0)).join('\n')

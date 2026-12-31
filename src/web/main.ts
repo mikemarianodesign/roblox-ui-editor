@@ -109,7 +109,7 @@ paintPlaying()
 const loose = (f: () => void) => (e: Event) => { (e.currentTarget as HTMLElement).blur(); f() }
 $('play').onclick = loose(() => playing() ? stop() : play()); $('restart').onclick = loose(again)
 watch(() => { const b = $('play'), on = playing(), say = on ? 'Stop' : 'Play'; if (b.lastChild!.textContent !== say) { b.lastChild!.textContent = say; setIcon(b, on ? 'stop' : 'play_arrow'); b.title = b.ariaLabel = on ? 'Stop Esc' : 'Play: use the UI here P' }
-  if (playing()) $('playabout').textContent = view().input === 'Gamepad' && JSON.stringify([app.doc.screens, app.doc.components]).includes('"shortcut"') ? HAS_KEYS : JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
+  if (playing()) $('playabout').textContent = view().input === 'Gamepad' && JSON.stringify([app.doc.screens, app.doc.components]).includes('"shortcut"') ? HAS_KEYS : JSON.stringify([app.doc.screens, app.doc.components]).match(/"does"|"burst"/) ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
 const showSheet = (on: string) => { document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo(on ? 'selection' : 'fit') }

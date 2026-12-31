@@ -11,6 +11,8 @@ export const rgb = (hex: string): [number, number, number] => {
   return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 }
 
+/** Studio has two kinds of these: ids as text, and Content, which can also be something made while the game runs. */
+const isContent = (name: string) => name.endsWith('Content')
 function xml(name: string, kind: Kind, v: Value): string {
   const tag = (t: string, body: string) => `<${t} name="${name}">${body}</${t}>`
   const a = v as number[]
@@ -22,9 +24,10 @@ function xml(name: string, kind: Kind, v: Value): string {
     case 'Rect': return tag('Rect2D', `<min><X>${a[0]}</X><Y>${a[1]}</Y></min><max><X>${a[2]}</X><Y>${a[3]}</Y></max>`)
     case 'Color3': { const [r, g, b] = rgb(v as string); return tag('Color3', `<R>${r}</R><G>${g}</G><B>${b}</B>`) }
     case 'Font': { const f = v as FontFace; return tag('Font', `<Family><url>${esc(fontUrl(f.family))}</url></Family><Weight>${f.weight ?? 400}</Weight><Style>${f.italic ? 'Italic' : 'Normal'}</Style>`) }
-    case 'Content': return tag('Content', `<url>${esc(v as string)}</url>`)
+    case 'Content': return isContent(name) ? tag('Content', `<uri>${esc(v as string)}</uri>`) : tag('Content', `<url>${esc(v as string)}</url>`)
     case 'ColorSequence': return tag(kind, (v as ColorSeq).map(([t, c]) => `${t} ${rgb(c).join(' ')} 0 `).join(''))
     case 'NumberSequence': return tag(kind, (v as NumberSeq).map(([t, x]) => `${t} ${x} 0 `).join(''))
+    case 'NumberRange': return tag(kind, `${a[0]} ${a[1]} `)
     default: return tag(kind, esc(String(v)))
   }
 }
@@ -66,6 +69,7 @@ export function luaValue(kind: Kind, v: Value): string {
     case 'Font': { const f = v as FontFace; return `Font.new(${luaString(fontUrl(f.family))},Enum.FontWeight:FromValue(${f.weight ?? 400}),Enum.FontStyle.${f.italic ? 'Italic' : 'Normal'})` }
     case 'ColorSequence': return `ColorSequence.new({${(v as ColorSeq).map(([t, c]) => `ColorSequenceKeypoint.new(${t},${c3(c)})`)}})`
     case 'NumberSequence': return `NumberSequence.new({${(v as NumberSeq).map(([t, x]) => `NumberSequenceKeypoint.new(${t},${x})`)}})`
+    case 'NumberRange': return `NumberRange.new(${a})`
     case 'string': case 'Content': return luaString(v as string)
     default: return String(v)
   }
@@ -83,7 +87,7 @@ export function toLuau(v: Doc | Node, scripts = false): string {
     if (n.source !== undefined) return `Script(${luaString(n.name)},${luaString(n.source + START)})`
     if (n.query) return `Query(${luaString(n.name)},${table(conditions(n.query).map(([k, kind, v]) => [k, val(kind, v)]))})`
     if (n.tokens) return `Sheet(${table(n.tokens.map(t => [t.name, val(t.kind, t.value)]))},{${n.children.map(one)}})`
-    return `N(${luaString(n.class)},${luaString(n.name)},${table(Object.entries(n.props).map(([k, v]) => [k, luaValue(CLASSES[n.class]![k]!, v)]))},{${n.children.map(one)}}${n.tags.length ? `,{${n.tags.map(luaString)}}` : ''})`
+    return `N(${luaString(n.class)},${luaString(n.name)},${table(Object.entries(n.props).map(([k, v]) => [k, isContent(k) ? `Content.fromUri(${luaString(v as string)})` : luaValue(CLASSES[n.class]![k]!, v)]))},{${n.children.map(one)}}${n.tags.length ? `,{${n.tags.map(luaString)}}` : ''})`
   }
   const make = (tags: boolean) => `local function N(class,name,props,children${tags ? ',tags' : ''})\n\tlocal i=Instance.new(class)\n\ti.Name=name\n\tfor k,v in props do i[k]=v end\n${tags ? '\tfor _,t in tags or {} do i:AddTag(t) end\n' : ''}\tfor _,c in children do c.Parent=i end\n\treturn i\nend\n`
   if (code !== undefined) root.children = root.children.filter(c => c.source === undefined)

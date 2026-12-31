@@ -7,6 +7,7 @@ import { NO_MAX } from './edits.ts'
 import { luaString } from './export.ts'
 import { popups } from './input.ts'
 import { range, scripted, shows, snapped, tabs, windows } from './live.ts'
+import { waits } from './particles.ts'
 import { glyphKey, going, isButton, parseWhen, type Motion, type Node } from './model.ts'
 
 export const SCRIPT = 'Interactions'
@@ -28,8 +29,8 @@ function ways(doc: Doc): Map<string, Path> {
 export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): string | null {
   const nodes = [root, ...inside(root)], acting = nodes.filter(n => n.interaction)
   const wanted = new Set([...acting.map(n => n.interaction!.target), ...doc.screens.filter(s => s.id !== root.id).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)].map(n => n.interaction?.target) }), ...(doc.links as Links | undefined)?.in ?? []].filter((id): id is string => id !== undefined))
-  const asked = [...wanted].filter(id => nodes.some(n => n.id === id)), mine = [...asked, ...scripted(root, new Set(asked))]; const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length) return null
-  const moving = windows([root], mine), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
+  const asked = [...wanted].filter(id => nodes.some(n => n.id === id)), mine = [...asked, ...scripted(root, new Set(asked))]; const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length && !nodes.some(n => n.burst)) return null
+  const moving = windows([root], mine), going_ = waits([root], new Set(moving.keys())), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
   /** Where a button leads: in this screen, or by way of another one. */
   const to = (id: string) => { const p = path(id); if (p) return { to: p }; const f = far.get(id); return f && { screen: f[0], to: f.slice(1) } }
   const pops = popups([root, ...doc.screens.filter(s => s.id !== root.id).map(s => expand(doc, s))]), closes = new Set(doc.screens.flatMap(s => [...inside(expand(doc, s))]).filter(n => n.interaction?.does === 'Close' || n.interaction?.does === 'OpenClose').map(n => n.interaction!.target))
@@ -51,6 +52,7 @@ ${list('SWITCHES', switches)}
 ${list('SLIDERS', sliders)}
 ${list('SHORTCUTS', keyed.map(n => ({ at: path(n.id!), key: n.shortcut, toggles: n.interaction?.does === 'OpenClose' && n.interaction.target !== undefined ? to(n.interaction.target) : undefined })))}
 ${list('HINTS', hints.map(n => ({ at: path(n.id!), key: glyphKey(n.props!.Image) })))}
+${list('BURSTS', going_.map(w => ({ at: path(w.n.id!), count: w.n.burst!.count, press: w.button === undefined ? undefined : to(w.button), open: w.window === undefined ? undefined : path(w.window) })).filter(w => w.press || w.open))}
 ${BODY}`
 }
 
@@ -190,7 +192,7 @@ local function run(gui)
 		w:GetPropertyChangedSignal(key(w)):Connect(f)
 	end
 	-- What pressing each button does, also by its shortcut.
-	local uses, stays, menus, tabButtons = {}, {}, {}, {}
+	local uses, stays, menus, tabButtons, bursts = {}, {}, {}, {}, {}
 	local function leave(b)
 		if not stays[b] then
 			for _, menu in menus do
@@ -607,6 +609,9 @@ local function run(gui)
 		CollectionService:GetInstanceRemovedSignal(OPEN_POPUP):Connect(check)
 		task.spawn(check)
 		action.Pressed:Connect(function()
+			for _, go in bursts[b] or {} do
+				task.spawn(go)
+			end
 			if uses[b] then
 				uses[b]()
 			end
@@ -629,6 +634,48 @@ local function run(gui)
 		UserInputService.GamepadConnected:Connect(draw)
 		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(draw)
 		draw()
+	end
+
+	-- An emitter that goes off when a button is used, or when the window that it is in opens.
+	local function burst(info)
+		local emitter = find(gui, info.at)
+		if not emitter then
+			return
+		end
+		local last = 0
+		local function go()
+			-- On for a moment, as Emit() puts nothing out in Studio 0.751. More than 400 a second is not possible.
+			last += 1
+			local mine, time = last, math.max(0.1, info.count / 400)
+			emitter.Rate = info.count / time
+			emitter.Enabled = true
+			task.wait(time)
+			if last == mine then
+				emitter.Enabled = false
+			end
+		end
+		if info.press then
+			local b = target(info.press)
+			if b then
+				bursts[b] = bursts[b] or {}
+				table.insert(bursts[b], go)
+				b.Activated:Connect(go)
+			end
+			return
+		end
+		local w = find(gui, info.open)
+		if not w then
+			return
+		end
+		local was = isOpen(w)
+		onOpen(w, function()
+			local open = isOpen(w)
+			if open and not was then
+				-- It shows, and has its place, from the next frame on.
+				task.delay(0, go)
+			end
+			was = open
+		end)
 	end
 
 	local function button(info)
@@ -804,6 +851,9 @@ local function run(gui)
 	end
 	for _, info in HINTS do
 		hint(info)
+	end
+	for _, info in BURSTS do
+		task.spawn(burst, info)
 	end
 end
 `

@@ -1,17 +1,19 @@
 // Components: a definition in the file, and instances that say only what is different about them.
 
 import { index, mapped, newId, relink, type Doc, type Edit } from './edits.ts'
-import { isGui, isToken, REFS, relinked, timed, type Layer, type Node, type Props } from './model.ts'
+import { isGui, isToken, refs, relinked, timed, type Layer, type Node, type Props } from './model.ts'
 
 export const definition = (doc: Doc, id: string | undefined) => id === undefined ? undefined : doc.components?.find(c => c.id === id)
 const layered = (a: Record<string, Props> | undefined, b: Record<string, Props> | undefined) => { if (!a || !b) return a ?? b; const out = { ...a }; for (const [k, v] of Object.entries(b)) out[k] = { ...out[k], ...v }; return out }
 function mix<T extends Layer>(under: T, over: Layer | undefined): T {
   if (!over) return under
-  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = timed(under.transition, over.transition), motion = over.motion ?? under.motion, shortcut = over.shortcut ?? under.shortcut
+  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = timed(under.transition, over.transition), motion = over.motion ?? under.motion, shortcut = over.shortcut ?? under.shortcut, burst = over.burst ?? under.burst
   // What it does can be said in part, such as only its value.
   const interaction = over.interaction ? { ...(under.interaction?.does === over.interaction.does ? under.interaction : {}), ...over.interaction } : under.interaction
-  return { ...under, props: { ...under.props, ...over.props }, ...(when ? { when } : {}), ...(styles ? { styles } : {}), ...(transition ? { transition } : {}), ...(interaction ? { interaction } : {}), ...(motion ? { motion } : {}), ...(shortcut ? { shortcut } : {}) }
+  return { ...under, props: { ...under.props, ...over.props }, ...(when ? { when } : {}), ...(styles ? { styles } : {}), ...(transition ? { transition } : {}), ...(interaction ? { interaction } : {}), ...(motion ? { motion } : {}), ...(shortcut ? { shortcut } : {}), ...(burst ? { burst } : {}) }
 }
+/** An edit that puts what a layer goes by through `f`. */
+const relinking = (id: string, l: Layer, f: (id: string) => string): Edit => { const to = relinked(l, f); return { op: 'set', id, ...(to.interaction ? { interaction: to.interaction } : {}), ...(to.burst ? { burst: to.burst } : {}) } }
 
 /** The tree with what is in each instance written out. What is inside one has the id "instance/child". */
 export function expand(doc: Doc, n: Node, prefix = '', over: Record<string, Layer> = {}, link?: (id: string) => string): Node {
@@ -51,7 +53,7 @@ export function componentize(doc: Doc, id: string, name: string, as = newId()): 
   const { when: _, locked, ...rest } = structuredClone(p.node), def: Node = { ...rest, id: as, name, props: { AnchorPoint: [0.5, 0.5], Position: [0.5, 0, 0.5, 0], ...props }, ...(split(false) ? { when: split(false)! } : {}) }
   // What it does to something outside belongs to the instance, and so does the way to it from outside.
   const within = new Set([id, ...inside(p.node).map(c => c.id!)]), first = (x: string) => x.split('/')[0]!, act = def.interaction?.target !== undefined && !within.has(first(def.interaction.target)) ? def.interaction : undefined; if (act) delete def.interaction
-  const into = mapped(new Map([...within].filter(x => x !== id).map(x => [x, `${id}/${x}`]))), mine = mapped(new Map([[id, as]])), around: Edit[] = [...index(doc).values()].filter(x => !within.has(x.node.id!)).flatMap(({ node: x }) => [[x.id!, x], ...Object.entries(x.over ?? {}).map(([k, l]) => [`${x.id}/${k}`, l])] as [string, Layer][]).filter(([, l]) => REFS.some(k => l.interaction?.[k] !== undefined && within.has(first(l.interaction[k]!)) && first(l.interaction[k]!) !== id)).map(([x, l]) => ({ op: 'set', id: x, interaction: relinked(l, into).interaction! }))
+  const into = mapped(new Map([...within].filter(x => x !== id).map(x => [x, `${id}/${x}`]))), mine = mapped(new Map([[id, as]])), around: Edit[] = [...index(doc).values()].filter(x => !within.has(x.node.id!)).flatMap(({ node: x }) => [[x.id!, x], ...Object.entries(x.over ?? {}).map(([k, l]) => [`${x.id}/${k}`, l])] as [string, Layer][]).filter(([, l]) => refs(l).some(r => within.has(first(r)) && first(r) !== id)).map(([x, l]) => relinking(x, l, into))
   return [{ op: 'delete', id }, { op: 'add', parent: null, to: 'components', node: relink(def, mine) }, { op: 'add', parent: p.parent.id!, index: p.index, node: { class: p.node.class, id, name: p.node.name ?? p.node.class, component: as, props: { AnchorPoint: [0, 0], Position: [0, 0, 0, 0], ...own }, ...(split(true) ? { when: split(true)! } : {}), ...(locked ? { locked } : {}), ...(act ? { interaction: act } : {}) } }, ...around]
 }
 /** An instance becomes ordinary elements that look the same. */
@@ -68,7 +70,7 @@ export function detach(doc: Doc, id: string): Edit[] {
   const out: Edit[] = [{ op: 'delete', id }, { op: 'add', parent: p.parent?.id ?? null, index: p.index, node: { ...structuredClone(root), id, name: p.node.name ?? def.name!, ...(p.node.locked ? { locked: true } : {}), children: (def.children ?? []).map(copy) } }]
   // What acts on something in it, from outside or from in it, now does so by its new id.
   const here = (x: string) => { const [a, b, ...rest] = x.split('/'); return a === id && b !== undefined && ids.has(b) ? [ids.get(b)!, ...rest].join('/') : x }, add = out[1] as Extract<Edit, { op: 'add' }>; add.node = relink(add.node, here)
-  for (const { node: n } of index(doc).values()) if (n.id !== id) for (const [x, l] of [[n.id!, n], ...Object.entries(n.over ?? {}).map(([k, l]) => [`${n.id}/${k}`, l])] as [string, Layer][]) if (REFS.some(k => l.interaction?.[k]?.startsWith(`${id}/`))) out.push({ op: 'set', id: x, interaction: relinked(l, here).interaction! })
+  for (const { node: n } of index(doc).values()) if (n.id !== id) for (const [x, l] of [[n.id!, n], ...Object.entries(n.over ?? {}).map(([k, l]) => [`${n.id}/${k}`, l])] as [string, Layer][]) if (refs(l).some(r => r.startsWith(`${id}/`))) out.push(relinking(x, l, here))
   return out
 }
 
@@ -95,7 +97,10 @@ function linksOf(doc: Doc, screens: Node[]): Links | undefined {
   const mine = new Set(screens.map(s => s.id)), trees = doc.screens.map(s => ({ s, mine: mine.has(s.id), t: expand(doc, s) })), home = new Map<string, { mine: boolean; path: Path }>(), out: Record<string, Path> = {}, to = new Set<string>()
   if (trees.every(t => t.mine)) return
   for (const { t, mine } of trees) { const walk = (n: Node, path: Path) => { home.set(n.id!, { mine, path }); const seen = new Map<string, number>(); for (const c of n.children ?? []) { const x = c.name ?? c.class, i = (seen.get(x) ?? 0) + 1; seen.set(x, i); walk(c, [...path, i > 1 ? [x, i] : x]) } }; walk(t, [t.name ?? t.class]) }
-  for (const { t, mine } of trees) for (const n of [t, ...inside(t)]) { const id = n.interaction?.target, at = id === undefined ? undefined : home.get(id); if (!at || at.mine === mine) continue; if (mine) out[id!] = at.path; else to.add(id!) }
+  for (const { t, mine } of trees) for (const n of [t, ...inside(t)]) {
+    const id = n.interaction?.target, at = id === undefined ? undefined : home.get(id); if (at && at.mine !== mine) if (mine) out[id!] = at.path; else to.add(id!)
+    const b = n.burst?.button, by = b === undefined ? undefined : home.get(b); if (by && !by.mine && mine) out[b!] = by.path
+  }
   return Object.keys(out).length || to.size ? { out, in: [...to] } : undefined
 }
 /** What has to be added to a file before it can hold elements from another one. What has the same id or name is taken to be the same. */

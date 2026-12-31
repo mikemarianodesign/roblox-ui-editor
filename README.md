@@ -127,6 +127,7 @@ There is no pen tool. Draw icons where you like and bring them in: drop an SVG o
 
 - **Color.** Solid, transparent, or a gradient with up to ten colors.
 - **Corners, strokes and shadows.** A radius for each corner, more than one stroke, and shadows that glow.
+- **Particles.** Confetti, coins, stars, sparkles, embers, hearts, snow and magic, as Roblox's own `ParticleEmitter2D` with every setting. They run all the time, or burst when a button is pressed or a window opens. [How that works](docs/guide.md#particles)
 - **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself in the list.
 - **Images.** Fit, crop, tile, tint or 9-slice them. An SVG becomes a sharp PNG, or [generate one](#generate-images) with ChatGPT.
 

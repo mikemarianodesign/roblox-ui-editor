@@ -5,13 +5,15 @@ import type { Device } from './devices.ts'
 import type { Insets } from './layout.ts'
 import { overControls, things, trouble, type Input } from './input.ts'
 import { malformed } from './rich.ts'
-import { get, isImage, isText, prop } from './model.ts'
+import { waits } from './particles.ts'
+import { get, isEmitter, isImage, isText, prop, type Node } from './model.ts'
 
 const cross = (a: Area, b: Area): Area => { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y); return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) } }
 const inside = (a: Area, b: Area, by = 1) => a.x >= b.x - by && a.y >= b.y - by && a.x + a.w <= b.x + b.w + by && a.y + a.h <= b.y + b.h + by
 
 /** `at` is how many covers there were when it was drawn: those after it lie over it. */
 interface Drawn { b: Box; a: Area; at: number }
+const has_ = (n: Node | undefined, x: Node): boolean => !!n && (n === x || !!n.children?.some(c => has_(c, x)))
 /** Text smaller than this is hard to read there: a big screen is looked at from further away. */
 const readable = (kind: Device['kind'], h: number) => kind === 'Console' ? 20 : kind === 'Computer' ? Math.max(11, Math.round(h * 0.014)) : 10
 
@@ -57,6 +59,7 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
         if (isImage(n) && get(n, 'Image') && prop(n, 'ImageTransparency', 0) < 0.9) images.push({ b, a: cross(fitted(b, size(get(n, 'Image'))), clip), at: covers.length })
         if (words && b.text) words_.push({ b, a: cross(area(b), clip), at: covers.length })
       }
+      for (const e of (n.children ?? []).filter(isEmitter)) { const v = get<string>(e, 'TextureContent'), at = `${e.name ?? e.class} #${e.id} in it`; if (!v) say(b, `${at} has no TextureContent, so its particles do not show`); else if (!has(v)) say(b, `${at}: there is no image for ${v}`) }
       if (isImage(n)) { const v = get<string>(n, 'Image'); if (!v) say(b, 'it has no image'); else if (!has(v)) say(b, `there is no image for ${v}`) }
     }
     const next = n.class === 'ScreenGui' ? clip : (get(n, 'ClipsDescendants') || n.class === 'CanvasGroup') && !turned ? cross(b, clip) : clip
@@ -67,7 +70,16 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
   for (const r of roots) if (get(r.node, 'ScreenInsets') === 'TopbarSafeInsets') for (const { b, a } of things(r, { x: 0, y: 0, w: d.w, h: d.h }, area)) if (!inside(a, r)) say(b, `it sticks out of the top bar, which has ${Math.round(r.w)} × ${Math.round(r.h)} here: ${sides(a, r)}`)
   // Roblox's own buttons are not in the middle of the strip, and next to them a few pixels show.
   for (const r of roots) if (get(r.node, 'ScreenInsets') === 'TopbarSafeInsets') { const off = things(r, { x: 0, y: 0, w: d.w, h: d.h }, area).filter(({ a }) => a.h >= 30 && a.h <= 46).map(({ b, a }) => ({ b, by: Math.round(a.y + a.h / 2 - r.y - TOPBAR.middle) })).find(o => Math.abs(o.by) > 2); if (off) say(off.b, `it is ${Math.abs(off.by)} px ${off.by < 0 ? 'higher' : 'lower'} than Roblox's buttons beside it, whose middle is ${TOPBAR.middle} px from the top`) }
-  if (d.input) out.push(...trouble(roots, d, d.input, area))
+  if (d.input) {
+    out.push(...trouble(roots, d, d.input, area))
+    const nodes = roots.map(r => r.node), up = new Map<string, Node>(), walk = (n: Node) => { up.set(n.id!, n); n.children?.forEach(walk) }; nodes.forEach(walk)
+    for (const w of waits(nodes, new Set())) if (w.n.burst!.on === 'Press') {
+      const say = (s: string) => out.push(`${w.n.name ?? w.n.class} #${w.n.id}: ${s}`), b = up.get(w.button ?? ""), a = b?.interaction
+      if (!w.button) say('its burst waits for a button, and it is in none: give burst a button')
+      // Particles go when what they are in does.
+      else if (a?.target && (a.does === 'Close' || a.does === 'OpenClose') && has_(up.get(a.target), w.n)) say(`${b!.name ?? b!.class} closes the window it is in, which takes the particles with it: put it in something that stays`)
+    }
+  }
   return out
 }
 /** Not wrong, but easy to miss: what a list has further down. */

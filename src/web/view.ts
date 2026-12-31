@@ -4,15 +4,16 @@ import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look, type View } from '../core/resolve.ts'
 import { peeked, Player, shows } from '../core/live.ts'
-import { get, isButton, isGui, isImage, isText, SHORTCUTS, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { lasts, waits, type Preset, type Emitting } from '../core/particles.ts'
+import { get, isButton, isGui, isEmitter, isImage, isText, SHORTCUTS, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { inputOf, modals, overControls, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
 import { review, scrolls, topbar } from '../core/review.ts'
 import { DEVICE, type Device } from '../core/devices.ts'
-import { draw, type Images } from '../render/draw.ts'
+import { draw, fly, STILL, type Images } from '../render/draw.ts'
 import { fontsOf } from '../core/rich.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
-import { above, app, chosen, commit, node, opens, parent, preview, refresh, rewind, screens, seen as file, select, single, tops, view, watch } from './state.ts'
+import { above, app, whole, chosen, commit, node, opens, parent, preview, refresh, rewind, screens, seen as file, select, single, tops, view, watch } from './state.ts'
 import { home, insert, make, setAll } from './actions.ts'
 import { $, toast } from './ui.ts'
 
@@ -66,8 +67,10 @@ function pick(p: P, deep = false, further = false): Node | undefined {
 // MARK: images and fonts, fetched as they are met
 
 const images: Images = new Map()
-export const imageUrl = (v: string): string | null => { const own = localId(v); if (own) return `/api/picture?id=${own}`; const id = /^(?:rbxassetid:\/\/|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=)?(\d+)$/.exec(v.trim())?.[1]; return id ? `/api/image?id=${id}` : v.startsWith('rbxasset://') ? v.replace('rbxasset://', '/rbxcontent/') : null }
+export const imageUrl = (v: string): string | null => { if (v === SPARKLES) return '/src/particles/Sparkle.png'; const own = localId(v); if (own) return `/api/picture?id=${own}`; const id = /^(?:rbxassetid:\/\/|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=)?(\d+)$/.exec(v.trim())?.[1]; return id ? `/api/image?id=${id}` : v.startsWith('rbxasset://') ? v.replace('rbxasset://', '/rbxcontent/') : null }
 const coming = new Map<string, Promise<void>>()
+/** What Roblox shows without a texture, in a format that browsers do not read: something like it. */
+const SPARKLES = 'rbxasset://textures/particles/sparkles_main.dds'
 /** Get an image, once. It resolves either way: what is missing is drawn as missing. */
 function fetchPicture(v: string): Promise<void> {
   const have = coming.get(v); if (have) return have
@@ -77,7 +80,7 @@ function fetchPicture(v: string): Promise<void> {
 const fetchFont = (f: FontFace) => { const k = JSON.stringify(f), have = coming.get(k); if (have) return have; const p = loadFont(f).then(note => { refresh(); if (note) toast(note) }, e => toast((e as Error).message)); coming.set(k, p); return p }
 /** The fonts and images of these that are not here yet. */
 function needed(n: Node): Promise<void>[] {
-  const v = isImage(n) ? get<string>(n, 'Image') : ''
+  const v = isImage(n) ? get<string>(n, 'Image') : isEmitter(n) ? get<string>(n, 'TextureContent') : ''
   return [...(isText(n) ? fontsOf(n).filter(f => !hasFont(f)).map(fetchFont) : []), ...(v && !images.has(v) ? [fetchPicture(v)] : []), ...(n.children ?? []).flatMap(needed)]
 }
 const missing = new Set<string>()
@@ -112,17 +115,45 @@ function paint() {
   c.resetTransform(); c.clearRect(0, 0, W, H); c.setTransform(d * z, 0, 0, d * z, d * camera.x, d * camera.y)
   c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h)
   c.fillStyle = '#74879b'; c.fill(); c.clip()
-  world(c, v)
+  world(c, v); flying = false
   const pad = !app.component && v.input === 'Touch' && (app.safe || play)
-  draw(c, pad ? roots.filter(r => !overControls(r.node)) : roots, images)
-  if (pad) { controls(c, v, play?.stick, play?.jump); draw(c, roots.filter(r => overControls(r.node)), images) }
+  draw(c, pad ? roots.filter(r => !overControls(r.node)) : roots, images, emitting)
+  if (pad) { controls(c, v, play?.stick, play?.jump); draw(c, roots.filter(r => overControls(r.node)), images, emitting) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(c, s, z)
   if (app.safe && !app.component) safe(c, z, v)
   const chosen_ = gamepad() && play?.pad.at && seen.get(play.pad.at); if (chosen_) ring(c, chosen_)
   c.restore()
   marks()
   if (play) { if (gamepad()) follows(play); else play.pad.at = null }
-  if (more) again()
+  if (more || flying) again()
+}
+// MARK: particles
+
+/** Whether any particle still moves, so that the next frame has to be drawn. */
+let flying = false
+/** While editing, only the emitters of what is selected move: when each was last changed or set off, and as what. */
+const tried = new Map<string, { as: string; at: number }>(), begun = new Map<string, number>()
+/** Set a burst off on the canvas, to look at it. */
+export function tryBurst(id: string) { const n = node(id); if (n) { tried.set(id, { as: JSON.stringify(n.props), at: performance.now() / 1000 }); refresh() } }
+function emitting(n: Node): Emitting {
+  const now = performance.now() / 1000, id = n.id!, on = get<boolean>(n, 'Enabled') && get<number>(n, 'Rate') > 0
+  const air = (bursts: Emitting['bursts'], since: number): Emitting => { if (on || bursts.some(b => now - b.at < lasts(n))) flying = true; return { now, since, bursts } }
+  if (play) { if (!begun.has(id)) begun.set(id, now); return air(play.player.bursts(id), begun.get(id)!) }
+  begun.clear(); if (!chosen().some(c => c.children?.some(m => m.id === id))) return STILL()
+  if (on) return air([], -Infinity)
+  // Another setting is seen right away.
+  const as = JSON.stringify(n.props), had = tried.get(id); if (had?.as !== as) tried.set(id, { as, at: now }); const t = tried.get(id)!
+  return air([{ at: t.at, count: whole(id)?.burst?.count ?? 16 }], now)
+}
+/** The textures of the presets, by name. */
+const textures = new Map<string, Promise<HTMLImageElement>>()
+export const texture = (name: string) => { let p = textures.get(name); if (!p) textures.set(name, p = new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`${name} could not be read`)); i.src = `/src/particles/${name}.png` })); return p }
+/** A preset as it moves, small. It goes on for as long as the canvas is on the page. */
+export async function trailer(c: HTMLCanvasElement, p: Preset, w: number, h: number) {
+  const d = devicePixelRatio, i = await texture(p.texture), x = c.getContext('2d')!, from = performance.now() / 1000, z = p.burst ? 0.5 : 0.62; c.width = w * d; c.height = h * d
+  const e: Node = { class: 'ParticleEmitter2D', id: p.name, props: { ...p.props, TextureContent: 'it', ...(p.burst ? { Enabled: false } : {}) } }, box = { node: { class: 'Frame', id: 'f', props: { BackgroundTransparency: 1, BorderSizePixel: 0 }, children: [e] }, x: w / z * 0.2, y: h / z * (p.burst ? 0.42 : 0.3), w: w / z * 0.6, h: h / z * 0.4, k: 1, pk: 1, children: [] } as unknown as Box
+  const go = () => { if (!c.isConnected) return; const now = performance.now() / 1000, loop = 1.6, at = from + Math.floor((now - from) / loop) * loop; x.setTransform(d * z, 0, 0, d * z, 0, 0); x.clearRect(0, 0, w / z, h / z); fly(x, box, new Map([['it', i]]), () => ({ now, since: -Infinity, bursts: p.burst ? [at - loop, at].map(at => ({ at, count: Math.round(p.burst! * 0.6) })) : [] })); requestAnimationFrame(go) }
+  requestAnimationFrame(go)
 }
 /** Something like a game behind it. */
 function world(c: CanvasRenderingContext2D, v: { w: number; h: number }) { const g = c.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, '#7f9cbd'); g.addColorStop(0.55, '#a9bccb'); g.addColorStop(0.56, '#6d8a68'); g.addColorStop(1, '#4f6a4f'); c.fillStyle = g; c.fillRect(0, 0, v.w, v.h) }
@@ -344,13 +375,13 @@ function turning(e: PointerEvent) {
 interface Play { player: Player; /** The size and input it was last drawn for. */ on?: string; trees: Node[]; file: string; hover: string | null; press: string | null; pad: Selection; /** What a shortcut holds down. */ keyed?: string | null; /** Undefined until a finger has moved the character; null when none does. */ stick?: Stick | null; jump: boolean }
 let play: Play | null = null, due = false
 export const playing = () => !!play
-const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; if (play) paint() }) }
+const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; if (play || flying) paint() }) }
 /** On these there is no pointer, so nothing hovers, and a drag scrolls. */
 const touch = () => view().input === 'Touch', gamepad = () => view().input === 'Gamepad'
 export function start() {
   const p: Play = { player: new Player(live => resolve(app.component ? staged(app.doc, app.component) : app.doc, view(), p.press ? { state: 'Press', on: new Set([p.press]) } : { state: 'Hover', on: new Set(gamepad() ? p.pad.at ? [p.pad.at] : [] : p.hover ? [p.hover] : []) }, live)), trees: [], file: app.name, hover: null, press: null, pad: new Selection(), jump: false }
   if (!words.hidden) words.blur()
-  useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh(); poll()
+  begun.clear(); useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh(); poll()
 }
 export function stop() { if (!play) return; play = null; stage.style.cursor = ''; document.body.classList.remove('playing'); refresh() }
 /** What takes a press here, with what it is in: a button, or anything else that is Active. With `lists` also a ScrollingFrame, which scrolls without being Active. */
@@ -594,16 +625,16 @@ export async function cover(doc: Doc): Promise<string> {
 
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
 export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = [], input: Input | null = null) {
-  const held = input ?? inputOf(d.kind), v = upright && d.port ? { w: d.h, h: d.w, insets: d.port, input: held } : { w: d.w, h: d.h, insets: d.land, input: held }, file = component ? staged(doc, component) : doc, pad = new Selection(), player = new Player(live => resolve(file, v, look ?? (held === 'Gamepad' && pad.at ? { state: 'Hover', on: new Set([pad.at]) } : undefined), live)); let t = 0
+  const held = input ?? inputOf(d.kind), v = upright && d.port ? { w: d.h, h: d.w, insets: d.port, input: held } : { w: d.w, h: d.h, insets: d.land, input: held }, file = component ? staged(doc, component) : doc, pad = new Selection(), player = new Player(live => resolve(file, v, look ?? (held === 'Gamepad' && pad.at ? { state: 'Hover', on: new Set([pad.at]) } : undefined), live)); let t = 0, last = 0
   const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), modals(now), now) }; sees()
   for (const said of presses) {
     const key = (SHORTCUTS as readonly string[]).includes(said), id = key ? player.shortcut(said) ?? '' : said
     if (key && !id) { const w = player.top(); if (said === 'ButtonB' && w) { player.open(w, false, t += 100); sees(); continue } throw new Error(`${said} does nothing then on ${d.name}: no button that shows has it as its shortcut`) }
     const tree = resolve(file, v, look, player.live), way = (l: Node[]): Node[] | null => { for (const n of l) { if (n.id === id) return [n]; const r = way(n.children ?? []); if (r) return [n, ...r] } return null }, at = way(tree), n = at?.at(-1), name = n?.name ?? n?.class ?? id, off = at?.find(x => x.props?.[x.class === 'ScreenGui' ? 'Enabled' : 'Visible'] === false)
     if (!n || off) throw new Error(`${name} cannot be pressed on ${d.name}: ${off ? `${off === n ? 'it' : off.name ?? off.class} is not showing then` : 'it is not there'}`)
-    if (!n.interaction || !isButton(n)) throw new Error(`${name} does nothing when it is pressed: ${isButton(n) ? 'it has no interaction' : `it is a ${n.class}`}`)
+    if (!n.interaction && !waits(tree, new Set()).some(w => w.button === id) || !isButton(n)) throw new Error(`${name} does nothing when it is pressed: ${isButton(n) ? 'it has no interaction' : `it is a ${n.class}`}`)
     if (get(n, 'Interactable') === false) throw new Error(`${name} cannot be pressed: its Interactable is false`)
-    pad.at = id; player.press(id, t += 100); sees()
+    pad.at = id; player.press(id, last = t += 100); sees()
   }
   const screens = player.frame(t + 100).trees
   await Promise.race([Promise.all([loadArt(), loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
@@ -616,7 +647,9 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
   }
   const z = Math.min(1400 / Math.max(a.w, a.h), element ? 4 : 2), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(a.w * z)); c.height = Math.max(1, Math.round(a.h * z))
   const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v)
-  const touched = guides && !component && held === 'Touch'; draw(x, touched ? roots.filter(r => !overControls(r.node)) : roots, images); if (touched) { controls(x, v); draw(x, roots.filter(r => overControls(r.node)), images) }
+  // What the last press set off, as it is a moment later.
+  const went = last && player.went === last ? last : null, at = (n: Node): Emitting => ({ ...STILL(), now: went === null ? 1000 : went + 0.4, bursts: player.bursts(n.id!).filter(b => b.at === went) })
+  const touched = guides && !component && held === 'Touch'; draw(x, touched ? roots.filter(r => !overControls(r.node)) : roots, images, at); if (touched) { controls(x, v); draw(x, roots.filter(r => overControls(r.node)), images, at) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)
   const chosen_ = pad.at && held === 'Gamepad' ? seen.get(pad.at) : undefined; if (chosen_) ring(x, chosen_)

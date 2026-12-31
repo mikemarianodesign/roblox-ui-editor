@@ -1,19 +1,20 @@
 // What an agent is told. An app may cut the instructions short (Claude Code does at about 4,000 characters, others sooner), so they are only
 // the start, and the rest is what the guide tool answers. test/agent.test.ts keeps them short.
 
-export const instructions = `Roblox UI Editor edits Roblox game UI on the person's own computer. They watch in a browser tab and edit by hand too: each apply_edits call is ONE undo step, so call get_document again before changing something, and keep what they changed.
+export const instructions = `Roblox UI Editor edits Roblox game UI on the person's own computer. They watch in a browser and edit too: each apply_edits call is ONE undo step, so call get_document again before a change, and keep what they changed.
 
 Files are in projects, one per game: “Game/File”. Keep to the project of the game you are asked about.
 
-FIRST call guide, once, before you make or change anything: it has the value formats, the newer Roblox properties, where things go on the screen, how to fit every screen, and how to share colors and repeat things.
+FIRST call guide, once, before you make or change anything: it has the value formats, the newer Roblox properties, where things go on the screen, how to fit every screen and share colors and repeat things.
 
 The loop: list_files; open_file or new_file (duplicate_file before reworking something they like); get_document; apply_edits, with many edits in one call; get_screenshot on two or three devices, with a phone and a computer; fix what it shows and the problems it lists; repeat. The browser tab has to be open for screenshots.
 
 - Something hidden, such as a popup, a tab's page or a ScreenGui that is off: get_screenshot takes show and hide. Never switch Visible or Enabled in the file only to look.
 - Something more than once (cards, rows, buttons): make a component, then instances with their own text, images and colors.
+- Confetti, coins, sparkles: the particles op.
 - Colors used in several places: tokens, {"token":"Primary"} as the value.
 - A themed look (fantasy, pirate, candy): paint its frames, generate_image with nine_slice.
-- Something from another file: the copy op in apply_edits. Do not retype it.
+- Something from another file: the copy op. Do not retype it.
 - Other looks for hover, press, selected or a small screen: variants, not extra elements.
 - Opening and closing windows, tabs, toggles and sliders: set interaction on the element. It works in Play mode and exports with its script. Everything else, such as buying or saving, is for the game's own scripts: say what they have to do, by element name.
 
@@ -32,6 +33,15 @@ Roblox has newer properties than many examples show; use these instead of stacki
 - UIStroke: BorderStrokePosition Outer, Center or Inner; BorderOffset moves it out or in, for a double border; StrokeSizingMode ScaledSize makes Thickness a fraction of the shorter side (of TextSize on text). A border takes several strokes, ordered by ZIndex; text shows only its first.
 - UIGradient: Type Linear, Radial, Conical or Elliptical, with Scale and TileMode Clamp, Repeat or Mirror. It can go in a UIStroke or a UIShadow too (with Color white, as it multiplies).
 - RichText true reads tags in Text: <b> <i> <u> <s> <br/> <uc> <sc>, <font color="#ffcc00" size="24" weight="heavy" family="…" transparency="0.5">, <stroke color="#000000" thickness="2">, <mark color="#ffcc00">. It is strict XML: close every tag in order, quote attributes, use a whole number for size, and write &lt; and &amp; for < and &. One mistake and players see the tags. Use it for a word in another color instead of several labels in a row.`,
+  particles: `Particles in the UI: Roblox's own ParticleEmitter2D, since December 2026. It is a child of the element they come out of (any element, not a ScreenGui), needs no script to run, and goes over that element's own background and strokes.
+Start from a preset, which brings its picture: {"op":"particles","in":"Buy","preset":"Coins"}. Bursts: Confetti, Coins, Stars. All the time: Sparkles, Embers, Hearts, Snow, Magic. props says what is different, such as {"Rate":6,"Color":[[0,"#a7f3ff"],[1,"#4da3ff"]]}.
+- When: "on":"Press" goes off when the button it is in is used, or "button":"Claim" for one elsewhere. "on":"Open" goes off when the window it is in opens; if only a script opens that, it goes off when the script sets its attribute Open. "Always" runs as long as its element shows. For anything else, such as a sale that went through, leave burst off and Enabled false, and tell the person what their script does: Rate = 200, Enabled = true, task.wait(0.1), Enabled = false gives 20. Emitter:Emit(20) should do it, but put nothing out in Studio in December 2026.
+- In a burst, Enabled is false and burst is {"on":"Press","count":16}. set takes burst too, and null removes it.
+- Particles go when their element is hidden. A Claim button that closes its window: put the emitter in something that stays, such as a transparent Frame in a ScreenGui of its own, with "button":"Claim".
+- Size is HALF of the width, in px over a particle's life: [[0,0],[0.3,12],[1,0]] grows and goes. Speed is px a second, Acceleration [0,600] falls, Drag slows down, EmissionAngle 0 is up and 90 right, SpreadAngle 360 is every way. Color multiplies the picture, so a white one takes any color. Blend 1 adds light, for sparks and glows; on a bright background that hardly shows. EmissionMode BoundingBox is anywhere in the element, Point is its middle.
+- For a picture of your own, generate_image with transparent and use_in the emitter: one simple shape, in white if Color gives the color.
+- Few and meant: a burst for a reward, and at most one or two soft effects that run all the time on a screen. Rate times Lifetime is how many there are at once: under 50 for one effect, as phones draw them all. Never over text that has to be read.
+- get_screenshot shows what runs all the time as it is after a while, and with "press":["Buy"] a burst 0.4 s after it.`,
   reference: `Working from a picture the person gives (a screenshot, a mockup, a sketch): match it first, and improve only what they ask for.
 - Before you build, measure it: how much of the width and height each bar, column and panel takes, how large the main things are in their cells and the gaps around them, the sizes of text next to each other, and the colors. Use those as Scale, or as offsets with a UIScale. Things that fill their cell more than in the picture are the usual miss.
 - Small details make the look: split and double lines, notches and brackets at corners, dividers, small labels, faint patterns. Lines and brackets are thin Frames; a pattern is one tiled or stretched picture.

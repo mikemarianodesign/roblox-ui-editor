@@ -2,8 +2,9 @@
 
 import type { Box } from '../core/layout.ts'
 import { painted, type Line } from '../core/layout.ts'
-import { child, CORNERS, get, isImage, isModifier, isText, prop, type ColorSeq, type Node, type NumberSeq, type UDim, type UDim2, type Vec2 } from '../core/model.ts'
+import { child, CORNERS, get, isEmitter, isImage, isModifier, isText, prop, type ColorSeq, type Node, type NumberSeq, type UDim, type UDim2, type Vec2 } from '../core/model.ts'
 import { rgb } from '../core/export.ts'
+import { grid, particles, tone, type Emitting } from '../core/particles.ts'
 import { fontsOf, type RunStroke } from '../core/rich.ts'
 import { cssFont, face, growth, hasFont } from './fonts.ts'
 
@@ -241,6 +242,38 @@ function bars(ctx: Ctx, b: Box) {
   ctx.fill(); ctx.restore()
 }
 
+// MARK: particles
+
+/** A texture's frame in the color of a moment: a particle has one of a few steps, so each is only made once. */
+const inks = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>()
+function inked(img: HTMLImageElement, g: ReturnType<typeof grid>, cell: number, color: [number, number, number], bright: number): HTMLCanvasElement {
+  const steps = color.map(v => Math.round(v / 8) * 8), k = `${g.cols} ${g.rows} ${cell} ${steps} ${bright}`; let had = inks.get(img); if (!had) inks.set(img, had = new Map())
+  const have = had.get(k); if (have) return have
+  if (had.size > 600) had.clear()
+  const w = img.naturalWidth / g.cols, h = img.naturalHeight / g.rows, z = Math.min(1, 256 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * z)); c.height = Math.max(1, Math.round(h * z))
+  const x = c.getContext('2d', { willReadFrequently: true })!; x.imageSmoothingQuality = 'high'; x.drawImage(img, (cell % g.cols) * w, Math.floor(cell / g.cols) * h, w, h, 0, 0, c.width, c.height)
+  if (bright !== 1 || steps.some(v => v < 255)) { const d = x.getImageData(0, 0, c.width, c.height), m = steps.map(v => Math.min(255, v) / 255 * bright); for (let i = 0; i < d.data.length; i += 4) for (let j = 0; j < 3; j++) d.data[i + j] = Math.min(255, d.data[i + j]! * m[j]!); x.putImageData(d, 0, 0) }
+  had.set(k, c); return c
+}
+/** Only the particles of one element. */
+export function fly(ctx: Ctx, b: Box, images: Images, emitting: (n: Node) => Emitting) { const was = playing; playing = emitting; sparks(ctx, b, images); playing = was }
+/** What its emitters have in the air, the lowest ZIndex first. */
+function sparks(ctx: Ctx, b: Box, images: Images) {
+  if (!playing) return
+  for (const n of (b.node.children ?? []).filter(isEmitter).sort((p, q) => get<number>(p, 'ZIndex') - get<number>(q, 'ZIndex'))) {
+    const img = images.get(get<string>(n, 'TextureContent')); if (!img) continue
+    const g = grid(n), color = get<ColorSeq>(n, 'Color'), bright = Math.max(0, get<number>(n, 'Brightness')), add = Math.max(0, Math.min(1, get<number>(n, 'Blend')))
+    ctx.save(); const all = ctx.globalAlpha
+    const put = (p: ReturnType<typeof particles>[number], cell: number, a: number) => {
+      if (!(a > 0.002)) return; const i = inked(img, g, cell, tone(color, p.life), bright)
+      // Part over what is behind it, and part added to it.
+      for (const [mode, share] of [['source-over', 1 - add], ['lighter', add]] as const) if (share > 0) { ctx.globalCompositeOperation = mode; ctx.globalAlpha = all * a * share; ctx.drawImage(i, -p.w, -p.h, 2 * p.w, 2 * p.h) }
+    }
+    for (const p of particles(n, b, b.k, playing(n))) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.turn * Math.PI / 180); put(p, p.cell, (1 - p.clear) * (1 - p.blend)); if (p.blend) put(p, p.next, (1 - p.clear) * p.blend); ctx.restore() }
+    ctx.restore()
+  }
+}
+
 function body(ctx: Ctx, b: Box, images: Images, stroked: boolean) {
   const n = b.node, g = n.class === 'CanvasGroup' ? undefined : gradientOf(n)
   if (stroked) { shadows(ctx, b, 'under'); rings(ctx, b, false) }
@@ -260,6 +293,7 @@ function body(ctx: Ctx, b: Box, images: Images, stroked: boolean) {
   shadows(ctx, b, 'inset')
   if (stroked) rings(ctx, b, true)
   if (isText(n) && b.text) { shadows(ctx, b, 'text'); lettering(ctx, b) }
+  if (get(n, 'ClipsDescendants') && !prop(n, 'Rotation', 0)) { ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip(); sparks(ctx, b, images); ctx.restore() } else sparks(ctx, b, images)
 }
 
 /** The borders: those under the element, just outside its shape, or those over it, which lie on the edge, within it, or were moved inward. */
@@ -314,4 +348,7 @@ function shadows(ctx: Ctx, b: Box, which: 'under' | 'inset' | 'text') {
 }
 
 /** Everything of one frame, from the back to the front. */
-export const draw = (ctx: Ctx, roots: Box[], images: Images) => { forget(); for (const r of roots) one(ctx, r, images) }
+export const draw = (ctx: Ctx, roots: Box[], images: Images, emitting: (n: Node) => Emitting = STILL) => { forget(); playing = emitting; for (const r of roots) one(ctx, r, images); playing = null }
+/** As if everything had been going on for a while, and nothing had gone off. */
+export const STILL = (): Emitting => ({ now: 1000, since: -Infinity, bursts: [] })
+let playing: ((n: Node) => Emitting) | null = null

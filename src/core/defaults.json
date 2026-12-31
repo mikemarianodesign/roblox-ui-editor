@@ -320,5 +320,50 @@
  "UISizeConstraint": {
   "MinSize": [0, 0],
   "MaxSize": [1000000, 1000000]
+ },
+ "ParticleEmitter2D": {
+  "Enabled": true,
+  "TextureContent": "rbxasset://textures/particles/sparkles_main.dds",
+  "Color": [
+   [0, "#ffffff"],
+   [1, "#ffffff"]
+  ],
+  "Transparency": [
+   [0, 0],
+   [1, 0]
+  ],
+  "Size": [
+   [0, 32],
+   [1, 32]
+  ],
+  "Squash": [
+   [0, 0],
+   [1, 0]
+  ],
+  "Brightness": 1,
+  "Blend": 0,
+  "LightInfluence": 0,
+  "ZIndex": 1,
+  "Rate": 20,
+  "Lifetime": [5, 10],
+  "EmissionMode": "BoundingBox",
+  "EmissionOffset": [0, 0],
+  "EmissionSpread": [0, 0],
+  "EmissionAngle": 0,
+  "SpreadAngle": 0,
+  "Speed": [64, 64],
+  "Acceleration": [0, 0],
+  "Drag": 0,
+  "Rotation": [0, 0],
+  "RotSpeed": [0, 0],
+  "LockedToParent": false,
+  "TimeScale": 1,
+  "FlipbookLayout": "None",
+  "FlipbookSizeX": 1,
+  "FlipbookSizeY": 1,
+  "FlipbookMode": "Loop",
+  "FlipbookFramerate": [1, 1],
+  "FlipbookStartRandom": false,
+  "FlipbookBlendFrames": true
  }
 }
