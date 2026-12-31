@@ -526,7 +526,7 @@ stage.addEventListener('dblclick', e => {
 stage.addEventListener('wheel', e => {
   if ((e.target as Element).closest('#tools, #variant, #playbar')) return
   e.preventDefault(); const r = stage.getBoundingClientRect(), at = { x: e.clientX - r.left, y: e.clientY - r.top }
-  if (e.ctrlKey || e.metaKey) return zoomTo(camera.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.003)), at)
+  if (e.ctrlKey || e.metaKey) return zoomTo(camera.z * Math.exp(-(e.ctrlKey ? Math.max(-25, Math.min(25, e.deltaY)) * 0.01 : e.deltaY * 0.003)), at) // a pinch comes in small steps, a mouse wheel with Ctrl in steps of 100
   if (play) { const s = scroller(pointer(e)); if (s) return roll(s, e.deltaX / camera.z, e.deltaY / camera.z) }
   // Over a selected scrolling frame, the wheel scrolls that.
   const n = single(), s = n?.class === 'ScrollingFrame' ? seen.get(n.id!) : undefined

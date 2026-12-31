@@ -10,7 +10,7 @@ import { screenArea } from '../core/layout.ts'
 import { DEVICES } from '../core/devices.ts'
 import { INPUTS, inputOf, type Input } from '../core/input.ts'
 import { insert, makeComponent, makeStyle, remove } from './actions.ts'
-import { icon, iconButton } from './icons.ts'
+import { icon, iconButton, keys } from './icons.ts'
 import { app, ask as server, commit, keep, openComponent, own, refresh, select, single, styleOf, view, watch } from './state.ts'
 import { $, ask, button, confirm, el, menu, toast } from './ui.ts'
 import { thumb, zoomTo } from './view.ts'
@@ -115,7 +115,7 @@ function drawComponents() {
     card.ondragstart = e => { e.dataTransfer!.setData('application/x-rbxui-component', c.id!); e.dataTransfer!.effectAllowed = 'copy' }; card.ondblclick = e => { if (!(e.target as Element).closest('button')) openComponent(c.id!) }
     return card
   }))
-  components.replaceChildren(heading('Components', iconButton('add', 'Create component from the selected element ⌥⌘K', () => void newComponent())), ...(all.length ? [grid] : [note('A component is an element you use more than once: change it here and every instance follows. Select an element and press + to create one.')]))
+  components.replaceChildren(heading('Components', iconButton('add', keys('Create component from the selected element ⌥⌘K'), () => void newComponent())), ...(all.length ? [grid] : [note('A component is an element you use more than once: change it here and every instance follows. Select an element and press + to create one.')]))
 }
 function drawStyles() {
   const d = app.doc, plus: HTMLElement = iconButton('add', 'New style', () => { const s = single(); menu(plus, [...(s && isGui(s) && own(s.id!) && !s.component && !styleOf(s.id) ? [['palette', `From “${s.name ?? s.class}”…`, () => void newStyle(true)] as [string, string, () => void], null] : []), ...Object.keys(CLASSES).filter(c => 'Size' in CLASSES[c]! && c !== 'CanvasGroup').map(c => ['add', c, () => void newStyle(false, c)] as [string, string, () => void])]) })
