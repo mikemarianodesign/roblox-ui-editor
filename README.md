@@ -45,13 +45,13 @@ npm start
 
 Your browser opens the editor, at http://localhost:47620. Leave the terminal open while you use it.
 
-![The welcome screen: three examples, a blank file, or connect your agent](docs/welcome.jpg)
+![A fantasy quest window open in the editor, with its Collect button selected](docs/quest-in-editor.jpg)
 
-Start from an example and press **Play**: every button in it does something. A short list on the canvas shows what to try next.
+Start from an example (a game HUD, a shop or daily rewards), from a blank file, or by connecting your agent. In an example, press **Play**: every button does something. A short list on the canvas shows what to try next.
 
 ## The editor
 
-![The editor with the loadout open: elements on the left, the design on an iPhone in the middle, and the properties of the selected button on the right](docs/editor.jpg)
+![The editor with the loadout open: elements on the left, the design on an iPhone in the middle, and the properties of the selected button on the right](docs/loadout-in-editor.jpg)
 
 Elements are on the left, the canvas is in the middle, and properties are on the right, under the names Studio uses.
 
