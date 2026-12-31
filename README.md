@@ -13,9 +13,7 @@
   <a href="docs/guide.md">Guide</a>
 </p>
 
-[![A tour: three finished screens, then an agent builds a pet window, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)](docs/tour.mp4)
-
-<p align="center"><i><a href="docs/tour.mp4">Watch it with sound</a> (54 seconds)</i></p>
+![A tour: three finished screens, then an agent builds a pet window, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
 
 - **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
 - **Looks like Studio.** It uses the fonts in your copy of Studio, and its layout is tested against rectangles measured there.
@@ -104,9 +102,7 @@ Then ask for something:
 
 ## Play mode
 
-[![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad](docs/play.webp)](docs/play.mp4)
-
-<p align="center"><i><a href="docs/play.mp4">Watch it with sound</a></i></p>
+![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad](docs/play.webp)
 
 Choose what a button does: open, close or switch a window, be a tab or a toggle. Sliders work too. Press **Play** and use it, without opening Studio.
 
@@ -126,9 +122,7 @@ You can also save to a place without Studio, make packages, or export a `.rbxmx`
 
 ## Edit from your phone
 
-[![On a phone, a window is renamed, recolored and played](docs/phone.webp)](docs/phone.mp4)
-
-<p align="center"><i><a href="docs/phone.mp4">Watch it with sound</a></i></p>
+![On a phone, a window is renamed, recolored and played](docs/phone.webp)
 
 The editor also works on a phone, through [Tailscale](https://tailscale.com), a private network between your own devices. Install it on your computer and your phone, sign in to the same account on both, then run this on the computer:
 
