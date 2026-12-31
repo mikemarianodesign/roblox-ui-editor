@@ -62,4 +62,8 @@ An Open Cloud API key is only needed to upload images or to save to a place with
 - [Guide](docs/guide.md): everything the editor does
 - [How it works](docs/how-it-works.md): the code, and what was measured in Studio
 
-Not an official Roblox product. Roblox and Roblox Studio are trademarks of Roblox Corporation. Icons are [Material Symbols](src/web/icons/LICENSE), Apache 2.0.
+## License
+
+[MIT](LICENSE). The icons are [Material Symbols](src/web/icons/LICENSE), Apache 2.0.
+
+Not an official Roblox product. Roblox and Roblox Studio are trademarks of Roblox Corporation.
