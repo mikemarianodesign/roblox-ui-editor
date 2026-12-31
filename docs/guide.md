@@ -7,7 +7,7 @@ Everything the editor does. To start it, see the [README](../README.md).
 A project is one game. **Files**, the first tab (⌘O), has the projects first and the files outside any project after them.
 
 - **Its own:** files, images, a Roblox place, and what was sent there. On disk it is a folder in your files folder.
-- **Moving:** drag a file onto a project, or use **Move to project…** in its menu. The images it uses are copied along. Undo still works after it. A file that moves takes on the place of the project.
+- **Moving:** drag a file onto a project, or use **Move to project…** in its menu. The images it uses are copied along. Undo still works after it. A file that moves takes on the place of the project, and the editor says so if that is another place than its own. If the project has none yet, the file's place becomes the project's.
 - **Copying:** paste, or ask an agent to copy, from one project to another; the images come along.
 - **Tabs:** each open file has a tab, from any project, and keeps its own zoom. Drag to reorder; close with ×, the middle mouse button or **Close tab** in its menu; right-click for that menu. The files stay when their tabs close. A phone has a file menu instead.
 - **Browser tabs:** every file has its own address, so two projects can also be open side by side in the browser. When an agent opens a file of another project, you stay where you are, with a **Go there** button.

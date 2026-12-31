@@ -40,6 +40,12 @@ export class Sync {
   // A project has one place, for all of its files. Each still keeps what it sent there, and a file in no project has a place of its own.
   get home(): Place | undefined { if (this.work.project === null) return; const p = about(this.work.folder).place; return /^\d+$/.test(p?.place) && /^\d+$/.test(p.universe) ? { place: p.place, universe: p.universe, name: String(p.name) } : undefined }
   private settle(p: Place | undefined) { keep(this.work.folder, { place: p && { place: p.place, universe: p.universe, name: p.name } }) }
+  /** A file with a place of its own came into this project, which has one place for all. The first to bring one sets it. Answers what to tell the person, if that matters. */
+  joined(own: Place | undefined): string | undefined {
+    if (this.work.project === null || !own) return; const home = this.home
+    if (!home) { this.settle(own); return `${this.work.project} now syncs to its place, “${own.name}”` }
+    if (home.place !== own.place) return `It now syncs to “${home.name}”, the place of ${this.work.project}, and not to “${own.name}”`
+  }
   /** Where a file goes, with what it sent there. */
   private goes(name: string): Link['place'] { const own = this.all[leafOf(name)]?.place; if (this.work.project === null) return own; const p = this.home; return !p ? undefined : own?.place === p.place ? Object.assign(own, p) : { ...p, rev: 0 } }
   /** What a file sent, to take along to another project. */

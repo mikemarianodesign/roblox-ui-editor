@@ -89,7 +89,7 @@ function drops(on: HTMLElement, project: string | null) {
 }
 async function moveTo(name: string, project: string | null) {
   if (projectOf(name) === project) return
-  const r = await api<{ name: string }>('move', { name, to: project }); await refresh(); toast(project === null ? `Moved ${leafOf(r.name)} out of its project` : `Moved ${leafOf(r.name)} to ${project}`)
+  const r = await api<{ name: string; note?: string }>('move', { name, to: project }); await refresh(); toast(`${project === null ? `Moved ${leafOf(r.name)} out of its project` : `Moved ${leafOf(r.name)} to ${project}`}${r.note ? `. ${r.note}` : ''}`, !!r.note)
 }
 /** Where a file can go: any other project, or out of the one it is in. */
 export async function moveMenu(name: string, under: HTMLElement) {

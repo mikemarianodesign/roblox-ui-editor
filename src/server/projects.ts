@@ -59,10 +59,12 @@ export class Projects {
 
   rename(name: string, to: string): Snapshot { const s = this.store.rename(name, to); this.of(name).sync.renamed(name, s.name); this.covered(name, s.name); return s }
   trash(name: string) { this.store.trash(name); this.covered(name); this.of(name).sync.gone(name) }
-  move(name: string, project: string | null): Snapshot {
+  move(name: string, project: string | null): Snapshot & { note?: string } {
     if (project === projectOf(name)) return this.store.read(name)
     const from = this.of(name), to = this.get(project); if (from.sync.busy(name)) throw new Error('This file is syncing. Move it when that is done.'); this.bring(used(this.store.read(name).doc), to.library)
-    const sent = from.sync.take(name), s = this.store.move(name, project); to.sync.give(s.name, sent); from.sync.gone(name); this.covered(name); return s
+    const sent = from.sync.take(name), s = this.store.move(name, project); to.sync.give(s.name, sent); from.sync.gone(name); this.covered(name)
+    // Between two projects, the place stays with the project it is of.
+    const note = projectOf(name) === null ? to.sync.joined(sent.link?.place) : undefined; return note ? { ...s, note } : s
   }
   renameProject(name: string, to: string): string {
     this.still(name); const had = this.all.get(name), now = this.store.renameProject(name, to)

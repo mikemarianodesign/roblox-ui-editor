@@ -59,6 +59,15 @@ test('agents stay in their projects', { timeout: 60_000 }, async t => {
   assert.equal((await post('syncto', { name: 'Station/HUD', place: '123' })).place.name, 'Hat Game'); const st = await get('sync?name=Station/Map'); assert.equal(st.place.place, '123'); assert.equal(st.project, 'Station'); assert.equal((await get('sync?name=Hat%20Game/HUD')).place, null)
   assert.ok('done' in await post('syncplace', { name: 'Station/Map' })); assert.equal((await get('sync?name=Station/Map')).place.same, true); assert.equal((await get('sync?name=Station/HUD')).place.same, false)
 
+  // A file brings its place to a project that has none; one that has a place keeps it, and says so.
+  await post('create', { name: 'Loose' }); await post('syncto', { name: 'Loose', place: '123' }); await post('create', { name: 'Plain' }); await post('newproject', { name: 'Fresh' })
+  assert.equal((await post('move', { name: 'Plain', to: 'Fresh' })).note, undefined); assert.equal((await get('sync?name=Fresh/Plain')).place, null)
+  assert.match((await post('move', { name: 'Loose', to: 'Fresh' })).note, /^Fresh now syncs to its place, “Hat Game”/); for (const f of ['Loose', 'Plain']) assert.equal((await get(`sync?name=Fresh/${f}`)).place.place, '123')
+  await post('move', { name: 'Fresh/Loose', to: null }); assert.equal((await get('sync?name=Loose')).place.place, '123'); assert.equal((await post('move', { name: 'Loose', to: 'Fresh' })).note, undefined, 'the same place')
+  { const at = join(files, 'Fresh', 'project.json'), p = JSON.parse(readFileSync(at, 'utf8')); writeFileSync(at, JSON.stringify({ place: { ...p.place, place: '456', name: 'Other' } })) }
+  await post('create', { name: 'Late' }); await post('syncto', { name: 'Late', place: '123' }); assert.match((await post('move', { name: 'Late', to: 'Fresh' })).note, /now syncs to “Other”, the place of Fresh, and not to “Hat Game”/); assert.equal((await get('sync?name=Fresh/Late')).place.place, '456')
+  await post('move', { name: 'Fresh/Late', to: 'Hat Game' }); assert.equal((await get('sync?name=Hat%20Game/Late')).place, null, 'the place stays with the project'); await post('trashproject', { name: 'Fresh' }); await post('trash', { name: 'Hat Game/Late' })
+
   // A cover: a file or an image of the project. It follows a rename, and neither it nor the place takes the other away.
   const cover = async () => (await get('browse')).projects.find((x: any) => x.name === 'Station').cover, badge = ref.slice(8)
   assert.equal(await cover(), null); await post('cover', { name: 'Station', image: badge }); assert.deepEqual(await cover(), { image: badge, w: S, h: S }); await post('cover', { name: 'Station', file: 'Station/Map' }); await post('rename', { name: 'Station/Map', to: 'Chart' }); assert.deepEqual(await cover(), { file: 'Station/Chart' })
@@ -74,6 +83,6 @@ test('agents stay in their projects', { timeout: 60_000 }, async t => {
   // After a restart it is not guessed where an agent was.
   await halt(); p = await boot(); await assert.rejects(one('apply_edits', label('Lost')), /restarted.*Nothing was changed/); await one('open_file', { file: 'Deep Station/HUD' }); assert.match(await one('apply_edits', label('Found')), /Deep Station\/HUD/)
 
-  await post('trashproject', { name: 'Hat Game' }); assert.deepEqual(readdirSync(join(files, 'Trash')).sort(), ['Chart copy.rbxui.json', 'Hat Game', 'Third']); assert.ok(existsSync(join(files, 'Trash', 'Hat Game', 'Images', 'images.json'))); await assert.rejects(two('open_file', { file: 'Hat Game/HUD' }), /no file/)
+  await post('trashproject', { name: 'Hat Game' }); assert.deepEqual(readdirSync(join(files, 'Trash')).sort(), ['Chart copy.rbxui.json', 'Fresh', 'Hat Game', 'Late.rbxui.json', 'Third']); assert.ok(existsSync(join(files, 'Trash', 'Hat Game', 'Images', 'images.json'))); await assert.rejects(two('open_file', { file: 'Hat Game/HUD' }), /no file/)
   assert.deepEqual((await get('browse')).projects.map((x: any) => [x.name, x.files, x.place]), [['Deep Station', 2, 'Hat Game']]); assert.ok(!readFileSync(join(files, 'Deep Station', 'project.json'), 'utf8').includes('kkk'))
 })
