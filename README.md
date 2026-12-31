@@ -1,18 +1,40 @@
-# Roblox UI Editor
+<h1 align="center">Roblox UI Editor</h1>
 
-Design Roblox UI in your browser, by hand or with your AI agent. Try it on every screen size, then send it to Studio.
+<p align="center"><b>Design Roblox UI in your browser, by hand or with your AI agent.<br>Test it on every screen, then send it to Studio.</b></p>
 
-![The editor with a game HUD open on an iPhone](docs/editor.jpg)
+<p align="center">
+  <a href="#start">Start</a> ·
+  <a href="#the-editor">The editor</a> ·
+  <a href="#your-agent">Your agent</a> ·
+  <a href="#test-every-screen">Screens</a> ·
+  <a href="#play-mode">Play mode</a> ·
+  <a href="#send-it-to-studio">Studio</a> ·
+  <a href="#edit-from-your-phone">Phone</a> ·
+  <a href="docs/guide.md">Guide</a>
+</p>
 
-- **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
+[![A tour: three finished screens, then an agent builds a pet window, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)](docs/tour.mp4)
+
+<p align="center"><i><a href="docs/tour.mp4">Watch it with sound</a> (54 seconds)</i></p>
+
+- **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
 - **Looks like Studio.** It uses the fonts in your copy of Studio, and its layout is tested against rectangles measured there.
-- **Phones, tablets, computers and consoles,** with safe areas, the top bar, the thumbstick and gamepad selection.
-- **Play mode.** Windows, tabs, toggles, sliders and gamepad shortcuts work in the editor, and are exported with their script.
-- **Your agent edits with you.** Claude Code, Codex and others change the file on your canvas and check their work on real screen sizes. Each change is one undo step.
+- **You and your agent, on one canvas.** Claude Code, Codex and others edit the file you have open. Each change is one undo step.
+- **Free and open source.** It runs on your computer, and your files stay there.
+
+**Made with it**
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/made-loadout.gif" alt="A sci-fi loadout: picking gear changes the item and its stats"><br>Loadout</td>
+    <td align="center" width="33%"><img src="docs/made-quest.gif" alt="A fantasy quest complete window opens with three rewards"><br>Quest complete</td>
+    <td align="center" width="33%"><img src="docs/made-pets.gif" alt="A colorful pets window opens with six pets"><br>Pets</td>
+  </tr>
+</table>
 
 ## Start
 
-You need [Roblox Studio](https://create.roblox.com/docs/studio/setup) and [Node](https://nodejs.org) 22.18 or newer, on a Mac or on Windows. Windows support is new and has not been tried on many computers: please report what does not work.
+You need [Roblox Studio](https://create.roblox.com/docs/studio/setup) and [Node](https://nodejs.org) 22.18 or newer, on a Mac or on Windows. Windows support is new and has not been tried on many computers: please [report](https://github.com/mikemarianodesign/roblox-ui-editor/issues) what does not work.
 
 Download this repository, open a terminal in its folder, and run:
 
@@ -27,9 +49,38 @@ Your browser opens the editor, at http://localhost:47620. Leave the terminal ope
 
 Start from an example and press **Play**: every button in it does something. A short list on the canvas shows what to try next.
 
-## Connect your agent
+## The editor
 
-Run one of these, then start a new session in your agent:
+![The editor with the loadout open: elements on the left, the design on an iPhone in the middle, and the properties of the selected button on the right](docs/editor.jpg)
+
+Elements are on the left, the canvas is in the middle, and properties are on the right, under the names Studio uses.
+
+- **Canvas.** Draw, drag, resize, rotate and snap. Double-click text to type right on the design.
+- **Offset and Scale.** Choose which one dragging changes, and convert what is there.
+- **Layout.** UIListLayout, UIGridLayout, UIPadding, AutomaticSize and size constraints.
+- **Looks.** Gradients, strokes, shadows and glows, and a radius for each corner.
+- **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself.
+- **Images.** Drop them in, import them, or generate them with your own ChatGPT or OpenAI account.
+
+<img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
+
+### Components, styles and tokens
+
+![The Styles panel with the tokens Cyan and Orange, and the style queries Narrow and Big](docs/styles.jpg)
+
+- **Components.** Change one once, and every instance follows. An instance can still have its own text, picture and colors.
+- **Styles and tokens.** Name a color or a look, use it everywhere, and change it in one place.
+- **Variants.** Give a button its Hover, Press and Selected looks with transitions, and give small or upright screens a layout of their own.
+
+In Studio these are Roblox's own StyleSheet, tags and StyleQueries.
+
+## Your agent
+
+<img src="docs/agent.webp" width="800" alt="An agent builds a pets window piece by piece on the canvas">
+
+The agent builds on the canvas while you watch. It checks its own work on real screen sizes: text that does not fit, buttons that are too small to tap, things under a notch or under Roblox's buttons. You can step in at any time, and undo anything.
+
+Start the editor, run one of these, then start a new session in your agent:
 
 ```bash
 claude mcp add --transport http --scope user roblox-ui-editor http://localhost:47620/mcp
@@ -43,15 +94,41 @@ Then ask for something:
 
 > In Roblox UI Editor, open "Game HUD" and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.
 
+## Test every screen
+
+<img src="docs/screens.webp" width="800" alt="The same pets window on a phone, on an upright phone, on a laptop and on a console with a gamepad">
+
+- **Nine devices.** Phones, tablets, computers and a console, with their safe areas and Roblox's top bar.
+- **Three inputs.** Touch, with Roblox's thumbstick and jump button; keyboard and mouse; and gamepad, with its selection.
+- **Menus that fit.** A row of buttons can collapse into a menu button on small screens.
+
+## Play mode
+
+[![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad](docs/play.webp)](docs/play.mp4)
+
+<p align="center"><i><a href="docs/play.mp4">Watch it with sound</a></i></p>
+
+Choose what a button does: open, close or switch a window, be a tab or a toggle. Sliders work too. Press **Play** and use it, without opening Studio.
+
+Windows can fade, scale or slide in, and buttons can have a gamepad shortcut with its hint. It is all exported with its script, and your game's scripts talk to it through attributes. [How that works](docs/guide.md#interactions-in-the-game)
+
 ## Send it to Studio
 
-Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin or API key is needed, and one undo in Studio takes it back. The first time, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
+<img src="docs/studio.webp" width="800" alt="The window is sent to Studio, its title gets a new color there, and the change is brought back into the editor">
 
-You can also export a `.rbxmx`, a `.rbxlx` or Luau.
+Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin or API key is needed, and one undo in Studio takes it back.
 
-![Play mode, with the settings window open](docs/play.jpg)
+Changed something in Studio? **Sync** lists it, and brings in what you check.
+
+The first time, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
+
+You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
 ## Edit from your phone
+
+[![On a phone, a window is renamed, recolored and played](docs/phone.webp)](docs/phone.mp4)
+
+<p align="center"><i><a href="docs/phone.mp4">Watch it with sound</a></i></p>
 
 The editor also works on a phone, through [Tailscale](https://tailscale.com), a private network between your own devices. Install it on your computer and your phone, sign in to the same account on both, then run this on the computer:
 
