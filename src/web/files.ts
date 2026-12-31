@@ -112,7 +112,7 @@ const picture = (c: { image: string; w: number; h: number }) => el('img', { src:
 /** Choose what a project is shown by: one of its files, one of its images, or its latest files again. */
 async function chooseCover(name: string) {
   const [r] = await Promise.all([api<{ images: Picture[] }>(`images?project=${encodeURIComponent(name)}`), refresh()]), p = projects.find(p => p.name === name); if (!p) return
-  const d = el('dialog', { className: 'pictures covers' }), on = p.cover, file = el('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true })
+  const d = el('dialog', { className: 'pictures covers' }), on = p.cover, file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/svg+xml', hidden: true })
   const set = (what: { file?: string; image?: string }) => attempt(async () => { await api('cover', { name, ...what }); d.close(); await refresh() })
   const one = (label: string, thumb: HTMLElement, now: boolean, what: { file?: string; image?: string }) => el('button', { type: 'button', className: now ? 'cover on' : 'cover', ariaPressed: String(now), onclick: () => void set(what) }, thumb, el('span', { textContent: label }))
   const mine = files.filter(f => f.project === name), latest = mine.filter(f => f.thumbnail !== null).slice(0, 4)

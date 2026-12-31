@@ -1,5 +1,6 @@
 // What an agent can do here, as MCP tools.
 
+import { isSvg } from '../core/svg.ts'
 import { KINDS, type Family } from '../core/fonts.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -124,11 +125,13 @@ export function tools(projects: Projects, desk: Desk, seat: Seat, page: Page, jo
   }, LOOK)
 
   tool('list_images', 'The person\'s own images in the project you work in, and the asset id of each one that is on Roblox.', {}, () => ({ images: mine().library.list().map(about) }), LOOK)
-  tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional(), nine_slice: z.boolean().optional().describe('It is a frame to 9-slice: finds its SliceCenter.') }, a => {
+  tool('import_image', 'Bring in a PNG, JPEG or SVG from this computer, by its whole path or as base64 data. An SVG becomes a PNG, with currentColor as white for ImageColor3 to tint. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional(), nine_slice: z.boolean().optional().describe('It is a frame to 9-slice: finds its SliceCenter.') }, async a => {
     if (!a.path === !a.data) throw new Error('Give a path or data, one of them')
     let file: Buffer
     if (a.path) { const p = a.path.replace(/^~(?=\/)/, homedir()); if (!isAbsolute(p)) throw new Error('Give the whole path'); if (statSync(p).size > 20e6) throw new Error('Roblox takes images up to 20 MB'); file = readFileSync(p) } else file = Buffer.from(a.data.replace(/^data:[^,]*,/, ''), 'base64')
-    const { library } = known(), p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
+    const project = seat.project !== undefined ? seat.project : null, { library } = known()
+    if (isSvg(file.subarray(0, 20_000).toString())) file = Buffer.from((await page.ask<{ png: string }>('svg', { text: file.toString() }, 20, project)).png, 'base64')
+    const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
     return [text({ ...about(library.get(p.id)), note: note || undefined }), image(library.read(p.id), p.ext)]
   })
   tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT or OpenAI account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {

@@ -9,17 +9,19 @@ import type { Doc } from '../core/edits.ts'
 import { EXAMPLES } from '../core/examples.ts'
 import { STARTERS } from '../core/starters.ts'
 import { above, app, ask, closed, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
-import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
+import { addScreen, copied, duplicate, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
-import { bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
+import { aim, bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, showAim, snapshot, start as play, stop, toolNow, useTool, zoomTo, type Aim } from './view.ts'
+import { svgToPng } from './svg.ts'
+import { isSvg } from '../core/svg.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
-import { approveOf, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
+import { approveOf, assetOf, bring, IMAGE, images, library, loadImages, put, ready as onRoblox, takes } from './images.ts'
 import { setHelp, settings } from './settings.ts'
 import { approveSync, sync } from './sync.ts'
 import { beginSteps, showSteps, tick } from './steps.ts'
 import { about, agentHere, agents, called, welcome } from './welcome.ts'
-import { LOCAL, resolved } from '../core/images.ts'
+import { resolved } from '../core/images.ts'
 import { keys, setIcon } from './icons.ts'
 import { joined, leafOf, projectOf } from '../core/names.ts'
 import { filesChanged, moveMenu, newFileProject, removeFile, showFiles, startFiles } from './files.ts'
@@ -184,19 +186,28 @@ addEventListener('keydown', e => {
 })
 addEventListener('copy', e => { if (typing(e) || !app.selected.size || getSelection()?.toString()) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()) })
 addEventListener('cut', e => { if (typing(e) || !app.selected.size) return; e.preventDefault(); e.clipboardData!.setData('text/plain', copied()); remove() })
-addEventListener('paste', e => { if (typing(e) || document.querySelector('dialog[open]')) return; const fs = [...e.clipboardData!.files]; if (fs.length) { e.preventDefault(); return void dropped(fs) } if (pasteText(e.clipboardData!.getData('text/plain'))) e.preventDefault() })
+addEventListener('paste', e => { if (typing(e) || document.querySelector('dialog[open]')) return; const fs = [...e.clipboardData!.files]; if (fs.length) { e.preventDefault(); return void dropped(fs) } const t = e.clipboardData!.getData('text/plain'); if (isSvg(t)) { e.preventDefault(); return void dropped([new File([t], 'Icon.svg', { type: 'image/svg+xml' })]) } if (pasteText(t)) e.preventDefault() })
 
 // MARK: images and agents
 
 $('images').onclick = () => images(); $('settings').onclick = () => void settings(); $('sync').onclick = () => void sync()
-/** Files dropped or pasted on the canvas, each as an ImageLabel no bigger than a third of the screen. */
-async function dropped(files: File[]) {
-  const ps = await bring(files); if (!ps.length) return toast('Drop PNG or JPEG images')
-  for (const p of ps) { const into = home(); if (!into) return; const k = Math.min(1, 240 / Math.max(p.w, p.h)); make('ImageLabel', into, undefined, { name: p.name, size: [p.w * k, p.h * k], props: { Image: LOCAL + p.id } }) }
+/** Files dropped or pasted on the canvas. */
+async function dropped(files: File[], at: Aim | null = null) {
+  if (!files.some(takes)) return toast('Drop PNG, JPEG or SVG images')
+  const from = app.name, ps = await bring(files); if (ps.length && app.name === from) await put(ps, at)
 }
 const COMPONENT = 'application/x-rbxui-component'
-$('stage').addEventListener('dragover', e => { if (e.dataTransfer?.types.some(t => t === 'Files' || t === COMPONENT)) e.preventDefault() })
-$('stage').addEventListener('drop', e => { const c = e.dataTransfer?.getData(COMPONENT); if (c) { e.preventDefault(); return dropComponent(c, e) } if (!e.dataTransfer?.files.length) return; e.preventDefault(); void dropped([...e.dataTransfer.files]) })
+/** Not known until it is dropped, except that it is one picture. */
+const onePicture = (t: DataTransfer) => t.types.includes(IMAGE) || t.items.length === 1 && t.items[0]!.kind === 'file'
+$('stage').addEventListener('dragover', e => { const t = e.dataTransfer; if (!t?.types.some(x => x === 'Files' || x === COMPONENT || x === IMAGE)) return; e.preventDefault(); t.dropEffect = 'copy'; showAim(aim(e, onePicture(t))) })
+$('stage').addEventListener('dragleave', () => showAim(null)); addEventListener('dragend', () => showAim(null))
+$('stage').addEventListener('drop', e => {
+  const t = e.dataTransfer; showAim(null); if (!t) return
+  const c = t.getData(COMPONENT), i = t.getData(IMAGE), files = [...t.files]; if (!c && !i && !files.length) return
+  e.preventDefault(); if (c) return dropComponent(c, e)
+  const p = i && library.find(x => x.id === i); if (p) return void put([p], aim(e, true))
+  if (files.length) void dropped(files, aim(e, files.length === 1))
+})
 // Not open the file instead, when a drop misses the canvas.
 for (const k of ['dragover', 'drop'] as const) addEventListener(k, e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 
@@ -204,6 +215,7 @@ const jobs = new Map<string, AbortController>()
 /** What the server asks this tab to do for an agent. */
 async function work(m: any): Promise<unknown> {
   if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined, m.press ?? [], m.input ?? null)); return r }
+  if (m.kind === 'svg') return svgToPng(m.text)
   if (m.kind === 'approve') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveOf(m.ids, m.project ?? null, c.signal) } finally { jobs.delete(m.id) } }
   if (m.kind === 'approvesync') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveSync(m, c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)

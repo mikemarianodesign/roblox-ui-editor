@@ -65,7 +65,7 @@ Elements are on the left, the canvas is in the middle, and properties are on the
 - **Layout.** UIListLayout, UIGridLayout, UIPadding, AutomaticSize and size constraints.
 - **Looks.** Gradients, strokes, shadows and glows, and a radius for each corner.
 - **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself.
-- **Images.** Drop them in, import them, or [generate them](#generate-images) with ChatGPT.
+- **Images.** Drop in PNG, JPEG or SVG files (an SVG becomes a sharp PNG), import them, or [generate them](#generate-images) with ChatGPT.
 
 <img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
 
