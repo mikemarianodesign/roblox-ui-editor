@@ -49,9 +49,10 @@ test('a button over another hides it from a gamepad, a Frame does not', () => {
 test('a popup takes the selection, keeps it and gives it back', () => {
   const open = (on: boolean) => laid(...[gui('Hud', [at('TextButton', 'Other', 300, 20, 80, 40), at('TextButton', 'Shop', 20, 20, 80, 40, { interaction: { does: 'Open', target: 'Win' } })]), gui('W', on ? [at('Frame', 'Win', 100, 100, 300, 200, { children: [at('TextButton', 'Buy', 20, 100, 80, 40), at('TextButton', 'Close', 200, 10, 40, 40, { interaction: { does: 'Close', target: 'Win' } })] })] : [])])
   const s = new Selection(), w = popups(open(true).map(b => b.node)); assert.deepEqual([...w], ['Win'])
-  s.settle(stops(open(false)), () => false, w); s.at = 'Shop'; s.settle(stops(open(true)), () => true, w); assert.equal(s.at, 'Close', 'the highest one')
+  const now = (on: boolean) => [stops(open(on)), () => on, w, open(on).map(b => b.node)] as const
+  s.settle(...now(false)); s.at = 'Shop'; s.settle(...now(true)); assert.equal(s.at, 'Buy', 'the first that does not close it')
   assert.deepEqual(walk(open(true), 'Buy', 'Left', 'Up', 'Right'), ['Buy', 'Close', 'Close'])
-  s.at = 'Close'; s.settle(stops(open(false)), () => false, w); assert.equal(s.at, 'Shop')
+  s.at = 'Close'; s.settle(...now(false)); assert.equal(s.at, 'Shop')
   assert.equal(first(stops(open(false))), 'Shop')
 })
 test('the check knows of thumbs and gamepads', () => {

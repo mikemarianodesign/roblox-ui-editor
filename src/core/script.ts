@@ -6,7 +6,7 @@ import type { Doc } from './edits.ts'
 import { NO_MAX } from './edits.ts'
 import { luaString } from './export.ts'
 import { popups } from './input.ts'
-import { range, shows, snapped, tabs, windows } from './live.ts'
+import { range, scripted, shows, snapped, tabs, windows } from './live.ts'
 import { glyphKey, going, isButton, parseWhen, type Motion, type Node } from './model.ts'
 
 export const SCRIPT = 'Interactions'
@@ -28,7 +28,7 @@ function ways(doc: Doc): Map<string, Path> {
 export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): string | null {
   const nodes = [root, ...inside(root)], acting = nodes.filter(n => n.interaction)
   const wanted = new Set([...acting.map(n => n.interaction!.target), ...doc.screens.filter(s => s.id !== root.id).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)].map(n => n.interaction?.target) }), ...(doc.links as Links | undefined)?.in ?? []].filter((id): id is string => id !== undefined))
-  const mine = [...wanted].filter(id => nodes.some(n => n.id === id)); const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length) return null
+  const asked = [...wanted].filter(id => nodes.some(n => n.id === id)), mine = [...asked, ...scripted(root, new Set(asked))]; const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length) return null
   const moving = windows([root], mine), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
   /** Where a button leads: in this screen, or by way of another one. */
   const to = (id: string) => { const p = path(id); if (p) return { to: p }; const f = far.get(id); return f && { screen: f[0], to: f.slice(1) } }
@@ -37,12 +37,14 @@ export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | unde
   const varies = (id: string) => { const n = nodes.find(n => n.id === id)!, k = n.class === 'ScreenGui' ? 'Enabled' : 'Visible', on = new Map(Object.entries(n.when ?? {}).flatMap(([w, p]) => { const q = parseWhen(w); return q?.query && !q.state && typeof p[k] === 'boolean' ? [[q.query, p[k] as boolean] as const] : [] })); if (!on.size) return undefined
     return { shows: shows(n), on: (doc.queries ?? []).filter(q => on.has(q.name)).reverse().map(q => ({ shows: on.get(q.name)!, min: q.MinSize, max: q.MaxSize?.map(x => Math.min(x, NO_MAX)), input: q.PreferredInput })) } }
   const backs = (id: string) => { const n = nodes.find(n => n.id === id)!; return closes.has(id) && !inside(n).some(c => c.shortcut === 'ButtonB') }
+  /** The buttons in a window that close it, which a gamepad does not start on. */
+  const shutting = (id: string) => { const l = [...inside(nodes.find(n => n.id === id)!)].filter(n => n.interaction?.target === id && n.interaction.does !== 'Open').map(n => path(n.id!)); return l.length ? l : undefined }
   const rows = tabs([root]).map(r => r.flatMap(t => { const x = to(t.interaction!.target!); return x ? [{ at: path(t.id!), ...x }] : [] })).filter(r => r.length)
   const buttons = acting.filter(n => isButton(n) && ['Open', 'Close', 'OpenClose'].includes(n.interaction!.does)).flatMap(n => { const x = to(n.interaction!.target!); return x ? [{ at: path(n.id!), does: n.interaction!.does, auto: n.interaction!.autoClose || undefined, ...x }] : [] })
   const switches = acting.filter(n => n.interaction!.does === 'Switch').map(n => ({ at: path(n.id!), value: n.interaction!.value === true }))
   const sliders = acting.filter(n => n.interaction!.does === 'Slider').map(n => { const a = n.interaction!, r = range(a), p = (id?: string) => id === undefined ? undefined : path(id); return { at: path(n.id!), value: snapped(a, r.value), min: r.min, max: r.max, step: r.step, suffix: a.suffix || undefined, fill: p(a.fill), handle: p(a.handle), label: p(a.label) } })
   return `${HEAD}
-${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && backs(id) || undefined, varies: varies(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
+${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && backs(id) || undefined, last: pops.has(id) ? shutting(id) : undefined, varies: varies(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
 ${list('BUTTONS', buttons)}
 ${list('TABS', rows)}
 ${list('SWITCHES', switches)}
@@ -60,7 +62,8 @@ const HEAD = `--!nocheck
 --   control:SetAttribute("Value", 50)     sets a slider, or a switch with true and false
 --   window:GetAttributeChangedSignal("Open"):Connect(function() ... end)     and the same for "Value"
 -- Buttons that are selected have the tag "${SELECTED}".
--- With a gamepad, the selection goes into a popup when it opens and back when it closes, and B closes it.
+-- With a gamepad, the selection goes into a popup when it opens (to its open tab, or to its first button that does not close
+--   it) and back when it closes, and B closes it. To start somewhere else, set GuiService.SelectedObject before you open it.
 -- A button with a shortcut has an InputContext called Shortcut. For a button that your own code handles, connect both:
 --   button.Activated:Connect(buy)
 --   button:WaitForChild("Shortcut").Action.Pressed:Connect(buy)
@@ -187,7 +190,7 @@ local function run(gui)
 		w:GetPropertyChangedSignal(key(w)):Connect(f)
 	end
 	-- What pressing each button does, also by its shortcut.
-	local uses, stays, menus = {}, {}, {}
+	local uses, stays, menus, tabButtons = {}, {}, {}, {}
 	local function leave(b)
 		if not stays[b] then
 			for _, menu in menus do
@@ -458,6 +461,30 @@ local function run(gui)
 			local at = GuiService.SelectedObject
 			return at ~= nil and (at == w or at:IsDescendantOf(w))
 		end
+		-- Its open tab, or the first button that does not close it.
+		local function enter()
+			for _, d in w:GetDescendants() do
+				if tabButtons[d] and d:HasTag("${SELECTED}") and d.Selectable and visible(d) then
+					GuiService.SelectedObject = d
+					return
+				end
+			end
+			local off = {}
+			for _, at in info.last or {} do
+				local b = find(gui, at)
+				if b and b.Selectable then
+					b.Selectable = false
+					table.insert(off, b)
+				end
+			end
+			GuiService:Select(w)
+			for _, b in off do
+				b.Selectable = true
+			end
+			if not holds() then
+				GuiService:Select(w)
+			end
+		end
 		local function changed()
 			-- A menu that shows because there is room for it is not a popup.
 			local open = isOpen(w) and not (natural[w] and natural[w]())
@@ -476,7 +503,7 @@ local function run(gui)
 				-- Where things are is known a frame later.
 				RunService.Heartbeat:Wait()
 				if inside and isOpen(w) then
-					GuiService:Select(w)
+					enter()
 				end
 			else
 				w:RemoveTag(OPEN_POPUP)
@@ -635,6 +662,7 @@ local function run(gui)
 		for _, info in row do
 			local b, page = find(gui, info.at), target(info)
 			if b and page then
+				tabButtons[b] = true
 				table.insert(all, { button = b, page = page })
 			end
 		end

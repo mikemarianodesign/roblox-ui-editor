@@ -3,7 +3,7 @@
 
 import type { Device } from './devices.ts'
 import { screenArea, type Area, type Box, type Insets } from './layout.ts'
-import { all, shows } from './live.ts'
+import { all, chosenIn, shows } from './live.ts'
 import { get, isButton, isImage, isText, type Node } from './model.ts'
 
 export const INPUTS = ['KeyboardAndMouse', 'Gamepad', 'Touch'] as const
@@ -65,6 +65,11 @@ const ordered = (b: Box) => b.children.map((c, i) => ({ c, i })).sort((x, y) => 
 export function first(from: Stop[], window: string | null = null): string | null {
   let best: Stop | null = null; for (const s of from) if (showing(s) && (window === null || s.window === window) && (!best || s.y < best.y - 0.5 || Math.abs(s.y - best.y) <= 0.5 && s.x < best.x)) best = s; return best?.id ?? null
 }
+/** Where the selection goes in a window that opens: its open tab, or else the first button that does not close it. */
+export function entry(from: Stop[], window: string, roots: Node[]): string | null {
+  const nodes = new Map([...all(roots)].map(({ n }) => [n.id!, n])), does = (s: Stop) => nodes.get(s.id)?.interaction, on = chosenIn(roots), mine = from.filter(s => s.window === window && showing(s))
+  return first(mine.filter(s => on.has(s.id) && does(s)?.does === 'Tab')) ?? first(mine.filter(s => { const a = does(s); return !(a?.target === window && a.does !== 'Open') })) ?? first(mine)
+}
 /** The next one that way: straight ahead the nearest, and else the one least to the side. It stays if there is none. */
 export function next(from: Stop[], id: string, way: Way): string {
   const s = from.find(x => x.id === id); if (!s) return id
@@ -83,10 +88,10 @@ export class Selection {
   private open = new Set<string>()
   private from = new Map<string, string>()
   /** Look at what shows now. `live` says whether a window is still open, also while it goes. */
-  settle(from: Stop[], live: (id: string) => boolean, windows: Set<string>) {
+  settle(from: Stop[], live: (id: string) => boolean, windows: Set<string>, roots: Node[]) {
     for (const w of windows) {
       const on = live(w); if (on === this.open.has(w)) continue
-      if (on) { const f = this.at && first(from, w); if (this.at && !f) continue; this.open.add(w); if (f) { this.from.set(w, this.at!); this.at = f } }
+      if (on) { const f = this.at && entry(from, w, roots); if (this.at && !f) continue; this.open.add(w); if (f) { this.from.set(w, this.at!); this.at = f } }
       else { this.open.delete(w); const back = this.from.get(w); this.from.delete(w); if (back !== undefined && (this.at === null || !from.some(s => s.id === this.at) || from.find(s => s.id === this.at)!.window === w)) this.at = back }
     }
   }

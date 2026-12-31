@@ -237,9 +237,15 @@ export function revealed(doc: Doc, show: string[], hide: string[], only?: string
   return d
 }
 const off = (n: Node) => n.class === 'ScreenGui' ? get(n, 'Enabled') === false : isGui(n) && (get(n, 'Visible') === false || Object.values(n.when ?? {}).some(p => p.Visible === false))
-/** What is not showing, each by its path: the outermost only. */
+/** What scripts could not reach by name: `Buy.Text` is what the button says, and not the label in it called Text. */
+export function shadowed(doc: Doc): Map<string, string> {
+  const out = new Map<string, string>(), more = ['Name', 'Parent', 'ClassName', 'AbsoluteSize', 'AbsolutePosition', 'AbsoluteRotation', 'TextBounds', 'TextFits', 'ContentText', 'Activated', 'Changed', 'Destroy', 'Clone']
+  const walk = (n: Node) => { for (const c of n.children ?? []) { const x = c.name ?? c.class; if (Object.hasOwn(CLASSES[n.class] ?? {}, x) || more.includes(x)) out.set(c.id!, `${n.name ?? n.class}.${x}`); walk(c) } }
+  for (const r of [...doc.screens, ...(doc.components ?? [])]) walk(r); return out
+}
+/** What is not showing, on any screen, each by its path: the outermost only. */
 export function hidden(doc: Doc): string[] {
-  const walk = (n: Node, at: string): string[] => { const path = at + (n.name ?? n.class); return (n.class === 'ScreenGui' ? get(n, 'Enabled') : !isGui(n) || get(n, 'Visible')) === false ? [path] : (n.children ?? []).flatMap(c => walk(c, `${path}/`)) }
+  const walk = (n: Node, at: string): string[] => { const path = at + (n.name ?? n.class); return (n.class === 'ScreenGui' ? get(n, 'Enabled') : !isGui(n) || get(n, 'Visible') || Object.values(n.when ?? {}).some(p => p.Visible === true)) === false ? [path] : (n.children ?? []).flatMap(c => walk(c, `${path}/`)) }
   return doc.screens.flatMap(s => walk(expand(doc, s), ''))
 }
 

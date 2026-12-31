@@ -101,3 +101,9 @@ test('what is worked on shows although it starts closed', () => {
   const later = gui([tab('t1', 'p1'), tab('t2', 'p2'), f('p1', {}, [f('a')]), f('p2', { Visible: false }, [f('b', { Rotation: 5 })])]); assert.equal(workedOn(roots, later, later), 'p2')
   assert.equal(workedOn(hud, [{ class: 'ScreenGui', id: 'hud', children: [f('bar', { Rotation: 3 })] }], hud), undefined)
 })
+test('a window that only a script opens has its motion too', () => {
+  const button: Node = { class: 'TextButton', name: 'Go', interaction: { does: 'Open', target: 'Shop' } }, one = (n: Node) => { const d = edits({ version: 1, screens: [] }, [{ op: 'add', node: { class: 'ScreenGui', name: 'S', children: [n, { class: 'Frame', name: 'Shop', props: { Visible: false }, children: [{ class: 'TextButton', name: 'X' }, { class: 'TextButton', name: 'Buy' }] }, button] } as never }, { op: 'set', id: 'X', interaction: { does: 'Close', target: 'Shop' } }]).doc; return toLuau(d) }
+  const list = (s: string) => s.slice(s.indexOf('local WINDOWS'), s.indexOf('local BUTTONS'))
+  const w = list(one({ class: 'Frame', name: 'Won', props: { Visible: false }, children: [{ class: 'Frame', name: 'Panel', motion: { from: 'Scale', time: 0.2 } }] })); assert.match(w, /at = \{ "Won" \}, motion = \{ \{ at = \{ "Won", "Panel" \}/); assert.match(w, /at = \{ "Shop" \}, popup = true, closes = true, last = \{ \{ "Shop", "X" \} \}/)
+  assert.match(list(one({ class: 'Frame', name: 'Bar', children: [{ class: 'Frame', name: 'Tip', motion: { from: 'Fade', time: 0.2 } }] })), /at = \{ "Bar", "Tip" \}, motion/)
+})

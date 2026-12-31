@@ -51,10 +51,10 @@ function screen(doc: Doc, root: Node): Piece {
     for (const [k, v] of Object.entries(n.props ?? {})) (isToken(v) || changes.has(k) || under.has(k) && isDefault(n.class, k, v) ? base : props)[k] = v
     const out = piece(n.class, n.name ?? n.class, { ...(n.id ? { id: n.id } : {}), props, tags: styles.map(s => s.name!) })
     if (Object.keys(base).length || changes.size || n.transition && under.size) {
-      const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, key = JSON.stringify([n.class, self ? '' : button, mine, n.transition])
+      const mine: Layer = { props: base, ...(n.when ? { when: n.when } : {}) }, stem = (n.name ?? n.class).replace(/[^\w-]+/g, '').replace(/^[^A-Za-z]+/, '').replace(/(?<=[A-Za-z])[-_]?\d+$/, '') || n.class, key = JSON.stringify([stem, n.class, self ? '' : button, mine, n.transition])
       const had = tagged.get(key); let tag = had?.tag; had?.ids.push(n.id!)
       if (!tag) {
-        const stem = (n.name ?? n.class).replace(/[^\w-]+/g, '').replace(/^[^A-Za-z]+/, '') || n.class; tag = stem; for (let i = 2; names.has(tag); i++) tag = `${stem}-${i}`
+        tag = stem; for (let i = 2; names.has(tag); i++) tag = `${stem}-${i}`
         names.add(tag); const t = tag, ids = [n.id!]; tagged.set(key, { tag, ids })
         say(mine, n.class, 10000, n.transition, s => !s ? `.${t}` : self ? `.${t}${is(s)}` : button ? `${button}${is(s)} >> .${t}` : null, ids)
       }

@@ -63,7 +63,7 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
   // A second file: the coin copied into it, looked at though it is off, and the file renamed.
   await call('new_file', { name: 'Two' }); assert.match(await call('apply_edits', { edits: [{ op: 'copy', from: 'Shop', id: 'Coin', in: 'Screen' }, { op: 'set', id: 'Coin', props: { Visible: false } }] }), /Added: Coin/)
   assert.match(await call('get_screenshot'), /Hidden here: Screen\/Coin/); await call('get_screenshot', { element: 'Coin' }); assert.equal(asked.at(-1).doc.screens[0].children[0].props.Visible, true); assert.match(await call('get_document'), /"Visible":false/)
-  await call('rename_file', { name: 'Coins' }); assert.match(await call('list_files'), /"open": ?"Coins"/); assert.match(await call('duplicate_file', { to: 'Coins old', stay: true }), /“Coins” is open/); await call('open_file', { name: 'Shop' })
+  await call('rename_file', { name: 'Coins' }); assert.match(await call('list_files'), /"open": ?"Coins"/); assert.match(await call('duplicate_file', { to: 'Coins old', stay: true }), /“Coins” is open/); await call('open_file', { file: 'Shop' }); assert.match(await call('open_file', { name: 'Shop' }), /Opened “Shop”/); await assert.rejects(call('open_file'), /Say which file/); await assert.rejects(call('sync', { to: 'place', without_images: true }), /only for to studio/)
   const wrote = /Wrote (.*\.rbxmx)\./.exec(await call('export'))![1]!, file = readFileSync(wrote, 'utf8'); assert.match(file, /rbxassetid:\/\/4242/); assert.ok(!file.includes('local://'))
 
   await post('settings', { agents: false }); await assert.rejects(call('list_files'), /turned off/)

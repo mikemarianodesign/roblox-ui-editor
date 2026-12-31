@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { describe, edits, find, hidden, howTo, outline, revealed, TOKEN_KINDS, type Said } from '../core/agent.ts'
+import { describe, edits, find, hidden, howTo, outline, revealed, shadowed, TOKEN_KINDS, type Said } from '../core/agent.ts'
 import { DEVICES, DEVICE } from '../core/devices.ts'
 import { centered } from '../core/anchor.ts'
 import { inside, slim } from '../core/components.ts'
@@ -44,9 +44,10 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   tool('guide', 'How to build here. Call it once, without a topic, before you make or change anything: value formats, newer Roblox properties, where things go on the screen, fitting every screen, popups, tokens, styles, variants, components, interactions, copying between files, images and sending to Roblox.', { topic: z.enum(TOPICS).optional() }, a => a.topic ? GUIDE[a.topic as Topic] : TOPICS.map(t => `# ${t}\n${GUIDE[t]}`).join('\n\n'), LOOK)
   tool('list_files', 'The person\'s files, the newest first, and which one they have open.', {}, () => ({ open: page.showing || null, files: store.list().map(f => f.name) }), LOOK)
   tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(80), empty: z.boolean().optional() }, a => { const s = store.create(a.name, a.empty ? { version: 1, screens: [] } : blank()); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.\n${outline(s.doc.screens)}` })
-  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', { name: z.string() }, a => { const s = store.read(a.name); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${describe(s.doc, 3)}` })
-  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have. To keep a copy of the old one and go on in the original, give stay.', { name: FILE, to: z.string().max(80).optional().describe('What to call the copy.'), stay: z.boolean().optional().describe('Keep the original open.') }, a => {
-    const was = page.showing, from = at(a.name).name, s = store.duplicate(from, a.to), open = a.stay ? was || from : s.name; page.showing = open; page.tell({ type: 'open', name: open }); return `Made “${s.name}”. “${open}” is open.`
+  const ONE = { file: z.string().optional().describe('Its name.'), name: z.string().optional().describe('The same as file.') }, named = (a: { file?: string; name?: string }) => a.file ?? a.name
+  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', ONE, a => { const n = named(a); if (!n) throw new Error('Say which file. list_files has them.'); const s = store.read(n); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${describe(s.doc, 3)}` })
+  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have. To keep a copy of the old one and go on in the original, give stay.', { file: FILE, name: z.string().optional().describe('The same as file.'), to: z.string().max(80).optional().describe('What to call the copy.'), stay: z.boolean().optional().describe('Keep the original open.') }, a => {
+    const was = page.showing, from = at(named(a)).name, s = store.duplicate(from, a.to), open = a.stay ? was || from : s.name; page.showing = open; page.tell({ type: 'open', name: open }); return `Made “${s.name}”. “${open}” is open.`
   })
   tool('rename_file', 'Give a file another name.', { file: FILE, name: z.string().min(1).max(80) }, a => { const from = at(a.file).name, open = page.showing === from, s = rename(from, a.name); if (open) page.tell({ type: 'open', name: s.name }); return `“${from}” is now “${s.name}”.` })
 
@@ -90,7 +91,8 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     const s = at(a.file), r = edits(s.doc, a.edits as Said[], file => store.read(file).doc)
     for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
     const families = new Set(fonts().map(f => f.family)); if (families.size) for (const [, f] of JSON.stringify(r.edits).matchAll(/"family":"([^"]*)"/g)) if (!f!.includes('://') && !families.has(f!)) throw new Error(`There is no font ${f}. list_fonts has them. Nothing was changed.`)
-    const mid = centered(s.doc, r.edits); if (mid.skipped.length) r.notes.push(`Not given a center AnchorPoint, because its size depends on the screen or its content: ${mid.skipped.join(', ')}. Set AnchorPoint [0.5,0.5] and a Position that suits it.`); if (r.edits.length) store.edit(s.name, mid.edits)
+    const mid = centered(s.doc, r.edits); if (mid.skipped.length) r.notes.push(`Not given a center AnchorPoint, because its size depends on the screen or its content: ${mid.skipped.join(', ')}. Set AnchorPoint [0.5,0.5] and a Position that suits it.`); if (r.edits.length) { store.edit(s.name, mid.edits); store.flush() }
+    const had = shadowed(s.doc), same = [...shadowed(r.doc)].filter(([id]) => !had.has(id)).map(([, x]) => x); if (same.length) r.notes.push(`Scripts cannot reach ${same.slice(0, 8).join(', ')}${same.length > 8 ? ` and ${same.length - 8} more` : ''} that way, because the parent has a property of that name: call it something else, such as Label or Icon.`)
     if (a.note && page.showing === s.name) page.say(a.note)
     return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`
   })
@@ -159,16 +161,18 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     const l = await sync.look(s.name, a.studio), lost = l.screens.filter(x => x.unknown).map(x => x.name)
     return { studio: l.studio.name, not_there_yet: l.screens.filter(x => !x.there).map(x => x.name), ...(lost.length ? { cannot_tell_for: lost } : {}), up_to_date: l.same, changes: l.changes }
   }, { openWorldHint: false })
-  tool('sync', 'Send a file to Studio or to Roblox. to studio: puts its screens in the place that is open in Studio on this computer, as one undo step there; nothing is saved. It stops if something was changed by hand there: see studio_changes. The others need no Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['studio', 'place', 'packages']), studio: STUDIO }, async a => {
+  tool('sync', 'Send a file to Studio or to Roblox. to studio: puts its screens in the place that is open in Studio on this computer, as one undo step there; nothing is saved. It stops if something was changed by hand there: see studio_changes. The others need no Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images; or, only to studio, without_images leaves them empty. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['studio', 'place', 'packages']), studio: STUDIO, without_images: z.boolean().optional().describe('Only with to studio: send it even if some images are not on Roblox; they are left empty.') }, async a => {
     const s = at(a.file), st = await sync.state(s.name), free = settings.now.syncs
+    if (a.without_images && a.to !== 'studio') throw new Error('without_images is only for to studio. Use upload_images first.')
     if (a.to === 'studio') {
+      const gaps = await work.missing(work.used(s.name)); if (gaps.length && !a.without_images) throw new Error(`${gaps.length} images are not on Roblox yet. Use upload_images first, or without_images to leave them empty.`)
       const all = await sync.studios(), one = a.studio ? all.find(x => x.name === a.studio || x.id === a.studio) : all.length === 1 ? all[0] : undefined; if (!one) throw new Error(all.length ? `Say which place: ${all.map(x => x.name).join(', ')}` : 'No place is open in Studio. Ask the person to open it.')
       const ask = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: 'studio', where: one.name, trouble, minutes: 15 }, 900) !== true) throw new Error('The person said no. Nothing was sent; do not ask again unless they bring it up.') }
       return slow((async () => {
-        let r = await sync.send(s.name, false, one.id)
-        if ('trouble' in r) { if (r.trouble.changes.length) throw new Error(`Changed by hand in Studio since the last send. Nothing was sent. Look at them with studio_changes, bring in what the person wants to keep, then sync again. What cannot be brought in has to be sent over by the person, under Sync:\n- ${r.trouble.changes.slice(0, 20).map(c => `${c.who}: ${c.what}${c.no ? ' (cannot be brought in)' : ''}`).join('\n- ')}`); await ask(r.trouble); r = await sync.send(s.name, true, one.id) }
+        let r = await sync.send(s.name, false, one.id, a.without_images)
+        if ('trouble' in r) { if (r.trouble.changes.length) throw new Error(`Changed by hand in Studio since the last send. Nothing was sent. Look at them with studio_changes, bring in what the person wants to keep, then sync again. What cannot be brought in has to be sent over by the person, under Sync:\n- ${r.trouble.changes.slice(0, 20).map(c => `${c.who}: ${c.what}${c.no ? ' (cannot be brought in)' : ''}`).join('\n- ')}`); await ask(r.trouble); r = await sync.send(s.name, true, one.id, a.without_images) }
         if ('trouble' in r) throw new Error('Studio changed meanwhile. Nothing was sent.')
-        const d = r.done; return [text({ sent_to: one.name, added: d.added, updated: d.updated, kept_from_studio: d.kept, ...(d.left.length ? { still_there_but_not_in_the_file: d.left } : {}), note: 'The place is not saved. One undo in Studio takes it back.' })]
+        const d = r.done; return [text({ sent_to: one.name, added: d.added, updated: d.updated, kept_from_studio: d.kept, ...(d.left.length ? { still_there_but_not_in_the_file: d.left } : {}), ...(gaps.length ? { images_left_empty: gaps.length } : {}), note: 'The place is not saved. One undo in Studio takes it back.' })]
       })(), 'Sending to Studio.')
     }
     if (a.to === 'place' && !st.place) throw new Error(`No place is chosen for “${s.name}”. Ask the person to choose one: Sync, at the top of the editor.`)

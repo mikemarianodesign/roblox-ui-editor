@@ -384,7 +384,7 @@ function controlled(e: PointerEvent, s: Play, p: P): boolean {
 /** The selection follows windows that open and close, and what is not there any more is not selected. */
 function follows(s: Play) {
   const from = stops(roots), at = new Map(s.trees.map(t => [t.id!, t])), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; s.trees.forEach(walk)
-  const was = s.pad.at; s.pad.settle(from, id => s.player.live.open.get(id) ?? (at.has(id) && shows(at.get(id)!)), modals(s.trees)); if (s.pad.at && !seen.has(s.pad.at)) s.pad.at = null
+  const was = s.pad.at; s.pad.settle(from, id => s.player.live.open.get(id) ?? (at.has(id) && shows(at.get(id)!)), modals(s.trees), s.trees); if (s.pad.at && !seen.has(s.pad.at)) s.pad.at = null
   if (s.pad.at !== was) again()
 }
 /** A key of the gamepad, or the key of the keyboard that stands for it. False if it means nothing now. */
@@ -577,7 +577,7 @@ export async function snapshot(scale = 2): Promise<Blob> {
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
 export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = [], input: Input | null = null) {
   const held = input ?? inputOf(d.kind), v = upright && d.port ? { w: d.h, h: d.w, insets: d.port, input: held } : { w: d.w, h: d.h, insets: d.land, input: held }, file = component ? staged(doc, component) : doc, pad = new Selection(), player = new Player(live => resolve(file, v, look ?? (held === 'Gamepad' && pad.at ? { state: 'Hover', on: new Set([pad.at]) } : undefined), live)); let t = 0
-  const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), modals(now)) }; sees()
+  const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), modals(now), now) }; sees()
   for (const said of presses) {
     const key = (SHORTCUTS as readonly string[]).includes(said), id = key ? player.shortcut(said) ?? '' : said
     if (key && !id) { const w = player.top(); if (said === 'ButtonB' && w) { player.open(w, false, t += 100); sees(); continue } throw new Error(`${said} does nothing then on ${d.name}: no button that shows has it as its shortcut`) }

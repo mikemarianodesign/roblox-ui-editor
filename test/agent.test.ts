@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { edits, find, findAll, hidden, outline, revealed, type Said } from '../src/core/agent.ts'
+import { edits, find, findAll, hidden, outline, revealed, shadowed, type Said } from '../src/core/agent.ts'
 import { apply, index, shown, type Doc } from '../src/core/edits.ts'
 import { layoutScreen } from '../src/core/layout.ts'
 import { grouped, review, scrolls } from '../src/core/review.ts'
 import { GUIDE, instructions } from '../src/server/instructions.ts'
 import type { Node } from '../src/core/model.ts'
+import { compile } from '../src/core/sheet.ts'
 import { resolved, used } from '../src/core/images.ts'
 import { bleed, clearness, decode, encode, measure, shrink, trim, type Raster } from '../src/server/png.ts'
 
@@ -132,4 +133,11 @@ test('a * leaves out what cannot have the property, and a list says there is mor
   const r = edits(base(), [{ op: 'set', id: 'List/*', props: { Visible: false } }]).doc; assert.equal(find(r, 'a').props!.Visible, false); assert.equal(find(r, 'l').props!.Visible, undefined)
   const v = { w: 900, h: 500, insets: { left: 0, right: 0, top: 0, bottom: 0 } } as any, b = layoutScreen({ class: 'ScreenGui', id: 's', children: [{ class: 'ScrollingFrame', id: 'q', name: 'Rows', props: { Size: [0, 200, 0, 100], CanvasSize: [0, 0, 0, 160] } }] }, v.w, v.h, v.insets, () => 9)
   assert.deepEqual(scrolls([b]), ['Rows #q: 60 px below'])
+})
+test('names scripts cannot reach, tags by what has them, and what shows on one device only', () => {
+  const d = edits({ version: 1, screens: [] }, [{ op: 'query', name: 'Pad', PreferredInput: 'Gamepad' }, { op: 'add', node: { class: 'ScreenGui', name: 'S', children: [
+    { class: 'TextButton', name: 'Buy', children: [{ class: 'TextLabel', name: 'Text' }, { class: 'TextLabel', name: 'Price' }] }, ...['Day1', 'Day2', 'Note'].map(name => ({ class: 'Frame', name, when: { '@Pad': { Rotation: 5 } } })),
+    { class: 'Frame', name: 'Hint', props: { Visible: false }, when: { '@Pad': { Visible: true } } }, { class: 'Frame', name: 'Win', props: { Visible: false } }] } as never }]).doc
+  assert.deepEqual([...shadowed(d).values()], ['Buy.Text']); assert.deepEqual(hidden(d), ['S/Win'])
+  const tags = compile(d)[0]!.children.filter(c => /^(Day|Note)/.test(c.name)).map(c => c.tags); assert.deepEqual(tags, [['Day'], ['Day'], ['Note']])
 })

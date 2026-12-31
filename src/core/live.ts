@@ -51,6 +51,12 @@ export function windows(roots: Node[], also: string[] = []): Map<string, Node[]>
   roots.forEach(r => walk(r, null)); return out
 }
 
+/** What moves but no button opens or closes, so a script of the game does: the element, or the nearest thing around it that starts hidden. */
+export function scripted(root: Node, has: Set<string>): string[] {
+  const out = new Set<string>(), walk = (n: Node, up: Node[]) => { up = [n, ...up]; if (n.motion && isGui(n) && !up.some(x => has.has(x.id!))) out.add((up.find(x => !shows(x)) ?? n).id!); n.children?.forEach(c => walk(c, up)) }
+  walk(root, []); return [...out]
+}
+
 // MARK: movement
 
 const base: Record<string, (t: number) => number> = {
