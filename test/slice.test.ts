@@ -31,6 +31,8 @@ test('the backdrop goes, and a center of the very same color stays', () => {
   assert.equal(at(r, 3, 3)[3], 0); assert.deepEqual(at(r, 100, 100), BACK); assert.deepEqual(at(r, 100, 16), GOLD)
   const edge = at(r, 100, 10); assert.deepEqual(edge.slice(0, 3), GOLD.slice(0, 3), 'no backdrop left in the edge'); assert.ok(edge[3]! > 60 && edge[3]! < 220, String(edge[3]))
   const clear = frame(50, 50, 5, (x, y) => Math.min(x, y, 49 - x, 49 - y) < 5 ? [0, 0, 0, 0] : null); assert.equal(cutout(clear), clear)
+  const thin = cutout(frame(200, 200, 40, (x, y) => { const d = Math.min(x, y, 199 - x, 199 - y); return d < 2 ? [255, 0, 255, 0] : d === 2 ? [240, 72, 245, 200] : d < 12 ? [249, 11, 250, 255] : null }))!
+  assert.equal(at(thin, 100, 6)[3], 0, 'a backdrop inside a clear edge goes too'); assert.equal(at(thin, 100, 2)[3], 0); assert.deepEqual(at(thin, 20, 20), GOLD)
   assert.equal(cutout(frame(60, 60, 5, (x, y) => [(x * 37) % 256, (y * 53) % 256, (x * y) % 256, 255])), null)
 })
 test('a gem in the middle of an edge leaves nothing to stretch', () => {

@@ -78,13 +78,13 @@ test('counters and bars do not belong under the thumbs either', () => {
   assert.deepEqual(look(gui('Hud', [at('Frame', 'Group', 0, 200, 300, 144, { props: { BackgroundTransparency: 1 } })], { ScreenInsets: 'CoreUISafeInsets' })), [], 'an empty frame is not seen')
 })
 test('the top bar: what sticks out of it, and what could go in it', () => {
-  const top = (h: number) => gui('Top', [at('Frame', 'Pill', 10, 7, 120, h)], { ScreenInsets: 'TopbarSafeInsets' }), hud = gui('Hud', [at('Frame', 'Coins', 600, 8, 120, 40), at('Frame', 'Quest', 520, 60, 200, 90)], { ScreenInsets: 'CoreUISafeInsets' })
+  const top = (h: number) => gui('Top', [at('Frame', 'Pill', 10, 12, 120, h)], { ScreenInsets: 'TopbarSafeInsets' }), hud = gui('Hud', [at('Frame', 'Coins', 600, 8, 120, 40), at('Frame', 'Quest', 520, 60, 200, 90)], { ScreenInsets: 'CoreUISafeInsets' })
   assert.deepEqual(look(top(44)), []); assert.match(look(top(80)).join('|'), /^Pill #Pill: it sticks out of the top bar, which has 586 × 58 here/)
   assert.match(topbar(on(hud), held)!, /free here, 586 × 58 .* Coins #Coins could go/); assert.equal(topbar(on(top(44), hud), held), null); assert.equal(topbar(on(hud), { ...held, kind: 'Computer' }), null)
 })
 test('the top bar the guide shows can be used as it is', () => {
   const said = /ScreenGui of its own: (\{"op".*?\}\]\}\]\}\})\. /.exec(GUIDE.layout)![1]!, d = edits(parse({ version: 1, screens: [] }), [JSON.parse(said), { op: 'add', in: 'Row', node: { class: 'Frame', name: 'Coins', props: { Size: [0, 110, 0, 40] } } }]).doc
-  const b = layoutScreen(resolve(d, held)[0]!, held.w, held.h, held.insets, measure).children[0]!.children[0]!; assert.deepEqual([b.x, b.y, b.w, b.h], [62 + 750 - 12 - 110, 9, 110, 40])
+  const b = layoutScreen(resolve(d, held)[0]!, held.w, held.h, held.insets, measure).children[0]!.children[0]!; assert.deepEqual([b.x, b.y, b.w, b.h], [62 + 750 - 12 - 110, 14, 110, 40])
 })
 
 test('a button that shrinks its own tap area is pointed out, through resolve; one with a Face is not', () => {
@@ -97,4 +97,9 @@ test('a button that shrinks its own tap area is pointed out, through resolve; on
 test('a shrink that a style gives is pointed out too', () => {
   const d = edits(parse({ version: 1, screens: [] }), [{ op: 'add', to: 'styles', node: { class: 'TextButton', name: 'Soft', children: [{ class: 'UIScale', when: { ':Press': { Scale: 0.95 } } }] } }, { op: 'add', node: { class: 'ScreenGui', name: 'S', children: [{ class: 'TextButton', name: 'Buy', styles: ['Soft'], props: { Text: 'Buy', Size: [0, 120, 0, 50], Position: [0, 300, 0, 100] } }] } }] as any).doc
   assert.match(look(...resolve(d, held)).join('|'), /Buy .*UIScale shrinks it/)
+})
+
+test('what is in the top bar lines up with Roblox’s own buttons', () => {
+  const bar = (y: number): Node => ({ class: 'ScreenGui', id: 'tb', name: 'TopBar', props: { ScreenInsets: 'TopbarSafeInsets' }, children: [{ class: 'TextButton', id: 'gear', name: 'Gear', props: { Size: [0, 44, 0, 44], Position: [0, 0, 0, y], Text: '' } }] })
+  assert.ok(look(bar(7)).some(p => p.includes('5 px higher than Roblox')), look(bar(7)).join()); assert.ok(!look(bar(12)).some(p => p.includes('than Roblox')))
 })

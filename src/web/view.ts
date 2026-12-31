@@ -353,20 +353,20 @@ export function start() {
   useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh(); poll()
 }
 export function stop() { if (!play) return; play = null; stage.style.cursor = ''; document.body.classList.remove('playing'); refresh() }
-/** What takes a press here, with what it is in: a button, or anything else that is Active. */
-function under(p: P): Box[] | null {
+/** What takes a press here, with what it is in: a button, or anything else that is Active. With `lists` also a ScrollingFrame, which scrolls without being Active. */
+function under(p: P, lists = false): Box[] | null {
   const own = new Set<string>(); for (const { box: { node: n } } of seen.values()) if (n.interaction?.does === 'Slider') { own.add(n.id!); if (n.interaction.handle) own.add(n.interaction.handle) }
   const go = (b: Box): Box[] | null => {
     const top = b.node.class === 'ScreenGui', inside = holds(b, to(seen.get(b.node.id!)!.m.inverse(), p))
     if (!top && !inside && get(b.node, 'ClipsDescendants') && !get(b.node, 'Rotation')) return null
     for (const c of painted(b).reverse()) { const r = go(c); if (r) return [b, ...r] }
-    return !top && inside && (get(b.node, 'Active') === true || isButton(b.node) || own.has(b.node.id!)) ? [b] : null
+    return !top && inside && (get(b.node, 'Active') === true || isButton(b.node) || own.has(b.node.id!) || lists && b.node.class === 'ScrollingFrame') ? [b] : null
   }
   for (const r of [...roots].reverse()) { const h = go(r); if (h) return h } return null
 }
 const button = (p: P) => { const n = under(p)?.at(-1)?.node; return n && isButton(n) && get(n, 'Interactable') !== false ? n.id! : null }
 const slider = (p: P) => { const n = under(p)?.at(-1)?.node; if (!n) return null; for (const { box: b } of seen.values()) if (b.node.interaction?.does === 'Slider' && (b.node === n || b.node.interaction.handle === n.id)) return b.node.id!; return null }
-const scroller = (p: P) => under(p)?.findLast(b => b.node.class === 'ScrollingFrame' && b.canvas && (b.canvas.h > b.h + 0.5 || b.canvas.w > b.w + 0.5))
+const scroller = (p: P) => under(p, true)?.findLast(b => b.node.class === 'ScrollingFrame' && b.canvas && (b.canvas.h > b.h + 0.5 || b.canvas.w > b.w + 0.5))
 function roll(b: Box, dx: number, dy: number) { const now = seen.get(b.node.id!)?.box, c = now?.canvas; if (!play || !now || !c) return; play.player.live.scroll.set(b.node.id!, [Math.max(0, Math.min(c.w - now.w, c.x + dx)) / now.k, Math.max(0, Math.min(c.h - now.h, c.y + dy)) / now.k]); again() }
 function over_(id: string | null) { if (!play || play.hover === id) return; play.hover = id; stage.style.cursor = id ? 'pointer' : ''; again() }
 /** A button is used, and the selection goes where the script would put it. */

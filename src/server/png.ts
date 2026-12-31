@@ -89,16 +89,25 @@ export function shrink(r: Raster, most: number): Raster {
 }
 
 /** Takes a plain backdrop away, coming in from the outside only, so what is inside a frame stays whole whatever its
- *  color. null if there is no such backdrop. One that is clear already is left as it is. */
+ *  color. null if there is no such backdrop. One that is clear already is left as it is, unless pure magenta or green is still there within a clear edge. */
 export function cutout(r: Raster): Raster | null {
   const n = r.w * r.h, rim: number[] = []; for (let x = 0; x < r.w; x++) rim.push(x, n - 1 - x); for (let y = 0; y < r.h; y++) rim.push(y * r.w, y * r.w + r.w - 1)
-  if (rim.filter(i => r.px[i * 4 + 3]! < 16).length > rim.length * 0.5) return r
-  const back = [0, 1, 2].map(c => rim.map(i => r.px[i * 4 + c]!).sort((p, q) => p - q)[rim.length >> 1]!), far = (i: number) => Math.hypot(r.px[i * 4]! - back[0]!, r.px[i * 4 + 1]! - back[1]!, r.px[i * 4 + 2]! - back[2]!)
-  if (rim.filter(i => far(i) < 60).length < rim.length * 0.6) return null
+  const none = (i: number) => r.px[i * 4 + 3]! < 16, middle = (of: number[]) => [0, 1, 2].map(c => of.map(i => r.px[i * 4 + c]!).sort((p, q) => p - q)[of.length >> 1]!)
+  let back = middle(rim), near_ = 60
+  if (rim.filter(none).length > rim.length * 0.5) {
+    // The first thing in from each side, past the soft pixels at its very edge.
+    const first: number[] = [], look = (from: number, step: number, long: number) => { let k = 0; while (k < long && r.px[(from + k * step) * 4 + 3]! < 250) k++; if (k + 2 < long) first.push(from + (k + 2) * step) }
+    for (let x = 0; x < r.w; x++) { look(x, r.w, r.h); look(n - 1 - x, -r.w, r.h) } for (let y = 0; y < r.h; y++) { look(y * r.w, 1, r.w); look(y * r.w + r.w - 1, -1, r.w) }
+    if (!first.length) return r
+    back = middle(first); const [R, G, B] = back as [number, number, number]; if (!(R > 200 && G < 70 && B > 200 || G > 200 && R < 70 && B < 70)) return r
+    near_ = 90
+  }
+  const far = (i: number) => none(i) ? 0 : Math.hypot(r.px[i * 4]! - back[0]!, r.px[i * 4 + 1]! - back[1]!, r.px[i * 4 + 2]! - back[2]!)
+  if (rim.filter(i => far(i) < near_).length < rim.length * 0.6) return null
   const px = r.px.slice(), depth = new Uint8Array(n); let line: number[] = []
   const around = (i: number) => { const x = i % r.w; return [x ? i - 1 : -1, x < r.w - 1 ? i + 1 : -1, i - r.w, i + r.w < n ? i + r.w : -1].filter(j => j >= 0) }
-  for (const i of rim) if (!depth[i] && far(i) < 60) { depth[i] = 1; line.push(i) }
-  for (let i = line.pop(); i !== undefined; i = line.pop()) { px.fill(0, i * 4, i * 4 + 4); for (const j of around(i)) if (!depth[j] && far(j) < 60) { depth[j] = 1; line.push(j) } }
+  for (const i of rim) if (!depth[i] && far(i) < near_) { depth[i] = 1; line.push(i) }
+  for (let i = line.pop(); i !== undefined; i = line.pop()) { px.fill(0, i * 4, i * 4 + 4); for (const j of around(i)) if (!depth[j] && far(j) < near_) { depth[j] = 1; line.push(j) } }
   // The edge is part backdrop: each pixel there takes the color of what is just inside it, and is as solid as it is unlike the backdrop.
   line = []; for (let i = 0; i < n; i++) if (depth[i] === 1) line.push(i)
   for (let d = 2; d <= 4; d++) { const on: number[] = []; for (const i of line) for (const j of around(i)) if (!depth[j]) { depth[j] = d; on.push(j) } line = on }

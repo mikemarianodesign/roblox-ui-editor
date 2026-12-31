@@ -65,6 +65,8 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
   for (const r of roots) walk(r, { x: 0, y: 0, w: d.w, h: d.h }, false, false)
   // A ScreenGui for the top bar is only as high as that, and nothing stops what is in it from sticking out.
   for (const r of roots) if (get(r.node, 'ScreenInsets') === 'TopbarSafeInsets') for (const { b, a } of things(r, { x: 0, y: 0, w: d.w, h: d.h }, area)) if (!inside(a, r)) say(b, `it sticks out of the top bar, which has ${Math.round(r.w)} × ${Math.round(r.h)} here: ${sides(a, r)}`)
+  // Roblox's own buttons are not in the middle of the strip, and next to them a few pixels show.
+  for (const r of roots) if (get(r.node, 'ScreenInsets') === 'TopbarSafeInsets') { const off = things(r, { x: 0, y: 0, w: d.w, h: d.h }, area).filter(({ a }) => a.h >= 30 && a.h <= 46).map(({ b, a }) => ({ b, by: Math.round(a.y + a.h / 2 - r.y - TOPBAR.middle) })).find(o => Math.abs(o.by) > 2); if (off) say(off.b, `it is ${Math.abs(off.by)} px ${off.by < 0 ? 'higher' : 'lower'} than Roblox's buttons beside it, whose middle is ${TOPBAR.middle} px from the top`) }
   if (d.input) out.push(...trouble(roots, d, d.input, area))
   return out
 }

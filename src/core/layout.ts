@@ -221,7 +221,7 @@ const place = (screen: Node, a: Area, measure: Measure) => build({ node: screen,
 /** What the device keeps for itself at each edge. */
 export interface Insets { left: number; top: number; right: number; bottom: number }
 /** The strip Roblox keeps for its own buttons, and how far along it those reach. Measured in a playtest, Dec 2026. */
-export const TOPBAR = { height: 58, buttons: 164 }
+export const TOPBAR = { height: 58, buttons: 164, middle: 34 }
 
 /** Where a ScreenGui lies on a device, by its ScreenInsets. */
 export function screenArea(how: string, w: number, h: number, i: Insets): Area {
