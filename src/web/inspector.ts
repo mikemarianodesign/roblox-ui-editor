@@ -11,11 +11,12 @@ import { addModifier, setAll } from './actions.ts'
 import { families, fontButton, loadFamilies, weightOptions } from './fonts.ts'
 import { newStyle, tokenDialog } from './library.ts'
 import { icon, iconButton } from './icons.ts'
-import { assetOf, chooser, imageOf } from './images.ts'
+import { assetOf, chooser, imageOf, loadImages } from './images.ts'
+import { shown } from '../core/images.ts'
 import { ICON } from './layers.ts'
 import { elementMenu } from './main.ts'
 import { app, ask, chosen, commit, keep, layer, node, openComponent, own, parent, preview, refresh, resets, rewind, said, saved, screens, select, styleOf, watch, where, whole, written } from './state.ts'
-import { $, attempt, el, menu, toast } from './ui.ts'
+import { $, attempt, button, el, menu, toast } from './ui.ts'
 import { align, boxOf, imageUrl, kept, picture, restated } from './view.ts'
 
 const panel = $('inspector')
@@ -220,7 +221,9 @@ function pictured(t: Target) {
   // A bare number is what people have on hand.
   i.onblur = () => { const v = i.value.trim(), u = /^\d+$/.test(v) ? `rbxassetid://${v}` : v; if (u !== get(now(t), 'Image') && !(mixed(t, 'Image') && !u)) put(t, { Image: u }); i.value = u }
   const how = get(t.n, 'ScaleType')
-  return section('Image', [div('pair wide', i, chooser(v => put(t, { Image: v }))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
+  const find = button('Find from the image', 'image', () => attempt(async () => { const p = imageOf(get<string>(now(t), 'Image')); if (!p) return; const { slice } = await ask('slice', { id: p.id }); await loadImages(); put(t, { SliceCenter: slice }) })); find.title = 'Find the corners, and set SliceCenter to the part between them'
+  refreshers.push(() => { find.hidden = !imageOf(get<string>(now(t), 'Image')) })
+  return section('Image', [div('pair wide', i, chooser((v, p) => put(t, p ? shown(p) : { Image: v }))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), find, field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
 }
 
 // MARK: styles, components and states

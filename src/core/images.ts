@@ -6,10 +6,16 @@ import type { Node, Props } from './model.ts'
 /** Whose an image is on Roblox: "user:1" or "group:2". */
 export type Owner = string
 export interface Uploaded { id: string; at: number; /** What Roblox's moderation says of it so far. */ state?: string }
-export interface Picture { id: string; name: string; ext: 'png' | 'jpg'; w: number; h: number; bytes: number; added: number; /** What it was made from, if it was. */ prompt?: string; uploads: Record<Owner, Uploaded> }
+export interface Picture { id: string; name: string; ext: 'png' | 'jpg'; w: number; h: number; bytes: number; added: number; /** What it was made from, if it was. */ prompt?: string; /** SliceCenter, for a frame that is made to stretch. */ slice?: [number, number, number, number]; uploads: Record<Owner, Uploaded> }
 
 export const LOCAL = 'local://'
 export const localId = (v: unknown): string | null => typeof v === 'string' ? /^local:\/\/([a-z0-9]{12})$/.exec(v)?.[1] ?? null : null
+
+/** What an ImageLabel needs to show it. The corners of a frame come out about 40 pixels, whatever the image's own size is. */
+export function shown(p: Picture): Props {
+  const s = p.slice; if (!s) return { Image: LOCAL + p.id }
+  return { Image: LOCAL + p.id, ScaleType: 'Slice', SliceCenter: s, SliceScale: Math.max(0.05, Math.min(1, Math.round(800 / Math.max(s[0], s[1], p.w - s[2], p.h - s[3])) / 20)) }
+}
 
 /** Every set of properties there is in these: of the elements, their variants, and what instances say. */
 function* sets(nodes: Node[]): Generator<Props> { for (const n of nodes) { for (const l of [n, ...Object.values(n.over ?? {})]) { if (l.props) yield l.props; yield* Object.values(l.when ?? {}) } yield* sets(n.children ?? []) } }

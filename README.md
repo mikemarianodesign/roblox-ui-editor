@@ -107,7 +107,9 @@ Describe an icon, an item or a character, and ChatGPT makes it with your own acc
 
 > Generate a gold coin icon in the same style as the crown, and put it beside the price.
 
-It can make frames to 9-slice too. Ask for matching corners, plain straight edges and a flat center, then set `ScaleType` to Slice and `SliceCenter` to the part that stretches.
+It can make frames that stretch to any size too. Check **9-slice frame**, and the editor finds the corners and sets `SliceCenter` for you.
+
+![Three generated frames, a wooden one, a white card and a neon one, each stretched into a wide panel, a tall panel and a button with its corners unchanged](docs/nine-slice.jpg)
 
 To set it up, install [Codex](https://github.com/openai/codex) and sign in with ChatGPT:
 

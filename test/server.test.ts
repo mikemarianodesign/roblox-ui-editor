@@ -44,6 +44,13 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
   const made = await call('generate_image', { name: 'Gold coin', prompt: 'A chunky gold coin', use_in: 'Coin' }), ref = /local:\/\/[a-z0-9]{12}/.exec(made)![0]
   assert.match(made, /36 × 36/, 'cut out and trimmed'); assert.match(await call('get_document'), new RegExp(ref))
 
+  // A frame comes with the part of it that stretches, and is set up where it is used.
+  const F = 120, f = new Uint8Array(F * F * 4); for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) { const e = Math.min(x, y, F - 1 - x, F - 1 - y), corner = Math.min(x, F - 1 - x) < 30 && Math.min(y, F - 1 - y) < 30; f.set(e < 10 ? [255, 0, 255, 255] : e < 16 || corner ? [240, 190, 40, 255] : [70, 20, 20, 255], (y * F + x) * 4) }
+  writeFileSync(join(dir, 'art.png'), encode({ w: F, h: F, px: f }))
+  await call('apply_edits', { edits: [{ op: 'add', in: 'Hud', node: { class: 'ImageLabel', name: 'Panel' } }] })
+  const panel = await call('generate_image', { name: 'Gold frame', prompt: 'A gold frame', nine_slice: true, use_in: 'Panel' }); assert.match(panel, /104 × 104/, 'the backdrop is gone'); assert.match(panel, /"SliceCenter":\[23,23,81,81\]/)
+  assert.match(await call('get_document'), /SliceCenter/); await call('apply_edits', { edits: [{ op: 'delete', id: 'Panel' }] })
+
   assert.match(await call('list_images'), /Gold coin/); assert.match(await call('get_properties', { class: 'Frame' }), /ClipsDescendants/); assert.match(await call('get_properties'), /ScreenGui/); await call('list_fonts')
 
   // Without a key, and then without a browser to ask in, nothing goes up.

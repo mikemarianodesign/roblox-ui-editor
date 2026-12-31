@@ -1,6 +1,6 @@
 // The person's own pictures: choosing, bringing in, making and uploading them.
 
-import { localId, LOCAL, used, type Picture } from '../core/images.ts'
+import { localId, LOCAL, shown, used, type Picture } from '../core/images.ts'
 import { iconButton } from './icons.ts'
 import { ask, app, commit, single } from './state.ts'
 import { settings } from './settings.ts'
@@ -65,9 +65,9 @@ export async function ready(roots: Parameters<typeof used>[0], loose = false): P
 
 const making = new Map<string, string>()
 /** All of them. With `pick`, a click chooses one and closes. */
-export function images(pick?: (v: string) => void) {
+export function images(pick?: (v: string, p?: Picture) => void) {
   const d = el('dialog', { className: 'pictures' }), grid = el('div', { className: 'grid' }), about = el('p')
-  const file = el('input', { type: 'file', accept: 'image/png,image/jpeg', multiple: true, hidden: true }); file.onchange = () => { void bring(file.files!).then(ps => { if (pick && ps.length === 1) { pick(LOCAL + ps[0]!.id); d.close() } }); file.value = '' }
+  const file = el('input', { type: 'file', accept: 'image/png,image/jpeg', multiple: true, hidden: true }); file.onchange = () => { void bring(file.files!).then(ps => { if (pick && ps.length === 1) { pick(LOCAL + ps[0]!.id, ps[0]); d.close() } }); file.value = '' }
   const all = button('', 'upload_file', () => attempt(async () => { const ids = library.filter(p => !assetOf(p.id)).map(p => p.id); if (!owner) return void await upload(ids); if (await approve(ids, 'Upload to Roblox?')) await upload(ids) }))
   const show = () => {
     const inUse = new Set(used(app.doc)), left = library.filter(p => !assetOf(p.id)).length
@@ -81,8 +81,8 @@ export function images(pick?: (v: string) => void) {
         ['edit', 'Rename…', async () => { const to = await prompt('Rename image', p.name, 'Rename'); if (to) await attempt(async () => { await ask('renameimage', { id: p.id, name: to }) }) }], null,
         ['delete', 'Move to Trash', async () => { if (await confirm(`Move “${p.name}” to Trash?`, `${inUse.has(p.id) ? 'This file uses it, and would show an empty image. ' : ''}Other files may use it too. What is on Roblox stays there.`, 'Move to Trash')) await attempt(() => ask('trashimage', { id: p.id })) }, true],
       ])
-      const b = el('button', { type: 'button', className: 'shot', title: pick ? `Use ${p.name}` : p.prompt ?? p.name, onclick: () => { if (pick) pick(LOCAL + p.id); else use(p); d.close() } }, el('img', { src: src(p), alt: p.name, loading: 'lazy' }))
-      return el('figure', {}, b, el('figcaption', { textContent: p.name, title: p.name }), more, el('small', { className: s.cls, textContent: `${p.w} × ${p.h} · ${s.say}` }))
+      const b = el('button', { type: 'button', className: 'shot', title: pick ? `Use ${p.name}` : p.prompt ?? p.name, onclick: () => { if (pick) pick(LOCAL + p.id, p); else use(p); d.close() } }, el('img', { src: src(p), alt: p.name, loading: 'lazy' }))
+      return el('figure', {}, b, el('figcaption', { textContent: p.name, title: p.name }), more, el('small', { className: s.cls, textContent: `${p.w} × ${p.h}${p.slice ? ' · 9-slice' : ''} · ${s.say}` }))
     }))
   }
   d.append(el('h2', { textContent: pick ? 'Choose an image' : 'Images' }), el('div', { className: 'bar' }, button('Import…', 'add', () => file.click()), button('Generate…', 'palette', () => { void makeOne(show) }), all, file), grid, about, el('menu', {}, button('Close', '', () => d.close())))
@@ -93,18 +93,19 @@ export function images(pick?: (v: string) => void) {
 /** Into the image that is selected, or a new one. */
 function use(p: Picture) {
   const s = single()
-  if (s && (s.class === 'ImageLabel' || s.class === 'ImageButton')) return commit([{ op: 'set', id: s.id!, props: { Image: LOCAL + p.id } }])
-  void import('./actions.ts').then(a => { const into = a.home(); if (!into) return toast('Add a screen first'); const k = Math.min(1, 200 / Math.max(p.w, p.h)); a.make('ImageLabel', into, undefined, { name: p.name, size: [p.w * k, p.h * k], props: { Image: LOCAL + p.id } }) })
+  if (s && (s.class === 'ImageLabel' || s.class === 'ImageButton')) return commit([{ op: 'set', id: s.id!, props: shown(p) }])
+  void import('./actions.ts').then(a => { const into = a.home(); if (!into) return toast('Add a screen first'); const k = Math.min(1, (p.slice ? 300 : 200) / Math.max(p.w, p.h)); a.make('ImageLabel', into, undefined, { name: p.name, size: [p.w * k, p.h * k], props: shown(p) }) })
 }
 function makeOne(changed: () => void) {
   const d = el('dialog'), name = el('input', { required: true, maxLength: 50, placeholder: 'Gold coin', autocomplete: 'off' }), what = el('textarea', { required: true, minLength: 8, rows: 4, placeholder: 'A chunky gold coin with a star on it, glossy cartoon style, thick dark outline, light from the top left' })
-  const clear = el('input', { type: 'checkbox', checked: true }), shape = el('select', {}, new Option('Square', 'square'), new Option('Landscape', 'landscape'), new Option('Portrait', 'portrait')), by = el('p', { textContent: 'Checking what can generate it…' }), go = el('button', { className: 'primary', textContent: 'Generate' })
+  const slice = el('input', { type: 'checkbox' }), clear = el('input', { type: 'checkbox', checked: true }), shape = el('select', {}, new Option('Square', 'square'), new Option('Landscape', 'landscape'), new Option('Portrait', 'portrait')), by = el('p', { textContent: 'Checking what can generate it…' }), go = el('button', { className: 'primary', textContent: 'Generate' })
   d.append(el('form', { onsubmit: e => {
     e.preventDefault(); const k = crypto.randomUUID(), n = name.value.trim(); making.set(k, n); changed(); d.close(); toast(`Generating “${n}”. It takes a minute or two.`)
-    void attempt(async () => { try { const r = await ask('make', { name: n, prompt: what.value, clear: clear.checked, shape: shape.value }); toast(r.note ?? `“${n}” is in Images`) } finally { making.delete(k); await loadImages() } })
-  } }, el('h2', { textContent: 'Generate an image' }), el('label', { className: 'stack' }, 'Name', name), el('label', { className: 'stack' }, 'Prompt', what), el('label', { className: 'check' }, clear, 'Transparent background'), el('label', { className: 'stack' }, 'Shape', shape), by, el('menu', {}, button('Cancel', '', () => d.close()), go)))
+    void attempt(async () => { try { const r = await ask('make', { name: n, prompt: what.value, clear: clear.checked, slice: slice.checked, shape: shape.value }); toast(r.note ?? `“${n}” is in Images`) } finally { making.delete(k); await loadImages() } })
+  } }, el('h2', { textContent: 'Generate an image' }), el('label', { className: 'stack' }, 'Name', name), el('label', { className: 'stack' }, 'Prompt', what), el('label', { className: 'check' }, clear, 'Transparent background'), el('label', { className: 'check' }, slice, '9-slice frame, to stretch to any size'), el('label', { className: 'stack' }, 'Shape', shape), by, el('menu', {}, button('Cancel', '', () => d.close()), go)))
+  const [icon, look] = [name.placeholder, what.placeholder]; slice.onchange = () => { clear.disabled = slice.checked; if (slice.checked) clear.checked = true; name.placeholder = slice.checked ? 'Gold frame' : icon; what.placeholder = slice.checked ? 'A fantasy panel with ornate gold corners, thin gold edges and a dark red center' : look }
   d.onclose = () => { if (d.contains($('toast'))) $('stage').append($('toast')); d.remove() }; document.body.append(d); d.showModal(); name.focus()
   ask('settings').then(s => { by.textContent = s.maker.using === 'chatgpt' ? `Generated by ChatGPT. ${s.maker.chatgpt.note}` : s.maker.using === 'openai' ? `Generated with OpenAI. ${s.maker.openai.note}` : s.maker.why; go.disabled = !s.maker.using }, e => { by.textContent = (e as Error).message })
 }
 /** Beside an element's Image property. */
-export const chooser = (pick: (v: string) => void) => button('Choose…', 'image', () => images(pick))
+export const chooser = (pick: (v: string, p?: Picture) => void) => button('Choose…', 'image', () => images(pick))

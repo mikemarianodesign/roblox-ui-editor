@@ -200,7 +200,9 @@ function picture(c: Ctx, b: Box, img: HTMLImageElement) {
     const dx = [b.x, b.x + l * s, b.x + b.w - (iw - r) * s, b.x + b.w], dy = [b.y, b.y + t * s, b.y + b.h - (ih - d) * s, b.y + b.h]
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
       const w = sx[i + 1]! - sx[i]!, h = sy[j + 1]! - sy[j]!, W = dx[i + 1]! - dx[i]!, H = dy[j + 1]! - dy[j]!
-      if (w > 0 && h > 0 && W > 0 && H > 0) c.drawImage(img, sx[i]!, sy[j]!, w, h, dx[i]!, dy[j]!, W, H)
+      // The middle is stretched, but never squeezed: where there is less room than it has pixels, Roblox cuts it off.
+      const sw = i === 1 ? Math.min(w, W) : w, sh = j === 1 ? Math.min(h, H) : h
+      if (w > 0 && h > 0 && W > 0 && H > 0) c.drawImage(img, sx[i]!, sy[j]!, sw, sh, dx[i]!, dy[j]!, W, H)
     }
   } else c.drawImage(img, b.x, b.y, b.w, b.h)
   c.restore()

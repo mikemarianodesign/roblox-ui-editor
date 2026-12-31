@@ -72,7 +72,7 @@ const does: Record<string, (b: any) => unknown> = {
   showing: b => { store.read(b.name); page.showing = b.name; return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },
   import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
-  make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, shape: b.shape, size: b.clear ? 512 : 1024 }), upload: b => work.upload(b.ids),
+  make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, slice: !!b.slice, shape: b.shape, size: b.clear || b.slice ? 512 : 1024 }), slice: b => library.slice(String(b.id)), upload: b => work.upload(b.ids),
   syncto: b => sync.choose(b.name, String(b.place ?? '')), syncplace: b => sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => sync.packages(b.name, b.screens),
   studios: async () => ({ studios: await sync.studios() }), studiolook: b => sync.look(b.name, b.studio), studiobring: b => sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => sync.send(b.name, b.anyway === true, b.studio, b.without === true),
 }

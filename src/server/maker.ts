@@ -7,11 +7,11 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Settings } from './settings.ts'
-import { clearness, decode, encode, shrink, trim } from './png.ts'
+import { clearness, cutout, decode, encode, shrink, trim } from './png.ts'
 
 export const SHAPES = { square: [1024, 1024], portrait: [1024, 1536], landscape: [1536, 1024] } as const
 export type Shape = keyof typeof SHAPES
-export interface Asked { prompt: string; shape?: Shape; /** Cut out, with nothing behind it. */ clear?: boolean; /** The longer side, in pixels. */ size?: number; text?: boolean; /** Images to follow the look of. */ like?: string[]; draft?: boolean }
+export interface Asked { prompt: string; shape?: Shape; /** Cut out, with nothing behind it. */ clear?: boolean; /** A frame to be 9-sliced. */ slice?: boolean; /** The longer side, in pixels. */ size?: number; text?: boolean; /** Images to follow the look of. */ like?: string[]; draft?: boolean }
 export interface MakerStatus { chatgpt: { ready: boolean; note: string }; openai: { ready: boolean; note: string }; using: 'chatgpt' | 'openai' | null; why: string }
 
 const WIN = process.platform === 'win32'
@@ -56,14 +56,18 @@ export async function makerStatus(s: Settings, again = false): Promise<MakerStat
   return { chatgpt, openai, using, why }
 }
 
+/** The color behind a frame, which is cut away afterwards: one the frame is not likely to have. */
+const KEY = (prompt: string) => /pink|magenta|purple|violet|neon/i.test(prompt) ? 'pure green (#00FF00)' : 'pure magenta (#FF00FF)'
+
 /** One image, ready to use: cut out, trimmed and made small enough if that was asked. */
 export async function make(s: Settings, a: Asked): Promise<{ png: Buffer; by: string; note?: string }> {
   const st = await makerStatus(s); if (!st.using) throw new Error(st.why)
   const shape = a.shape ?? 'square', [w, h] = SHAPES[shape]
-  const prompt = [a.prompt.trim().replace(/[.\s]*$/, '.'), a.clear ? 'One subject, whole and centered, on a genuinely transparent background: no backdrop, no floor, no cast shadow, no checkerboard drawn in.' : '',
+  const prompt = [a.prompt.trim().replace(/[.\s]*$/, '.'), a.slice ? `It is one empty UI frame made to be 9-sliced, seen perfectly straight on, with nothing in it. All four corners match, and all of their decoration stays within the outer fifth. Between the corners each edge is one plain straight band, the same from end to end, with no ornament, gem, notch or highlight in the middle. The center is one flat, solid color with no texture, gradient or pattern. The frame nearly fills the image, on a perfectly flat, solid ${KEY(a.prompt)} backdrop that goes to every edge: not transparent, no shadow, no glow. That color is nowhere in the frame.` : a.clear ? 'One subject, whole and centered, on a genuinely transparent background: no backdrop, no floor, no cast shadow, no checkerboard drawn in.' : '',
     a.text ? 'Only the lettering asked for.' : 'No text, letters or numbers.', 'Wholly original: no logos, brand names or watermark.', `${shape}, ${w}x${h}.`].filter(Boolean).join(' ')
-  const got = st.using === 'openai' ? await viaAPI(s.openaiKey, prompt, `${w}x${h}`, a) : await viaChatGPT(prompt, a)
+  const got = st.using === 'openai' ? await viaAPI(s.openaiKey, prompt, `${w}x${h}`, a.slice ? { ...a, clear: false } : a) : await viaChatGPT(prompt, a)
   let r = decode(got); if (!r) return { png: got, by: st.using }
+  if (a.slice) r = cutout(r) ?? r
   const cut = clearness(r) > 0.02
   if (cut && a.clear) r = trim(r)
   return { png: encode(shrink(r, a.size ?? 1024)), by: st.using, ...(a.clear && !cut ? { note: 'It came back with a background, not cut out. Look at it, and make it again if that matters.' } : {}) }

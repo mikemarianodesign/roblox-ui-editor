@@ -88,6 +88,45 @@ export function shrink(r: Raster, most: number): Raster {
   return { w, h, px }
 }
 
+/** Takes a plain backdrop away, coming in from the outside only, so what is inside a frame stays whole whatever its
+ *  color. null if there is no such backdrop. One that is clear already is left as it is. */
+export function cutout(r: Raster): Raster | null {
+  const n = r.w * r.h, rim: number[] = []; for (let x = 0; x < r.w; x++) rim.push(x, n - 1 - x); for (let y = 0; y < r.h; y++) rim.push(y * r.w, y * r.w + r.w - 1)
+  if (rim.filter(i => r.px[i * 4 + 3]! < 16).length > rim.length * 0.5) return r
+  const back = [0, 1, 2].map(c => rim.map(i => r.px[i * 4 + c]!).sort((p, q) => p - q)[rim.length >> 1]!), far = (i: number) => Math.hypot(r.px[i * 4]! - back[0]!, r.px[i * 4 + 1]! - back[1]!, r.px[i * 4 + 2]! - back[2]!)
+  if (rim.filter(i => far(i) < 60).length < rim.length * 0.6) return null
+  const px = r.px.slice(), depth = new Uint8Array(n); let line: number[] = []
+  const around = (i: number) => { const x = i % r.w; return [x ? i - 1 : -1, x < r.w - 1 ? i + 1 : -1, i - r.w, i + r.w < n ? i + r.w : -1].filter(j => j >= 0) }
+  for (const i of rim) if (!depth[i] && far(i) < 60) { depth[i] = 1; line.push(i) }
+  for (let i = line.pop(); i !== undefined; i = line.pop()) { px.fill(0, i * 4, i * 4 + 4); for (const j of around(i)) if (!depth[j] && far(j) < 60) { depth[j] = 1; line.push(j) } }
+  // The edge is part backdrop: each pixel there takes the color of what is just inside it, and is as solid as it is unlike the backdrop.
+  line = []; for (let i = 0; i < n; i++) if (depth[i] === 1) line.push(i)
+  for (let d = 2; d <= 4; d++) { const on: number[] = []; for (const i of line) for (const j of around(i)) if (!depth[j]) { depth[j] = d; on.push(j) } line = on }
+  for (let i = 0; i < n; i++) if (depth[i]! > 1) {
+    const x = i % r.w, y = (i - x) / r.w; let best = -1, near = 1e9
+    for (let v = Math.max(0, y - 4); v <= Math.min(r.h - 1, y + 4); v++) for (let u = Math.max(0, x - 4); u <= Math.min(r.w - 1, x + 4); u++) { const j = v * r.w + u, q = (u - x) ** 2 + (v - y) ** 2; if (!depth[j] && q < near) { near = q; best = j } }
+    if (best < 0) continue
+    const solid = Math.min(1, far(i) / Math.max(1, far(best))); if (solid > 0.92) continue
+    for (let c = 0; c < 3; c++) px[i * 4 + c] = r.px[best * 4 + c]!; px[i * 4 + 3] = Math.round(solid * 255)
+  }
+  return { ...r, px }
+}
+
+/** Where a frame can be stretched, as SliceCenter has it: left, top, right and bottom of the middle part. From the middle
+ *  outward, for as long as each column, and each row, is like the middle one. null if that is too little to stretch. */
+export function slices(r: Raster): [number, number, number, number] | null {
+  const at = (x: number, y: number, c: number) => { const o = (y * r.w + x) * 4; return c === 3 ? r.px[o + 3]! : r.px[o + c]! * r.px[o + 3]! / 255 }
+  // A pixel or two may differ: edges are drawn soft, and never quite straight.
+  const run = (n: number, across: number, px: (i: number, j: number, c: number) => number): [number, number] | null => {
+    const mid = n >> 1, spare = Math.max(1, Math.round(across * 0.004)), like = (i: number) => { let off = 0; for (let j = 0; j < across; j++) for (let c = 0; c < 4; c++) if (Math.abs(px(i, j, c) - px(mid, j, c)) > 60) { if (++off > spare) return false; break } return true }
+    let a = mid, b = mid; while (a > 0 && like(a - 1)) a--; while (b < n - 1 && like(b + 1)) b++
+    // A little inside, so that nothing of a corner is blended into the part that stretches.
+    const inset = Math.max(1, Math.round(n * 0.008)); a = Math.max(1, a + inset); b = Math.min(n - 1, b + 1 - inset)
+    return b - a >= Math.max(4, n * 0.12) ? [a, b] : null
+  }
+  const x = run(r.w, r.h, (i, j, c) => at(i, j, c)), y = run(r.h, r.w, (i, j, c) => at(j, i, c)); return x && y && [x[0], y[0], x[1], y[1]]
+}
+
 /** Roblox blends a pixel with its neighbors' color even where they are clear, so black hidden there shows as a dark
  *  edge. This carries the nearest color outward, under what is clear. */
 export function bleed(r: Raster, steps = 8): Raster {

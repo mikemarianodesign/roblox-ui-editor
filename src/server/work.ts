@@ -16,7 +16,10 @@ export class Work {
 
   async make(name: string, a: Omit<Asked, 'like'> & { like?: string[] }): Promise<{ picture: Picture; by: string; note?: string }> {
     const like = (a.like ?? []).map(id => this.library.path(id))
-    const r = await make(this.settings, { ...a, like }); return { picture: this.library.add(name, r.png, a.prompt), by: r.by, note: r.note }
+    const r = await make(this.settings, { ...a, ...(a.slice ? { clear: true } : {}), like }); let picture = this.library.add(name, r.png, a.prompt), note = r.note
+    // An image that can't be sliced was still paid for: it is kept, with a word about it.
+    if (a.slice) try { picture = this.library.slice(picture.id) } catch (e) { note = [note, `${(e as Error).message}.`].filter(Boolean).join(' ') }
+    return { picture, by: r.by, note }
   }
 
   /** Which of these Roblox does not have yet, for whoever uploads belong to now. */

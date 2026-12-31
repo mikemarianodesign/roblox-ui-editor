@@ -13,7 +13,7 @@ import { inside, slim } from '../core/components.ts'
 import { blank } from '../core/edits.ts'
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { INPUTS } from '../core/input.ts'
-import { LOCAL, localId, resolved, used, type Picture } from '../core/images.ts'
+import { shown, LOCAL, localId, resolved, used, type Picture } from '../core/images.ts'
 import { CLASSES, DEFAULTS, DOES, ENUMS, FROM, SHORTCUTS, STATES } from '../core/model.ts'
 import { grouped } from '../core/review.ts'
 import { GUIDE, instructions, type Topic } from './instructions.ts'
@@ -36,7 +36,7 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   const LOOK = { readOnlyHint: true }
   const FILE = z.string().optional().describe('Its name. Default: the file open in the browser.')
   const at = (name?: string) => { const n = name ?? (page.showing || store.list()[0]?.name); if (!n) throw new Error('There are no files yet: use new_file'); return store.read(n) }
-  const about = (p: Picture) => ({ image: LOCAL + p.id, name: p.name, size: `${p.w} × ${p.h}`, ...(p.prompt ? { prompt: p.prompt.slice(0, 120) } : {}), roblox: Object.entries(p.uploads).map(([owner, u]) => ({ owner, asset: `rbxassetid://${u.id}`, ...(u.state ? { moderation: u.state } : {}) })) })
+  const about = (p: Picture) => ({ image: LOCAL + p.id, name: p.name, size: `${p.w} × ${p.h}`, ...(p.slice ? { nine_slice: (({ Image: _, ...s }) => s)(shown(p)) } : {}), ...(p.prompt ? { prompt: p.prompt.slice(0, 120) } : {}), roblox: Object.entries(p.uploads).map(([owner, u]) => ({ owner, asset: `rbxassetid://${u.id}`, ...(u.state ? { moderation: u.state } : {}) })) })
   const slow = async (work: Promise<any[]>, what: string) => { const id = jobs.start(work); return finished(id, await jobs.wait(id, PATIENCE), what) }
   const finished = (id: string, end: { value?: unknown; error?: string } | null, what: string) => { if (!end) return [text(`${what} Not done yet: call job_status with ${id}.`)]; if (end.error) throw new Error(end.error); return end.value as any[] }
 
@@ -112,16 +112,17 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   }, LOOK)
 
   tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)
-  tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional() }, a => {
+  tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional(), nine_slice: z.boolean().optional().describe('It is a frame to 9-slice: finds its SliceCenter.') }, a => {
     if (!a.path === !a.data) throw new Error('Give a path or data, one of them')
     let file: Buffer
     if (a.path) { const p = a.path.replace(/^~(?=\/)/, homedir()); if (!isAbsolute(p)) throw new Error('Give the whole path'); if (statSync(p).size > 20e6) throw new Error('Roblox takes images up to 20 MB'); file = readFileSync(p) } else file = Buffer.from(a.data.replace(/^data:[^,]*,/, ''), 'base64')
-    const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); return [text(about(p)), image(library.read(p.id), p.ext)]
+    const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
+    return [text({ ...about(library.get(p.id)), note: note || undefined }), image(library.read(p.id), p.ext)]
   })
   tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT or OpenAI account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {
     name: z.string().max(50).describe('What it is, such as "Gold coin". Roblox shows it as the asset\'s name.'),
     prompt: z.string().min(8).max(4000).describe('The subject, the style (materials, shading, outline, light) and the colors. Do not ask for words in it.'),
-    transparent: z.boolean().optional().describe('Cut out on a transparent background, and trimmed. For icons, items and characters. Default true.'), shape: z.enum(Object.keys(SHAPES) as [Shape, ...Shape[]]).optional(),
+    transparent: z.boolean().optional().describe('Cut out on a transparent background, and trimmed. For icons, items and characters. Default true.'), nine_slice: z.boolean().optional().describe('A frame, panel or button that stretches to any size: describe its material, corners and colors. It is made with plain edges and a flat center, and its SliceCenter is found.'), shape: z.enum(Object.keys(SHAPES) as [Shape, ...Shape[]]).optional(),
     size: z.number().int().min(32).max(1024).optional().describe('The longer side in pixels: about twice the largest it is shown. Default 512 for a transparent one, 1024 otherwise.'),
     like: z.array(z.string()).max(3).optional().describe('References (local://…) of images to match the style of.'), text: z.boolean().optional().describe('Allow lettering, for a logo.'), draft: z.boolean().optional().describe('Quicker and cheaper; only with an OpenAI key.'),
     use_in: z.string().optional().describe('An ImageLabel or ImageButton in the open file to put it in when it is done.'),
@@ -129,8 +130,8 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     const clear = a.transparent ?? true, like = (a.like ?? []).map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id })
     const into = a.use_in ? (() => { const s = at(), n = find(s.doc, a.use_in); if (!('Image' in CLASSES[n.class]!)) throw new Error(`${a.use_in} is a ${n.class}, which shows no image`); return { file: s.name, id: n.id! } })() : null
     page.say(`Generating an image: ${a.name}`)
-    return slow(work.make(a.name, { prompt: a.prompt, shape: a.shape, clear, size: a.size ?? (clear ? 512 : 1024), text: a.text, like, draft: a.draft }).then(r => {
-      let put = ''; if (into) try { store.edit(into.file, [{ op: 'set', id: into.id, props: { Image: LOCAL + r.picture.id } }]); put = ` It is in ${a.use_in}.` } catch (e) { put = ` It could not be put in ${a.use_in}: ${(e as Error).message}.` }
+    return slow(work.make(a.name, { prompt: a.prompt, shape: a.shape, clear, slice: a.nine_slice, size: a.size ?? (clear || a.nine_slice ? 512 : 1024), text: a.text, like, draft: a.draft }).then(r => {
+      let put = ''; if (into) try { store.edit(into.file, [{ op: 'set', id: into.id, props: shown(r.picture) }]); put = ` It is in ${a.use_in}.` } catch (e) { put = ` It could not be put in ${a.use_in}: ${(e as Error).message}.` }
       return [text({ ...about(r.picture), note: `${r.note ?? ''}${put}`.trim() || undefined }), image(library.read(r.picture.id), r.picture.ext)]
     }), `Generating “${a.name}”.`)
   }, { openWorldHint: true })

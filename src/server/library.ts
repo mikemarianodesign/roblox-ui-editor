@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Owner, Picture, Uploaded } from '../core/images.ts'
-import { bleed, decode, encode, measure } from './png.ts'
+import { bleed, decode, encode, measure, slices } from './png.ts'
 
 export class Library {
   readonly folder: string
@@ -37,6 +37,13 @@ export class Library {
     this.all.push(p); this.save(); return p
   }
   rename(id: string, name: string) { this.get(id).name = called(name); this.save() }
+  /** Finds where it can be stretched, and remembers that. */
+  slice(id: string): Picture {
+    const p = this.get(id); if (p.slice) return p
+    const r = decode(this.read(id)); if (!r) throw new Error('Only a PNG can be measured for slicing. Set SliceCenter by hand')
+    const s = slices(r); if (!s) throw new Error(`“${p.name}” has no plain part to stretch: its edges or its center change along the way. Set SliceCenter by hand, or use a frame with straight, plain edges`)
+    p.slice = s; this.save(); return p
+  }
   /** Into the Trash folder: a file may still use it. */
   remove(id: string) { const p = this.path(id), dir = join(this.folder, '..', 'Trash'); mkdirSync(dir, { recursive: true }); if (existsSync(p)) renameSync(p, join(dir, `${this.get(id).name.replace(/[/\\:*?"<>|\0]/g, ' ')} ${id}.${this.get(id).ext}`)); this.all = this.all.filter(x => x.id !== id); this.save() }
   uploaded(id: string, owner: Owner, u: Uploaded) { this.get(id).uploads[owner] = u; this.save() }
