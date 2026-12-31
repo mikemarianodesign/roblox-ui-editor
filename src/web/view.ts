@@ -556,13 +556,14 @@ export function align(k: 'x' | 'y', f: 0 | 0.5 | 1) {
 /** What something goes on when there is nothing under it: the front screen, or the component. */
 const ground = () => app.component ? home() : roots.at(-1)?.node
 /** Where a drop goes: into an element, at a place in its pixels. `on` is an image that one dropped on it takes the place of. */
-export interface Aim { into: string; at: P; on?: string }
+export interface Aim { into: string; at: P; /** What a picture has to fit in, unless it goes on a whole screen. */ room?: { w: number; h: number }; on?: string }
 export function aim(e: { clientX: number; clientY: number }, picture = false): Aim | null {
   place(); const p = pointer(e), way = path(p, true), into = way?.filter(opens).at(-1) ?? ground(), s = into && seen.get(into.id!); if (!s || into.id === STAGE) return null
   const i = area(into), a = to(s.m.inverse(), p), at = { x: (a.x - i.x) / s.box.k, y: (a.y - i.y) / s.box.k }, top = way?.at(-1), b = top && seen.get(top.id!)?.box, v = view()
   // Not a frame, a pattern or a background: what is dropped on those goes on top.
   const swaps = picture && b && (top.class === 'ImageLabel' || top.class === 'ImageButton') && !['Slice', 'Tile'].includes(get<string>(top, 'ScaleType')) && b.w * b.h < v.w * v.h / 4
-  return { into: into.id!, at, ...(swaps ? { on: top.id! } : {}) }
+  const room = isGui(into) && !into.children?.some(c => c.class === 'UIGridLayout') ? { room: { w: s.box.w / s.box.k, h: s.box.h / s.box.k } } : {}
+  return { into: into.id!, at, ...room, ...(swaps ? { on: top.id! } : {}) }
 }
 /** Outline where it would go. */
 export function showAim(a: Aim | null) { const s = a && seen.get(a.on ?? a.into); drop = s ? s.box : null; if (s) dropM = s.m; marks() }

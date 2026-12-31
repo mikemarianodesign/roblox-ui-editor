@@ -125,7 +125,7 @@ export async function put(ps: Brought[], at: Aim | null) {
   if (old) { commit([{ op: 'set', id: old.id!, props: shown(ps[0]!) }]); select([old.id!]); return toast(`${old.name ?? old.class} now shows ${ps[0]!.name}`) }
   for (const [i, p] of ps.entries()) {
     const into = at ? node(at.into) : a.home(); if (!into) return toast('Add a screen first')
-    const [w, h] = p.own ?? [p.w, p.h], k = Math.min(1, (p.slice ? 300 : 240) / Math.max(w, h)), size: [number, number] = [w * k, h * k]
+    const [w, h] = p.own ?? [p.w, p.h], k = Math.min(1, (p.slice ? 300 : 240) / Math.max(w, h), ...(at?.room && !p.slice ? [at.room.w * 0.8 / w, at.room.h * 0.8 / h] : [])), size: [number, number] = [w * k, h * k]
     a.make('ImageLabel', into, at ? { x: at.at.x - size[0] / 2 + i * 24, y: at.at.y - size[1] / 2 + i * 24 } : undefined, { name: p.name, size, props: shown(p) })
   }
 }
