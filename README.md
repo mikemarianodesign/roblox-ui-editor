@@ -1,6 +1,6 @@
 <h1 align="center">Roblox UI Editor</h1>
 
-<p align="center"><b>Design Roblox UI in your browser, by hand or with your AI agent.<br>Test it on every screen, then send it to Studio.</b></p>
+<p align="center"><b>A design tool for Roblox UI, in your browser.<br>Draw screens on a canvas. Every layer is a real Roblox instance.</b></p>
 
 <p align="center">
   <a href="#start">Start</a> ·
@@ -16,6 +16,7 @@
 
 ![A tour: three finished screens, then an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
 
+- **Design first.** A canvas, layers, components, styles, variants and a prototype mode. You draw the interface and see it on a phone, before there is any code.
 - **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
 - **Looks like Studio.** It uses the fonts in your copy of Studio, and its layout is tested against rectangles measured there.
 - **You and your agent, on one canvas.** Claude Code, Codex and others edit the file you have open. Each change is one undo step.
@@ -58,22 +59,63 @@ Start from one of the three examples, from a blank file, or by connecting your a
 
 ![The editor with the loadout open: elements on the left, the design on an iPhone in the middle, and the properties of the selected button on the right](docs/loadout-in-editor.jpg)
 
-Elements are on the left, the canvas is in the middle, and properties are on the right, under the names Studio uses.
+Studio is where you build a game. This is where you design its interface: draw a screen, try three versions of it, and see each one on a phone and a console. Layers are on the left, the canvas is in the middle, and properties are on the right, under the names Studio uses.
 
-- **Canvas.** Draw, drag, resize, rotate and snap. Double-click text to type right on the design.
-- **Offset and Scale.** Choose which one dragging changes, and convert what is there.
-- **Layout.** UIListLayout, UIGridLayout, UIPadding, AutomaticSize and size constraints.
-- **Looks.** Gradients, strokes, shadows and glows, and a radius for each corner.
-- **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself.
-- **Images.** Drop in PNG, JPEG or SVG files (an SVG becomes a sharp PNG), import them, or [generate them](#generate-images) with ChatGPT.
+### Design tools, Roblox instances
+
+It has what you expect of a design tool. What you make is a Roblox instance from the start, so there is no handoff and nothing to rebuild.
+
+| You design with | In Roblox it is |
+|---|---|
+| Screens and frames | `ScreenGui`, `Frame` |
+| Automatic layout | `UIListLayout`, `UIGridLayout`, `UIPadding` |
+| Children that fill, frames that fit | `UIFlexItem`, `AutomaticSize` |
+| Anchors, pixels and shares of the parent | `AnchorPoint`, `UDim2` |
+| Gradients, strokes and shadows | `UIGradient`, `UIStroke`, `UIShadow` |
+| Tokens | Attributes of a `StyleSheet` |
+| Styles | `StyleRule` and tags |
+| Components, with overrides | Copies of the instances |
+| Hover and press states, with transitions | `:Hover` and `:Press` style rules |
+| Layouts for each screen size | `StyleQuery` |
+| A prototype you can use | A `LocalScript`, written for you |
+
+There is no pen tool. Draw icons where you like and bring them in: drop an SVG on the canvas, or copy its code and paste it.
+
+### Canvas
 
 <img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
 
-### Projects
+- **Draw.** Pick a frame, text, button, image, text box or scrolling frame, and drag it out.
+- **Move and resize.** Things snap to each other, with guides. Hold ⇧ to keep proportions, ⌥ to resize from the middle, or ⌘ to turn snapping off.
+- **Select.** Click for the outermost element, double-click to go one level in, ⌘-click for the deepest one, or drag around several.
+- **Edit text in place.** Double-click it and type.
+- **Drop images in.** PNG, JPEG or SVG lands where you drop it. Drop one on another image to swap it.
+- **Pan and zoom.** Scroll to pan; pinch or ⌘-scroll to zoom. Every open file has its own tab and keeps its zoom.
 
-![The Files page: two projects with previews of their files, and the files outside any project](docs/projects.jpg)
+| Tool | Key | Action | Key |
+|---|---|---|---|
+| Select | `V` | Duplicate | `⌘D` |
+| Frame | `F` | Put in a frame | `⌘G` |
+| Text | `T` | Make a component | `⌥⌘K` |
+| Button | `B` | Forward, back | `]` `[` |
+| Image | `I` | Nudge, by 10 | arrows, `⇧` arrows |
+| Play | `P` | Zoom to fit, 100% | `⌘0` `⌘1` |
 
-Make a project for each game. It has its own files, its own images and its own Roblox place, and they all open at the same address. **Files**, the first tab, shows them all: drag a file onto a project to move it, and choose a cover for each project. Open files get a tab each, from any project. Two games can also be open in two browser tabs, with an agent at work in each. An agent only changes files of the project it works in.
+On Windows, use Ctrl for ⌘ and Alt for ⌥.
+
+### Layout
+
+- **Lists and grids.** Give any frame a layout, with its direction, alignment, gap and padding. Drag inside it to change the order.
+- **Grow, shrink and wrap.** Children can fill what is left, and frames can fit what is in them.
+- **Offset and Scale.** Pixels or a share of the parent. Choose which one dragging changes, and convert what is there without moving it.
+- **Limits.** Minimum and maximum sizes, aspect ratios, and text that scales within bounds.
+
+### Look
+
+- **Color.** Solid, transparent, or a gradient with up to ten colors.
+- **Corners, strokes and shadows.** A radius for each corner, more than one stroke, and shadows that glow.
+- **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself in the list.
+- **Images.** Fit, crop, tile, tint or 9-slice them. An SVG becomes a sharp PNG, or [generate one](#generate-images) with ChatGPT.
 
 ### Components, styles and tokens
 
@@ -81,9 +123,16 @@ Make a project for each game. It has its own files, its own images and its own R
 
 - **Components.** Change one once, and every instance follows. An instance can still have its own text, picture and colors.
 - **Styles and tokens.** Name a color or a look, use it everywhere, and change it in one place.
-- **Variants.** Give a button its Hover, Press and Selected looks with transitions, and give small or upright screens a layout of their own.
+- **States.** Give a button its Hover, Press and Selected looks, with the time and easing between them.
+- **Variants for screens.** Small or upright screens, or players with a gamepad, can have a layout of their own.
 
 In Studio these are Roblox's own StyleSheet, tags and StyleQueries.
+
+### Projects
+
+![The Files page: two projects with previews of their files, and the files outside any project](docs/projects.jpg)
+
+Make a project for each game. It has its own files, its own images and its own Roblox place, and they all open at the same address. **Files**, the first tab, shows them all: drag a file onto a project to move it, and choose a cover for each project. Open files get a tab each, from any project. Two games can also be open in two browser tabs, with an agent at work in each. An agent only changes files of the project it works in.
 
 ## Your agent
 
@@ -141,7 +190,7 @@ Images count toward your ChatGPT plan's limit. You can use an OpenAI API key ins
 
 ![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad](docs/play.webp)
 
-Choose what a button does: open, close or switch a window, be a tab or a toggle. Sliders work too. Press **Play** and use it, without opening Studio.
+This is the prototype, and it is also what ships. Choose what a button does: open, close or switch a window, be a tab or a toggle. Sliders work too. Press **Play** and use it, without opening Studio.
 
 Windows can fade, scale or slide in, and buttons can have a gamepad shortcut with its hint. It is all exported with its script, and your game's scripts talk to it through attributes. [How that works](docs/guide.md#interactions-in-the-game)
 
