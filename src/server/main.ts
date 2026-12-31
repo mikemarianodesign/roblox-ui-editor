@@ -1,10 +1,12 @@
 // The whole tool, on this computer only: the page, the files, and the fonts and images of the Studio installed here.
 
+import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { createServer as http, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import { content } from './find.ts'
 import { Fonts } from './fonts.ts'
 import { refusal } from './guard.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -19,11 +21,10 @@ import { tools } from './tools.ts'
 import { Work } from './work.ts'
 
 const PORT = Number(process.env.RBXUI_PORT ?? 47620), root = fileURLToPath(new URL('../..', import.meta.url))
-const CONTENT = process.env.RBX_CONTENT ?? '/Applications/RobloxStudio.app/Contents/Resources/content'
-const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs(), fonts = new Fonts(CONTENT)
+const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs(), fonts = new Fonts(content)
 const library = new Library(store.folder, () => page.tell({ type: 'images' })), work = new Work(store, library, settings), sync = new Sync(work)
 store.listen(e => page.tell(e))
-let agentAt = 0
+let agentAt = 0, agentName = ''
 
 /** What the settings show. A key is never sent back, only what it is. */
 async function choices(again = false) {
@@ -34,7 +35,8 @@ async function library_() { void work.recheck().catch(() => {}); const k = await
 
 const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf' }
 function studioFile(url: string, res: ServerResponse) {
-  const [, kind, rest] = /^\/(rbxfonts|rbxcontent)\/(.+)/.exec(url)!, base = join(CONTENT, kind === 'rbxfonts' ? 'fonts' : ''), f = normalize(join(base, rest!)), type = TYPES[extname(f).toLowerCase()]
+  const [, kind, rest] = /^\/(rbxfonts|rbxcontent)\/(.+)/.exec(url)!, from = content(); if (!from) return void res.writeHead(404).end()
+  const base = join(from, kind === 'rbxfonts' ? 'fonts' : ''), f = normalize(join(base, rest!)), type = TYPES[extname(f).toLowerCase()]
   if (!f.startsWith(base + (base.endsWith(sep) ? '' : sep)) && !f.startsWith(normalize(base))) return void res.writeHead(404).end()
   if (!type || f.includes('\0') || !existsSync(f)) return void res.writeHead(404).end()
   res.writeHead(200, { 'content-type': type, 'cache-control': 'max-age=86400' }); createReadStream(f).on('error', () => res.destroy()).pipe(res)
@@ -78,10 +80,14 @@ async function agents(req: IncomingMessage, res: ServerResponse) {
   const no = (code: number, message: string) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }))
   if (req.method !== 'POST') return no(405, 'POST only')
   if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Web, under Settings')
-  agentAt = Date.now()
+  let asked: any; try { asked = await body(req) } catch (e) { return no(400, (e as Error).message) }
+  // Its name comes with the first message of a session.
+  const hello = (Array.isArray(asked) ? asked : [asked]).find(m => m?.method === 'initialize'), was = agentAt; agentAt = Date.now()
+  if (hello) agentName = String(hello.params?.clientInfo?.title ?? hello.params?.clientInfo?.name ?? '').slice(0, 60)
+  if (hello || agentAt - was > 60_000) page.tell({ type: 'agent', name: agentName })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, renamed, () => fonts.list())
   res.on('close', () => { void transport.close(); void mcp.close() })
-  try { await mcp.connect(transport as any); await transport.handleRequest(req, res) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
+  try { await mcp.connect(transport as any); await transport.handleRequest(req, res, asked) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
 }
 async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: ServerResponse) {
   const send = (v: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v)) }
@@ -95,6 +101,7 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
       if (what === 'images') return send(await library_())
       if (what === 'sync') return send(await sync.state(q.get('name') ?? ''))
       if (what === 'settings') return send(await choices())
+      if (what === 'start') return send({ studio: !!content(), system: process.platform, agents: settings.now.agents, agentAt, agentName })
       if (what === 'picture') { const id = q.get('id') ?? '', p = library.get(id); return void res.writeHead(200, { 'content-type': p.ext === 'png' ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' }).end(library.read(id)) }
       if (what === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hello\n\n'); page.join(res, q.has('phone'))
@@ -117,7 +124,17 @@ const server = http((req, res) => {
   if (path === '/' || path === '/index.html') return void res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(readFileSync(join(root, 'index.html')))
   vite.middlewares(req, res)
 })
-server.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. Is it already running? http://localhost:${PORT}` : e); process.exit(1) })
-server.listen(PORT, '127.0.0.1', () => console.log(`Roblox UI Web is at http://localhost:${PORT}\nFiles are in ${store.folder}\nConnect Claude Code: claude mcp add --transport http --scope user roblox-ui-web http://localhost:${PORT}/mcp\nConnect ChatGPT:     codex mcp add roblox-ui-web --url http://localhost:${PORT}/mcp`))
-if (!existsSync(CONTENT)) console.log(`Roblox Studio was not found at ${CONTENT}. Text needs its fonts; set RBX_CONTENT to its content folder.`)
+/** The person's own browser, when they start it by hand (npm start). */
+function show() {
+  const at = `http://localhost:${PORT}`, [run, ...args] = process.platform === 'darwin' ? ['open', at] : process.platform === 'win32' ? ['explorer.exe', at] : ['xdg-open', at]
+  if (process.env.RBXUI_OPEN === '1') spawn(run!, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
+}
+server.on('error', async (e: NodeJS.ErrnoException) => {
+  if (e.code !== 'EADDRINUSE') { console.error(e); process.exit(1) }
+  const mine = await fetch(`http://localhost:${PORT}/api/start`, { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then((v: any) => 'agentAt' in v, () => false)
+  if (mine) { console.log(`It is already running at http://localhost:${PORT}`); show(); setTimeout(() => process.exit(0), 500) }
+  else { console.error(`Another program uses port ${PORT}. Close it, or set RBXUI_PORT to another number.`); process.exit(1) }
+})
+server.listen(PORT, '127.0.0.1', () => { show(); console.log(`Roblox UI Web is at http://localhost:${PORT}\nFiles are in ${store.folder}\nConnect Claude Code: claude mcp add --transport http --scope user roblox-ui-web http://localhost:${PORT}/mcp\nConnect ChatGPT:     codex mcp add roblox-ui-web --url http://localhost:${PORT}/mcp`) })
+if (!content()) console.log('Roblox Studio was not found on this computer. Text and built-in images need it: install it from https://create.roblox.com, or set RBX_CONTENT to its content folder.')
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { store.flush(); stopAll(); process.exit(0) })

@@ -12,18 +12,18 @@ const MOST = 60e6
 const type = (b: Buffer) => { const m = b.subarray(0, 4).toString('latin1'); return m === 'OTTO' ? 'font/otf' : m === '\0\x01\0\0' || m === 'true' ? 'font/ttf' : /^\s*\{/.test(b.subarray(0, 40).toString()) ? 'application/json' : null }
 
 export class Fonts {
-  private coming = new Map<string, Promise<Buffer>>(); private content: string; private had: Family[] | null = null
-  constructor(content: string) { this.content = content }
+  private coming = new Map<string, Promise<Buffer>>(); private content: () => string | null; private had: { from: string | null; all: Family[] } | null = null
+  constructor(content: () => string | null) { this.content = content }
 
   /** Every family there is: Studio's, then the Creator Store's. */
   list(): Family[] {
-    if (this.had) return this.had
-    const dir = join(this.content, 'fonts', 'families'), all = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'NotoSansCJKFallback.json') : []
+    const from = this.content(); if (this.had && this.had.from === from) return this.had.all
+    const dir = join(from ?? '', 'fonts', 'families'), all = from && existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'NotoSansCJKFallback.json') : []
     const studio = all.map(f => {
       const d = JSON.parse(readFileSync(join(dir, f), 'utf8')), family = f.slice(0, -5), faces = d.faces as { weight: number; style: string }[]
       return { family, name: family.startsWith('Legacy') ? family.replace('Legacy', 'Legacy ') : d.name ?? family, weights: [...new Set(faces.filter(x => x.style === 'normal').map(x => x.weight))].sort((a, b) => a - b), italic: faces.some(x => x.style === 'italic'), kind: kindOf(family), from: 'Studio' } satisfies Family
     }).sort((a, b) => a.name.localeCompare(b.name))
-    return this.had = [...studio, ...storeFamilies()]
+    this.had = { from, all: [...studio, ...storeFamilies()] }; return this.had.all
   }
 
   /** A family's list of faces, or a face's file, by its asset id. Only the id is sent, without a key. */

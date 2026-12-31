@@ -1,0 +1,93 @@
+# Guide
+
+Everything the editor does. To start it, see the [README](../README.md).
+
+## The editor
+
+- **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click the deepest.
+- **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
+- **Devices:** nine screens, with their safe areas and Roblox's top bar.
+- **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
+- **Play's canvas:** the canvas around the device changes color while Play is on. Set the color in Settings; it is kept in the browser.
+- **Collapsing menus:** Collapse into menu button (Properties, on a group of buttons) puts it behind a menu button on narrow screens. It closes on a pick, on a tap elsewhere or on B, and starts over when the device turns.
+- **Gamepad shortcuts:** a button can have one (Y, X, B, bumpers, triggers, sticks), with a hint that shows only while a gamepad is used. A popup takes the shortcuts while it is open, and B closes it. In Play with Gamepad: X, Y, Q (L1), E (R1), Z (L2), C (R2).
+- **Input:** the list next to the device says what the player uses, as `UserInputService.PreferredInput` has it: Touch on phones and tablets, Gamepad on a console, Keyboard & mouse on computers, or another choice. Touch draws Roblox's thumbstick and jump button where a phone or tablet has them; in Play they take touches as they do in Roblox. With Gamepad, Play goes from button to button with a gamepad, or with the arrow keys, Return (A), Backspace (B) and `\` (View). A style query can go by PreferredInput, for key hints or bigger buttons.
+- **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
+- **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
+- **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
+- **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
+- **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Roblox images can't be changed, so new art gets a new id.
+
+## Sync
+
+**Sync**, at the top, sends the file to Studio or Roblox without exporting it.
+
+- **Open Studio place:** *Send to Studio* puts the screens in StarterGui of a place that is open in Studio on this computer. It goes through the MCP program that comes with Studio, so there is no plugin and no key. The place is not saved, and one undo in Studio takes a send back. When the panel opens, and on *Check again*, it lists what was changed by hand in Studio since the last send, with a checkbox for each; *Bring in* takes those into the file as one undo step. Sending over changes that were not brought in asks first.
+- **Place:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
+- **Packages:** each screen becomes a package, and a new version of it when it changes. Insert it once in Studio; with AutoUpdate on, copies you have not changed update when the place is opened there.
+
+A sync makes the screen anew, so properties changed in Studio go back to what the file says. What you add there stays: scripts, sounds, extra elements, attributes and tags, also when the element they are on was renamed or moved in the editor. It stops and asks before anything would be lost, before it replaces a screen that did not come from the file, and when Roblox has an older place than the last sync left. An object value that points at an element has to be set again.
+
+The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. Where a file goes is kept in `Sync.json` next to your files, so a duplicate starts with no place and no packages.
+
+If no open place is found, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
+
+## Agents
+
+Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
+
+```bash
+claude mcp add --transport http --scope user roblox-ui-web http://localhost:47620/mcp
+codex mcp add roblox-ui-web --url http://localhost:47620/mcp
+```
+
+The second one is for ChatGPT, through Codex. The ChatGPT website can't reach tools on your computer. Codex asks before each kind of edit unless you allow the tools.
+
+Every `apply_edits` call is one undo step. Screenshots come with a list of what is wrong: text that doesn't fit or runs into something, things cut off, under a notch or under Roblox's buttons, and buttons too small to tap.
+
+Settings (the gear) holds the rest:
+- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading or syncing unless you turn that off, and can't publish.
+- **Image generation:** ChatGPT through Codex, or an OpenAI API key.
+
+Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, and never sent to the page or to an agent.
+
+
+## Fonts
+
+The font picker has Studio's own families and the ones of the Creator Store (87 more; 5 are Studio's too), each drawn in itself. Store fonts, and weights that Studio itself downloads, come from Roblox by their asset id, without a key, and are then kept on this computer (`~/Library/Caches/Roblox UI Web/Fonts` on a Mac). Those above 1.5 MB show their size and are only downloaded when picked. In a file, and in Studio, a store font is `rbxassetid://<id>`: nothing has to be uploaded. Offline, a weight that is on disk stands in for one that is not. `node scripts/store-fonts.ts` gets the list again, from an address that Roblox does not document. Every store font but the 9 biggest was measured against Studio: text is within 0.6% of its width.
+
+## Interactions in the game
+
+The game's own scripts use attributes, and never have to change `Interactions`:
+
+    shop:SetAttribute("Open", true)          -- a window or a tab's page, with its animation
+    track:GetAttribute("Value")              -- a slider (number) or a toggle (true or false)
+    track:GetAttributeChangedSignal("Value"):Connect(save)
+    buy.Activated:Connect(purchase)          -- a click or tap
+    buy.Shortcut.Action.Pressed:Connect(purchase) -- its gamepad shortcut, an InputAction
+
+Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
+
+## Changes made in Studio
+
+What comes back: properties, text, images, names, parents, added and deleted elements, corner radii, style tags, tokens, the properties and transitions of styles and variants, and query sizes. A change to part of a component's instance becomes an override on that instance; a change to a rule every instance shares goes to the component. What was changed on both sides is marked, and only taken if you check it. What can't come back is listed with why: names, parents and deletions inside an instance, selectors, new or deleted style rules, and edits to the generated `Interactions` script.
+
+What was sent is kept in `Sent`, next to your files (the last 40 of each file), and `src/core/studio.ts` compares it with what Studio has. Syncing to a place on Roblox keeps it too, so changes made in Studio after that can be brought in once the place is open. That sync does not look for them itself: it still replaces changed properties without asking.
+
+Measured in Studio, Dec 30 2026: a script run over MCP is one undo step; its answer is cut at 100,000 characters, so longer ones come in parts; a property at its class default reads as not set, whatever a style gives it.
+
+## Center AnchorPoint
+
+An element that gets its first `:Hover` or `:Press` state, by itself or from a style, gets AnchorPoint 0.5, 0.5 and a Position that keeps it where it is (`src/core/anchor.ts`). Not if the same edit sets its AnchorPoint, or if its size depends on the screen or its content (AutomaticSize, UIAspectRatioConstraint, UISizeConstraint). Setting it to something else afterwards stays.
+
+A button's own UIScale on `:Press` also shrinks where it can be tapped, and a tap near the edge is lost (measured in Studio, Dec 30 2026: `Activated` does not fire). So the agent guide puts the shrink, and the looks, on a `Face` inside a button of a fixed size.
+
+## When Studio is not found
+
+Text and built-in images come from Studio's content folder. It is looked for here, in this order:
+
+- `RBX_CONTENT`, if it is set: the path of a content folder
+- Mac: `RobloxStudio.app` in `/Applications`, then in `~/Applications`
+- Windows: the newest folder with Studio in `%LOCALAPPDATA%\Roblox\Versions`, then in Program Files
+
+Other settings of the server: `RBXUI_PORT` (47620), `RBXUI_FILES` (the folder for your files), `RBXUI_OPEN=0` (`npm start` does not open the browser) and `RBXUI_STUDIO_MCP` (the program that connects to an open Studio).

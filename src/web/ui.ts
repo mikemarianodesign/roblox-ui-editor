@@ -47,6 +47,11 @@ function showBusy() {
 /** Run something that may fail, and say so if it does. */
 export const attempt = async (f: () => unknown) => { try { await f() } catch (e) { toast((e as Error).message) } }
 
+/** A command to copy. */
+export const copyRow = (what: string, code: string) => el('div', { className: 'code' }, ...(what ? [el('small', { textContent: what })] : []), el('code', { textContent: code }), button('Copy', 'content_copy', () => attempt(async () => { await navigator.clipboard.writeText(code); toast('Copied') })))
+/** The toast may be in a dialog that closes. */
+export const putToastBack = (d: HTMLElement) => { if (d.contains($('toast'))) $('stage').append($('toast')) }
+
 function modal(build: (d: HTMLDialogElement, done: (v: string | null) => void) => void): Promise<string | null> {
   return new Promise(resolve => {
     const d = el('dialog')

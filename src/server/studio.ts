@@ -2,14 +2,11 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { connector } from './find.ts'
 
 export interface Open { id: string; name: string; place?: string; playing: boolean }
 export interface Studios { list(): Promise<Open[]>; /** Runs Luau in the edit view, and gives back the text it returns. */ run(id: string, code: string): Promise<string> }
 
-const HOMES = ['/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP', join(homedir(), 'Applications/RobloxStudio.app/Contents/MacOS/StudioMCP')]
 const wait = (ms: number) => new Promise(ok => setTimeout(ok, ms))
 /** Said while the program is still finding the Studios that are open. */
 const EARLY = /not found|no .*studio|not connected|no active/i
@@ -19,8 +16,8 @@ export class Helper implements Studios {
   private seen = 0
   private connect(): Promise<Client> {
     if (this.client) return this.client
-    const command = process.env.RBXUI_STUDIO_MCP ?? HOMES.find(existsSync); if (!command) return Promise.reject(new Error('Roblox Studio is not on this computer, or is too old to connect to'))
-    const c = new Client({ name: 'roblox-ui-web', version: '0.1.0' }), pipe = new StdioClientTransport({ command, stderr: 'ignore' }), p = c.connect(pipe).then(() => c)
+    const program = connector(); if (!program) return Promise.reject(new Error('Roblox Studio is not on this computer, or is too old to connect to'))
+    const c = new Client({ name: 'roblox-ui-web', version: '0.1.0' }), pipe = new StdioClientTransport({ ...program, stderr: 'ignore' }), p = c.connect(pipe).then(() => c)
     // It does not stop by itself when this does.
     const stop = () => { try { if (pipe.pid) process.kill(pipe.pid) } catch { /* it had stopped */ } }; process.once('exit', stop)
     this.client = p; this.seen = 0; const gone = () => { process.off('exit', stop); if (this.client === p) delete this.client }; c.onclose = gone; p.catch(gone); return p

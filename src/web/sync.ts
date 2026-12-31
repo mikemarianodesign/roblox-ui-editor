@@ -9,6 +9,7 @@ import type { Open } from '../server/studio.ts'
 import { ready } from './images.ts'
 import { settings } from './settings.ts'
 import { app, ask, settled } from './state.ts'
+import { tick } from './steps.ts'
 import { $, ago, attempt, button, el, toast } from './ui.ts'
 
 const some = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
@@ -75,7 +76,7 @@ export async function sync() {
     const name = here()!.name; let trouble = null as (Trouble & { changes: Change[]; unknown: string[] }) | null
     const go = (anyway: boolean) => run('Sending to Studio…', async () => {
       const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
-      trouble = null; localStorage.setItem(`rbxui.studio.${file}`, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
+      trouble = null; tick('studio'); localStorage.setItem(`rbxui.studio.${file}`, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
       // Not read again: that would put a step of its own before this one in Studio's undo.
       look = { studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }; paint()
     })
@@ -96,7 +97,7 @@ export async function sync() {
     const there = look?.screens.filter(s => s.there).length ?? 0, lost = look?.screens.filter(s => s.unknown).map(s => s.name) ?? []
     const state = !look ? '' : c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send. Nothing was changed in Studio.' : 'Not sent yet.'
     live.replaceChildren(el('h3', { textContent: 'Open Studio place' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place that is open in Studio on this computer, and brings back what you change there. No plugin needed. The place is not saved, and one undo in Studio takes a send back.' }),
-      ...(!studios.length ? [el('p', { className: 'note', textContent: 'No place is open in Studio.' })] : [studios.length > 1 ? el('label', { className: 'stack' }, 'Place', pick) : el('p', { className: 'note', textContent: `“${at!.name}”` })]),
+      ...(!studios.length ? [el('p', { className: 'note', textContent: 'No place is open in Studio. If one is, turn the connection on in Studio: Assistant, then … > Manage MCP Servers > Enable Studio as MCP server.' })] : [studios.length > 1 ? el('label', { className: 'stack' }, 'Place', pick) : el('p', { className: 'note', textContent: `“${at!.name}”` })]),
       ...(at?.playing ? [el('p', { className: 'note', textContent: 'It is playing. Stop the playtest first.' })] : []), ...(state ? [el('p', { className: look!.same ? 'note good' : 'note', textContent: state })] : []),
       ...(c.length ? [el('div', { className: 'changes' }, ...c.map(row))] : []),
       el('div', { className: 'bar' }, ...(can.length ? [take] : []), act('Send to Studio', '', () => void send(), !can.length, !at || at.playing), act('Check again', 'sync', () => void check())))

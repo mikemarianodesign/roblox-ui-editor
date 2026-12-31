@@ -9,7 +9,7 @@ import { Fonts } from '../src/server/fonts.ts'
 import { scenes } from '../spike/scenes.ts'
 
 const CONTENT = '/Applications/RobloxStudio.app/Contents/Resources/content'
-const fonts = new Fonts(CONTENT)
+const fonts = new Fonts(() => CONTENT)
 const real = JSON.parse(readFileSync('spike/out/studio.json', 'utf8')), [w, h] = real.viewport
 rmSync('spike/out/error.txt', { force: true })
 let finish!: () => void

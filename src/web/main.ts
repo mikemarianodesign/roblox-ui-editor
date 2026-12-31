@@ -6,7 +6,7 @@ import { inputOf, type Input } from '../core/input.ts'
 import { isGui, type Node } from '../core/model.ts'
 import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
-import { shopScene } from '../../spike/scenes.ts'
+import { STARTERS } from '../core/starters.ts'
 import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
@@ -14,11 +14,13 @@ import { bounds, camera, dropComponent, editText, nudge, padKey, playing, ready,
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
 import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
-import { settings } from './settings.ts'
+import { setHelp, settings } from './settings.ts'
 import { approveSync, sync } from './sync.ts'
+import { beginSteps, showSteps, tick } from './steps.ts'
+import { about, agentHere, agents, welcome } from './welcome.ts'
 import { LOCAL, resolved } from '../core/images.ts'
 import { keys, setIcon } from './icons.ts'
-import { $, ago, ask as prompt, attempt, confirm, menu, toast } from './ui.ts'
+import { $, ago, ask as prompt, attempt, button, confirm, menu, toast } from './ui.ts'
 
 // MARK: files
 
@@ -38,15 +40,10 @@ watch(() => {
 })
 files.onchange = () => attempt(() => open(files.value))
 const start = async (name: string, doc?: object) => { await settled(); await opened(ask('create', { name, doc })); zoomTo('fit') }
-/** The shop the preview was tested with, at a size that fits a phone. */
-function example() {
-  const s = structuredClone(shopScene); s.props = { ZIndexBehavior: 'Sibling', ResetOnSpawn: false }
-  s.children![0]!.children!.find(c => c.name === 'Window')!.children!.unshift({ class: 'UIScale', props: { Scale: 0.75 } })
-  return { version: 1, screens: [s] }
-}
 $('new').onclick = () => menu($('new'), [
   ['note_add', 'Empty file', () => attempt(() => start('Untitled'))],
-  ['category', 'Example: hat shop', () => attempt(() => start('Hat shop', example()))],
+  null,
+  ...STARTERS.map(x => ['category', `Example: ${x.name}`, () => attempt(() => start(x.name, x.doc()))] as [string, string, () => void]),
 ])
 $('filemenu').onclick = () => menu($('filemenu'), [
   // These have no room of their own on a small screen.
@@ -60,6 +57,8 @@ $('filemenu').onclick = () => menu($('filemenu'), [
     await attempt(async () => { await settled(); await ask('trash', { name: app.name }); await list(); const next = listed[0]; await (next ? open(next.name) : start('Untitled')) })
   }, true],
 ])
+
+setHelp(() => [button('Welcome screen', '', () => void welcome(start)), button('First steps', '', () => showSteps(true))])
 
 // MARK: device, zoom, tools
 
@@ -193,19 +192,28 @@ setOnOther(m => {
   if (m.type === 'job') void work(m).then(value => ask('answer', { id: m.id, value }), e => ask('answer', { id: m.id, error: (e as Error).message })).catch(() => {})
   else if (m.type === 'drop') jobs.get(m.id)?.abort()
   else if (m.type === 'say') toast(m.text)
+  else if (m.type === 'agent') { tick('agent'); agentHere(m.name) }
   else if (m.type === 'images') void loadImages().then(refresh, () => {})
-  else if (m.type === 'open' && m.name !== app.name) void attempt(async () => { await list(); await open(m.name); zoomTo('fit') })
+  else if (m.type === 'open' && m.name !== app.name) void attempt(async () => { await list(); await open(m.name); zoomTo('fit'); for (const d of document.querySelectorAll<HTMLDialogElement>('dialog:is(.welcome, .agents)')) d.close() })
 })
 
 // MARK: begin
 
 setOnFiles(() => void list().catch(() => {}))
+beginSteps({
+  change: () => toast('Click something on the canvas, then drag it or change it under Properties'),
+  play: () => { if (!playing()) play() }, agent: agents, studio: () => void sync(),
+})
 async function begin() {
   await list(); connect(); void loadImages().then(refresh, () => {})
+  const here = await about(); if (here.agentAt) tick('agent')
   // The page still works without Studio's fonts, but says why its text is missing.
-  await Promise.all([ready().catch(e => toast(`Text can't be shown: ${e.message}`, true)), loadFonts()])
+  await Promise.all([ready().catch(e => { if (here.studio) toast(`Text can't be shown: ${e.message}`, true) }), loadFonts()])
   const want = new URLSearchParams(location.search).get('file') ?? localStorage.getItem('rbxui.file'), have = listed.find(f => f.name === want) ?? listed[0]
-  if (have) await open(have.name).catch(async e => { toast(e.message); const other = listed.find(f => f !== have); await (other ? open(other.name) : start('Untitled')) }); else await start('Untitled')
+  if (have) await open(have.name).catch(async e => { toast(e.message); const other = listed.find(f => f !== have); await (other ? open(other.name) : start('Untitled')) })
   $('boot').remove(); zoomTo('fit')
+  // Someone new. An agent may have made a file meanwhile.
+  if (!have) { await welcome(start); if (!app.name) await start('Untitled'); showSteps(true) }
+  else if (!here.studio) { toast('Roblox Studio was not found, so text can’t be shown'); await welcome(start) }
 }
 begin().catch(e => { $('boot').textContent = (e as Error).message })

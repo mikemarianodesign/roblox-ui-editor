@@ -28,7 +28,7 @@ test('a font is downloaded once and kept; what is not a font is not', async () =
   const s = createServer((q, r) => { asked++; q.url!.endsWith('=7') ? r.end(Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(20)])) : q.url!.endsWith('=8') ? r.end('<html>') : (r.statusCode = 404, r.end()) }); await new Promise<void>(o => s.listen(0, '127.0.0.1', o))
   process.env.RBXUI_FONTS = dir; process.env.RBXUI_ASSETS = `http://127.0.0.1:${(s.address() as any).port}/?id=`
   try {
-    const { Fonts } = await import('../src/server/fonts.ts'), f = new Fonts('/nowhere')
+    const { Fonts } = await import('../src/server/fonts.ts'), f = new Fonts(() => null)
     const [a, b] = await Promise.all([f.asset('7'), f.asset('7')]); assert.equal(a.type, 'font/ttf'); assert.equal(b.data.length, 24); await f.asset('7'); assert.equal(asked, 1); assert.deepEqual(readdirSync(dir), ['7'])
     await assert.rejects(f.asset('8'), /not a font/); await assert.rejects(f.asset('9'), /404/); await assert.rejects(f.asset('../7'), /Not an asset/); assert.deepEqual(readdirSync(dir), ['7'])
     const before = asked; assert.equal(JSON.parse((await f.asset(poppins.slice(13))).data.toString()).name, 'Poppins'); assert.equal(asked, before)
