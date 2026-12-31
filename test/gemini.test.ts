@@ -34,6 +34,7 @@ test('Gemini makes an image, and its errors say what to do', async t => {
 
   answer = [400, { error: { message: 'API key not valid. Please pass a valid API key.' } }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /turned the key down/)
   answer = [429, { error: { message: 'You exceeded your current quota' } }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /limit for this key.*billing/)
+  answer = [429, { error: { message: 'Rate limit exceeded (limit: 0 requests per day on Free Tier)' } }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /free tier, which makes no images/)
   answer = [200, { steps: [{ type: 'model_output', content: [{ type: 'text', text: 'I can’t make that' }] }] }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /no image: I can’t make that/)
 })
 
