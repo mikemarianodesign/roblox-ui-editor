@@ -3,6 +3,7 @@
 import { painted, TOPBAR, type Area, type Box } from './layout.ts'
 import type { Device } from './devices.ts'
 import type { Insets } from './layout.ts'
+import { trouble, type Input } from './input.ts'
 import { malformed } from './rich.ts'
 import { get, isImage, isText, prop } from './model.ts'
 
@@ -14,7 +15,7 @@ interface Drawn { b: Box; a: Area; at: number }
 /** Text smaller than this is hard to read there: a big screen is looked at from further away. */
 const readable = (kind: Device['kind'], h: number) => kind === 'Console' ? 20 : kind === 'Computer' ? Math.max(11, Math.round(h * 0.014)) : 10
 
-export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: number; insets: Insets }, size: (image: string) => { w: number; h: number } | undefined): string[] {
+export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: number; insets: Insets; input?: Input }, size: (image: string) => { w: number; h: number } | undefined): string[] {
   const has = (v: string) => !!size(v), words_: Drawn[] = [], images: Drawn[] = [], covers: Area[] = []
   const out: string[] = [], i = d.insets, touch = d.kind === 'Phone' || d.kind === 'Tablet'
   const safe = { x: i.left, y: i.top, w: d.w - i.left - i.right, h: d.h - i.top - i.bottom }, open = { ...safe, y: safe.y + TOPBAR.height, h: safe.h - TOPBAR.height }, roblox = { x: i.left, y: i.top, w: TOPBAR.buttons, h: TOPBAR.height }
@@ -60,6 +61,7 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
     for (const c of painted(b)) walk(c, next, scrolled || n.class === 'ScrollingFrame', turned)
   }
   for (const r of roots) walk(r, { x: 0, y: 0, w: d.w, h: d.h }, false, false)
+  if (d.input) out.push(...trouble(roots, d, d.input))
   return out
 }
 /** Not wrong, but easy to miss: what a list has further down. */

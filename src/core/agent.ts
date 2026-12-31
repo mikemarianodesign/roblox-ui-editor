@@ -24,7 +24,7 @@ export type Said =
   | { op: 'component'; id: string; name: string }
   | { op: 'detach'; id: string }
   | { op: 'token'; name: string; kind?: TokenKind; value?: Value; rename?: string; remove?: boolean; /** Whatever has this value now takes the token. */ link?: boolean }
-  | { op: 'query'; name: string; MinSize?: [number, number] | null; MaxSize?: [number, number] | null; rename?: string; remove?: boolean }
+  | { op: 'query'; name: string; MinSize?: [number, number] | null; MaxSize?: [number, number] | null; PreferredInput?: string | null; rename?: string; remove?: boolean }
 
 const HOW: Partial<Record<Kind, string>> = { UDim: '[scale, offset]', UDim2: '[xScale, xOffset, yScale, yOffset]', Vector2: '[x, y]', Color3: '"#rrggbb"', Rect: '[left, top, right, bottom]', Font: '{"family":"BuilderSans","weight":700}', ColorSequence: '[[0,"#rrggbb"],[1,"#rrggbb"]]', NumberSequence: '[[0,0],[1,1]]' }
 export const howTo = (k: Kind) => HOW[k] ?? k
@@ -200,7 +200,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
       else if (s.op === 'component') { const n = find(d, s.id), id = newId(); real(d, n); run(componentize(d, n.id!, s.name, id)); made.push({ id, name: s.name }) }
       else if (s.op === 'detach') run(detach(d, real(d, find(d, s.id)).node.id!))
       else if (s.op === 'token') run([{ op: 'token', name: s.name, to: s.remove ? null : { ...(s.kind ? { kind: s.kind } : {}), ...(s.value !== undefined ? { value: fonted(s.value) } : {}), ...(s.rename ? { name: s.rename } : {}) } }]), s.link && run(linked(d, d.tokens!.find(t => t.name === (s.rename ?? s.name))!))
-      else if (s.op === 'query') run([{ op: 'query', name: s.name, to: s.remove ? null : { ...(s.MinSize !== undefined ? { MinSize: s.MinSize } : {}), ...(s.MaxSize !== undefined ? { MaxSize: s.MaxSize && [s.MaxSize[0] || NO_MAX, s.MaxSize[1] || NO_MAX] } : {}), ...(s.rename ? { name: s.rename } : {}) } }])
+      else if (s.op === 'query') run([{ op: 'query', name: s.name, to: s.remove ? null : { ...(s.MinSize !== undefined ? { MinSize: s.MinSize } : {}), ...(s.MaxSize !== undefined ? { MaxSize: s.MaxSize && [s.MaxSize[0] || NO_MAX, s.MaxSize[1] || NO_MAX] } : {}), ...(s.PreferredInput !== undefined ? { PreferredInput: s.PreferredInput } : {}), ...(s.rename ? { name: s.rename } : {}) } }])
       else throw new Error(`${JSON.stringify((s as any).op)} is not an op`)
     } catch (e) { throw fail(e, i, s.op) }
   })
@@ -245,7 +245,7 @@ export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
 /** A whole file: what is shared first, then the screens. */
 export function describe(doc: Doc, depth?: number): string {
   const part = (title: string, body: string) => body ? `${title}\n${body}\n` : ''
-  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value, asSaid)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}`).join('\n'))
+  return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value, asSaid)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}${q.PreferredInput ? ` PreferredInput ${q.PreferredInput}` : ''}`).join('\n'))
     + part('Styles', outline(doc.styles ?? [], undefined, doc)) + part('Components', outline(doc.components ?? [], undefined, doc)) + (doc.styles || doc.components || doc.tokens || doc.queries ? 'Screens\n' : '') + (outline(doc.screens, depth, doc) || '(empty: add a ScreenGui)')
 }
 export { TOKEN_KINDS }

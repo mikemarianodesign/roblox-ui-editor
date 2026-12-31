@@ -2,9 +2,10 @@
 
 import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
-import { resolve, staged, STAGE, type Look } from '../core/resolve.ts'
-import { Player } from '../core/live.ts'
+import { resolve, staged, STAGE, type Look, type View } from '../core/resolve.ts'
+import { Player, shows } from '../core/live.ts'
 import { get, isButton, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { inputOf, overControls, popups, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
 import { review, scrolls } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
@@ -28,7 +29,7 @@ const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotati
 function place() {
   ({ roots, seen } = laid(play ? play.trees : screens(), view()))
 }
-function laid(screens: Node[], v: ReturnType<typeof view>) {
+function laid(screens: Node[], v: View) {
   const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))
   const walk = (b: Box, pm: DOMMatrix, clip: Area | null) => {
     const m = b.node.class === 'ScreenGui' ? pm : turned(b, pm); seen.set(b.node.id!, { box: b, m, pm, clip })
@@ -106,11 +107,15 @@ function paint() {
   c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h)
   c.fillStyle = '#74879b'; c.fill(); c.clip()
   world(c, v)
-  draw(c, roots, images)
+  const pad = !app.component && v.input === 'Touch' && (app.safe || play)
+  draw(c, pad ? roots.filter(r => !overControls(r.node)) : roots, images)
+  if (pad) { controls(c, v, play?.stick, play?.jump); draw(c, roots.filter(r => overControls(r.node)), images) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(c, s, z)
-  if (app.safe && !app.component) safe(c, z, view())
+  if (app.safe && !app.component) safe(c, z, v)
+  const chosen_ = gamepad() && play?.pad.at && seen.get(play.pad.at); if (chosen_) ring(c, chosen_)
   c.restore()
   marks()
+  if (play) { if (gamepad()) follows(play); else play.pad.at = null }
   if (more) again()
 }
 /** Something like a game behind it. */
@@ -121,6 +126,38 @@ function blank(c: CanvasRenderingContext2D, s: Seen, z: number) {
   c.fillStyle = '#ffffff1f'; c.strokeStyle = '#ffffff99'; c.lineWidth = 1 / z; c.setLineDash([4 / z, 4 / z]); c.fillRect(b.x, b.y, b.w, b.h); c.strokeRect(b.x, b.y, b.w, b.h)
   c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x + b.w, b.y + b.h); c.moveTo(b.x + b.w, b.y); c.lineTo(b.x, b.y + b.h); c.globalAlpha = 0.4; c.stroke(); c.restore()
 }
+const SHEET = 'rbxasset://textures/ui/Input/TouchControlsSheetV2.png', RING = 'rbxasset://textures/ui/SelectionBox@2x.png'
+/** Roblox's own art, which only a computer with Studio has. Without it, plain shapes do. */
+const art = (v: string) => { const have = images.get(v); if (have) return have; if (!coming.has(v)) coming.set(v, new Promise<void>(ok => { const i = new Image(); i.onload = () => { images.set(v, i); refresh(); ok() }; i.onerror = () => ok(); i.src = imageUrl(v)! })); return null }
+const loadArt = () => { art(SHEET); art(RING); return Promise.all([coming.get(SHEET), coming.get(RING)]) }
+/** A finger that moves the character, from where it came down to where it is. */
+interface Stick { from: P; to: P; big: boolean }
+let black: HTMLCanvasElement | null = null
+/** The thumbstick and the jump button. After the first touch, Roblox shows the thumbstick only under the finger. */
+function controls(c: CanvasRenderingContext2D, v: ReturnType<typeof view>, stick?: Stick | null | false, jump = false) {
+  const t = touchControls(v), sheet = art(SHEET), dot = (p: P, d: number, a: number, color: string) => { c.globalAlpha = a; c.fillStyle = color; c.beginPath(); c.arc(p.x, p.y, d / 2, 0, 7); c.fill(); c.globalAlpha = 1 }
+  c.save(); c.imageSmoothingQuality = 'high'
+  if (sheet) c.drawImage(sheet, jump ? 146 : 1, 146, 144, 144, t.jump.x, t.jump.y, t.jump.w, t.jump.h)
+  else { dot({ x: t.jump.x + t.jump.w / 2, y: t.jump.y + t.jump.h / 2 }, t.jump.w, jump ? 0.5 : 0.3, '#fff') }
+  if (stick === undefined) {
+    if (sheet) {
+      if (!black) { black = document.createElement('canvas'); black.width = black.height = 144; const x = black.getContext('2d')!; x.drawImage(sheet, 1, 1, 144, 144, 0, 0, 144, 144); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#000'; x.fillRect(0, 0, 144, 144) }
+      c.drawImage(black, t.ring.x, t.ring.y, t.ring.w, t.ring.h); c.drawImage(sheet, 1, 1, 144, 144, t.knob.x, t.knob.y, t.knob.w, t.knob.h)
+    } else { const p = { x: t.knob.x + t.knob.w / 2, y: t.knob.y + t.knob.h / 2 }; dot(p, t.ring.w, 0.3, '#000'); dot(p, t.knob.w, 0.6, '#fff') }
+  } else if (stick) {
+    const dx = stick.to.x - stick.from.x, dy = stick.to.y - stick.from.y; for (const [i, a] of [0.25, 0.4, 0.55, 0.7].entries()) dot({ x: stick.from.x + dx * i / 4, y: stick.from.y + dy * i / 4 }, t.knob.w * (0.3 + i * 0.05), a, '#fff')
+    dot(stick.to, t.knob.w, 0.8, '#000')
+  }
+  c.restore()
+}
+/** Roblox's ring around what a gamepad has selected, 9-sliced. */
+function ring(c: CanvasRenderingContext2D, s: Seen) {
+  const b = s.box, i = art(RING), o = 13, x = b.x - o, y = b.y - o, w = b.w + o * 2, h = b.h + o * 2; c.save(); c.transform(s.m.a, s.m.b, s.m.c, s.m.d, s.m.e, s.m.f)
+  if (i) { const e = RING_EDGE, W = i.width, H = i.height, k = Math.min(e / 2, w / 2, h / 2), sx = [0, e, W - e, W], sy = [0, e, H - e, H], tx = [x, x + k, x + w - k, x + w], ty = [y, y + k, y + h - k, y + h]; for (let a = 0; a < 3; a++) for (let q = 0; q < 3; q++) if (a !== 1 || q !== 1) c.drawImage(i, sx[a]!, sy[q]!, sx[a + 1]! - sx[a]!, sy[q + 1]! - sy[q]!, tx[a]!, ty[q]!, tx[a + 1]! - tx[a]!, ty[q + 1]! - ty[q]!) }
+  else { c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.roundRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 6); c.stroke() }
+  c.restore()
+}
+const RING_EDGE = 48
 /** What the device and Roblox keep for themselves. */
 function safe(c: CanvasRenderingContext2D, z: number, { w, h, insets: i }: ReturnType<typeof view>) {
   c.save(); c.fillStyle = '#ff5fa21c'; c.beginPath(); c.rect(0, 0, w, h); c.rect(i.left, i.top, w - i.left - i.right, h - i.top - i.bottom); c.fill('evenodd')
@@ -298,16 +335,16 @@ function turning(e: PointerEvent) {
 
 // MARK: playing it
 
-interface Play { player: Player; trees: Node[]; file: string; hover: string | null; press: string | null }
+interface Play { player: Player; trees: Node[]; file: string; hover: string | null; press: string | null; pad: Selection; /** Undefined until a finger has moved the character; null when none does. */ stick?: Stick | null; jump: boolean }
 let play: Play | null = null, due = false
 export const playing = () => !!play
 const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; if (play) paint() }) }
 /** On these there is no pointer, so nothing hovers, and a drag scrolls. */
-const touch = () => app.device.kind === 'Phone' || app.device.kind === 'Tablet'
+const touch = () => view().input === 'Touch', gamepad = () => view().input === 'Gamepad'
 export function start() {
-  const p: Play = { player: new Player(live => resolve(app.component ? staged(app.doc, app.component) : app.doc, view(), p.press ? { state: 'Press', on: new Set([p.press]) } : { state: 'Hover', on: new Set(p.hover ? [p.hover] : []) }, live)), trees: [], file: app.name, hover: null, press: null }
+  const p: Play = { player: new Player(live => resolve(app.component ? staged(app.doc, app.component) : app.doc, view(), p.press ? { state: 'Press', on: new Set([p.press]) } : { state: 'Hover', on: new Set(gamepad() ? p.pad.at ? [p.pad.at] : [] : p.hover ? [p.hover] : []) }, live)), trees: [], file: app.name, hover: null, press: null, pad: new Selection(), jump: false }
   if (!words.hidden) words.blur()
-  useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh()
+  useTool(null); play = p; hover = null; document.body.classList.add('playing'); refresh(); poll()
 }
 export function stop() { if (!play) return; play = null; stage.style.cursor = ''; document.body.classList.remove('playing'); refresh() }
 /** What takes a press here, with what it is in: a button, or anything else that is Active. */
@@ -326,14 +363,60 @@ const slider = (p: P) => { const n = under(p)?.at(-1)?.node; if (!n) return null
 const scroller = (p: P) => under(p)?.findLast(b => b.node.class === 'ScrollingFrame' && b.canvas && (b.canvas.h > b.h + 0.5 || b.canvas.w > b.w + 0.5))
 function roll(b: Box, dx: number, dy: number) { const now = seen.get(b.node.id!)?.box, c = now?.canvas; if (!play || !now || !c) return; play.player.live.scroll.set(b.node.id!, [Math.max(0, Math.min(c.w - now.w, c.x + dx)) / now.k, Math.max(0, Math.min(c.h - now.h, c.y + dy)) / now.k]); again() }
 function over_(id: string | null) { if (!play || play.hover === id) return; play.hover = id; stage.style.cursor = id ? 'pointer' : ''; again() }
+/** A button is used, and the selection goes where the script would put it. */
+function use(id: string) { play!.player.press(id, performance.now() / 1000); again() }
+/** Whether this finger is on the jump button or the thumbstick, and not on something of ours over them. */
+function controlled(e: PointerEvent, s: Play, p: P): boolean {
+  const t = touchControls(view()), h = under(p), mine = !!h && overControls(h[0]!.node), jump = !mine && holds(t.jump, p); if (!jump && (h || !holds(t.area, p) || s.stick)) return false
+  if (jump) s.jump = true; else s.stick = { from: p, to: p, big: t.big }
+  again(); stage.setPointerCapture(e.pointerId)
+  const move = (v: PointerEvent) => { if (v.pointerId === e.pointerId && !jump && s.stick) { s.stick = { ...s.stick, to: pointer(v) }; again() } }
+  const end = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.removeEventListener(k, f); if (jump) s.jump = false; else s.stick = null; again() }
+  for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.addEventListener(k, f)
+  return true
+}
+/** The selection follows windows that open and close, and what is not there any more is not selected. */
+function follows(s: Play) {
+  const from = stops(roots), at = new Map(s.trees.map(t => [t.id!, t])), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; s.trees.forEach(walk)
+  const was = s.pad.at; s.pad.settle(from, id => s.player.live.open.get(id) ?? (at.has(id) && shows(at.get(id)!)), popups(s.trees)); if (s.pad.at && !seen.has(s.pad.at)) s.pad.at = null
+  if (s.pad.at !== was) again()
+}
+/** A key of the gamepad, or the key of the keyboard that stands for it. False if it means nothing now. */
+export function padKey(k: Way | 'A' | 'B' | 'View', down = true): boolean {
+  const s = play; if (!s || !gamepad()) return false
+  if (k === 'A') { const id = s.pad.at, n = id && seen.get(id)?.box.node; if (!id || !n || !isButton(n)) return true; if (down) s.press = id; else if (s.press === id) { s.press = null; use(id) } again(); return true }
+  if (!down) return true
+  if (k === 'View') s.pad.at = s.pad.at ? null : (s.pad.go(stops(roots), 'Down'), s.pad.at)
+  else if (k === 'B') {
+    const w = s.pad.at && stops(roots).find(x => x.id === s.pad.at)?.window; if (!w) return false
+    const closes = [...seen.values()].some(({ box: { node: n } }) => n.interaction?.target === w && ['Close', 'OpenClose'].includes(n.interaction.does)); if (!closes) return true
+    s.player.open(w, false, performance.now() / 1000)
+  } else {
+    s.pad.go(stops(roots), k); const to = stops(roots).find(x => x.id === s.pad.at), list = to?.list ? seen.get(to.list)?.box : undefined; if (to && list?.canvas) { const [x, y] = reveal(list, to); if (x || y) roll(list, x, y) }
+  }
+  again(); return true
+}
+/** A real gamepad, while it plays. */
+function poll() {
+  const had = new Set<string>(), keys: [string, (g: Gamepad) => boolean | undefined][] = [['Up', g => g.buttons[12]?.pressed || g.axes[1]! < -0.6], ['Down', g => g.buttons[13]?.pressed || g.axes[1]! > 0.6], ['Left', g => g.buttons[14]?.pressed || g.axes[0]! < -0.6], ['Right', g => g.buttons[15]?.pressed || g.axes[0]! > 0.6], ['A', g => g.buttons[0]?.pressed], ['B', g => g.buttons[1]?.pressed], ['View', g => g.buttons[8]?.pressed]], mine = play
+  let armed = false
+  const look = () => {
+    if (!play || play !== mine) return
+    const pads = navigator.getGamepads().filter(g => g !== null)
+    for (const [k, f] of keys) { const on = pads.some(g => f(g)); if (on === had.has(k)) continue; if (on) had.add(k); else had.delete(k); if (armed) { if (on && !gamepad()) { app.input = 'Gamepad'; refresh() } padKey(k as Way, on) } }
+    armed = true; requestAnimationFrame(look)
+  }; look()
+}
 function played(e: PointerEvent) {
-  const s = play!, p = pointer(e), slide = slider(p), press = slide ? null : button(p), list = touch() || e.pointerType === 'touch' ? scroller(p) : undefined; let last = p, rolled = false
+  const s = play!, p = pointer(e); if (gamepad()) { const id = button(p); if (id) { s.pad.at = id; again() } return }
+  if (touch() && !app.component && controlled(e, s, p)) return
+  const slide = slider(p), press = slide ? null : button(p), list = touch() || e.pointerType === 'touch' ? scroller(p) : undefined; let last = p, rolled = false
   const at = (q: P) => { const t = seen.get(slide!); if (t) { s.player.slide(slide!, (to(t.m.inverse(), q).x - t.box.x) / Math.max(1, t.box.w)); again() } }
   if (slide) at(p); s.press = press; s.hover = null; again(); stage.setPointerCapture(e.pointerId)
   const move = (v: PointerEvent) => { if (v.pointerId !== e.pointerId || play !== s) return; const q = pointer(v)
     if (slide) at(q); else if (list && (rolled || Math.hypot(q.x - p.x, q.y - p.y) > 8)) { rolled = true; s.press = null; roll(list, last.x - q.x, last.y - q.y); last = q } else { const on = press && button(q) === press ? press : null; if (on !== s.press) { s.press = on; again() } } }
   const end = (v: PointerEvent) => { if (v.pointerId !== e.pointerId) return; for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.removeEventListener(k, f); if (play !== s) return
-    const q = pointer(v); if (v.type === 'pointerup' && press && !rolled && button(q) === press) s.player.press(press, performance.now() / 1000); s.press = null; again(); requestAnimationFrame(() => over_(touch() || v.pointerType !== 'mouse' ? null : button(q))) }
+    const q = pointer(v); if (v.type === 'pointerup' && press && !rolled && button(q) === press) use(press); s.press = null; again(); requestAnimationFrame(() => over_(touch() || v.pointerType !== 'mouse' ? null : button(q))) }
   for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) stage.addEventListener(k, f)
 }
 
@@ -384,7 +467,7 @@ addEventListener('blur', () => { space = false; document.body.classList.remove('
 const touches = new Map<number, PointerEvent>()
 stage.addEventListener('pointerdown', e => {
   if ((e.target as Element).closest('#tools, #variant, #playbar, #words, #toast')) return
-  if (e.pointerType === 'touch') { touches.set(e.pointerId, e); if (touches.size === 2) return pinch() }
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, e); if (touches.size === 2 && !play) return pinch() }
   ;(document.activeElement as HTMLElement | null)?.blur()
   if (e.button === 1 || space) { e.preventDefault(); const x = camera.x - e.clientX, y = camera.y - e.clientY; document.body.classList.add('panning'); const off = () => document.body.classList.remove('panning'); return follow(e, v => { camera.x = x + v.clientX; camera.y = y + v.clientY; camera.fitted = false }, off, off) }
   if (e.button !== 0 || !app.name) return
@@ -416,7 +499,7 @@ function pinch() {
   const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
 }
-stage.addEventListener('pointermove', e => { if (play) { if (!e.buttons && e.pointerType === 'mouse') over_(touch() ? null : button(pointer(e))); return } if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools, #variant') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
+stage.addEventListener('pointermove', e => { if (play) { if (!e.buttons && e.pointerType === 'mouse') over_(touch() || gamepad() ? null : button(pointer(e))); return } if (e.buttons || e.pointerType !== 'mouse' || tool) return; const id = (e.target as Element).closest('#tools, #variant') ? null : pick(pointer(e), e.metaKey || e.ctrlKey)?.id ?? null; if (id !== hover) { hover = id; marks() } })
 stage.addEventListener('pointerleave', () => { over_(null); if (hover) { hover = null; marks() } })
 stage.addEventListener('dblclick', e => {
   if ((e.target as Element).closest('#tools, #variant, #playbar, #words') || play) return
@@ -475,17 +558,18 @@ export async function snapshot(scale = 2): Promise<Blob> {
 }
 
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
-export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = []) {
-  const v = upright && d.port ? { w: d.h, h: d.w, insets: d.port } : { w: d.w, h: d.h, insets: d.land }, file = component ? staged(doc, component) : doc, player = new Player(live => resolve(file, v, look, live)); let t = 0
+export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = [], input: Input | null = null) {
+  const held = input ?? inputOf(d.kind), v = upright && d.port ? { w: d.h, h: d.w, insets: d.port, input: held } : { w: d.w, h: d.h, insets: d.land, input: held }, file = component ? staged(doc, component) : doc, pad = new Selection(), player = new Player(live => resolve(file, v, look ?? (held === 'Gamepad' && pad.at ? { state: 'Hover', on: new Set([pad.at]) } : undefined), live)); let t = 0
+  const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), popups(now)) }; sees()
   for (const id of presses) {
     const tree = resolve(file, v, look, player.live), way = (l: Node[]): Node[] | null => { for (const n of l) { if (n.id === id) return [n]; const r = way(n.children ?? []); if (r) return [n, ...r] } return null }, at = way(tree), n = at?.at(-1), name = n?.name ?? n?.class ?? id, off = at?.find(x => x.props?.[x.class === 'ScreenGui' ? 'Enabled' : 'Visible'] === false)
     if (!n || off) throw new Error(`${name} cannot be pressed on ${d.name}: ${off ? `${off === n ? 'it' : off.name ?? off.class} is not showing then` : 'it is not there'}`)
     if (!n.interaction || !isButton(n)) throw new Error(`${name} does nothing when it is pressed: ${isButton(n) ? 'it has no interaction' : `it is a ${n.class}`}`)
     if (get(n, 'Interactable') === false) throw new Error(`${name} cannot be pressed: its Interactable is false`)
-    player.press(id, t += 100)
+    pad.at = id; player.press(id, t += 100); sees()
   }
   const screens = player.frame(t + 100).trees
-  await Promise.race([Promise.all([loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
+  await Promise.race([Promise.all([loadArt(), loadFont(FONT), ...screens.flatMap(needed)]), new Promise(ok => setTimeout(ok, 15_000))])
   const { roots, seen } = laid(screens, v)
   let a: Area = { x: 0, y: 0, w: v.w, h: v.h }
   if (element) {
@@ -494,10 +578,12 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
     a = { x: x0, y: y0, w: Math.max(...x) + 12 - x0, h: Math.max(...y) + 12 - y0 }
   }
   const z = Math.min(1400 / Math.max(a.w, a.h), element ? 4 : 2), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(a.w * z)); c.height = Math.max(1, Math.round(a.h * z))
-  const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v); draw(x, roots, images)
+  const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v)
+  const touched = guides && !component && held === 'Touch'; draw(x, touched ? roots.filter(r => !overControls(r.node)) : roots, images); if (touched) { controls(x, v); draw(x, roots.filter(r => overControls(r.node)), images) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)
-  const all = review(roots, { kind: d.kind, ...v }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
+  const chosen_ = pad.at && held === 'Gamepad' ? seen.get(pad.at) : undefined; if (chosen_) ring(x, chosen_)
+  const all = review(roots, { kind: d.kind, ...v, ...(component ? { input: undefined } : {}) }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
   return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}${roots.length ? `, a ScreenGui has ${[...new Set(roots.map(r => { const q = screenArea(get<string>(r.node, 'ScreenInsets'), v.w, v.h, v.insets); return `${Math.round(q.w)} × ${Math.round(q.h)}` }))].join(' or ')}` : ''}`, more: scrolls(element ? [seen.get(element)!.box] : roots) }
 }
 

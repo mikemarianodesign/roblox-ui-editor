@@ -4,10 +4,11 @@ import { instances } from '../core/components.ts'
 import { NO_MAX, TOKEN_KINDS, newId, type Query, type Token, type TokenKind } from '../core/edits.ts'
 import { fontWords, nearest } from '../core/fonts.ts'
 import { fontButton, loadFamilies, weightOptions } from './fonts.ts'
-import { CLASSES, isGui, type FontFace, type Value } from '../core/model.ts'
+import { CLASSES, ENUMS, isGui, type FontFace, type Value } from '../core/model.ts'
 import { matches, matching, tokenValue } from '../core/resolve.ts'
 import { screenArea } from '../core/layout.ts'
 import { DEVICES } from '../core/devices.ts'
+import { INPUTS, inputOf, type Input } from '../core/input.ts'
 import { insert, makeComponent, makeStyle, remove } from './actions.ts'
 import { icon, iconButton } from './icons.ts'
 import { app, ask as server, commit, keep, openComponent, own, refresh, select, single, styleOf, view, watch } from './state.ts'
@@ -72,14 +73,15 @@ export async function tokenDialog(t: Token | null, kind: TokenKind = t?.kind ?? 
   }, t ? () => commit([{ op: 'token', name: t.name, to: null }]) : undefined)
   return ok ? out : null
 }
-const says = (q: Query) => { const p = (v: [number, number] | undefined, s: string, none: number) => (['Width', 'Height'] as const).flatMap((n, i) => v && v[i] !== none ? [`${n} ${s} ${v[i]}`] : []); return [...p(q.MinSize, '≥', 0), ...p(q.MaxSize, '<', NO_MAX)].join(', ') || 'Always' }
+const says = (q: Query) => { const p = (v: [number, number] | undefined, s: string, none: number) => (['Width', 'Height'] as const).flatMap((n, i) => v && v[i] !== none ? [`${n} ${s} ${v[i]}`] : []); return [...p(q.MinSize, '≥', 0), ...p(q.MaxSize, '<', NO_MAX), ...(q.PreferredInput ? [q.PreferredInput] : [])].join(', ') || 'Always' }
 export async function queryDialog(q: Query | null, start: Partial<Query> = {}) {
   const from = q ?? start, name = el('input', { value: from.name ?? '', placeholder: 'Short', required: true, autocomplete: 'off' }), f = (v: number | undefined, none: number, n: string) => el('input', { type: 'text', inputMode: 'numeric', value: v === undefined || v === none ? '' : String(v), placeholder: 'Any', ariaLabel: n })
   const min = [f(from.MinSize?.[0], 0, 'Width at least'), f(from.MinSize?.[1], 0, 'Height at least')], max = [f(from.MaxSize?.[0], NO_MAX, 'Width below'), f(from.MaxSize?.[1], NO_MAX, 'Height below')]; let out = ''
-  const ok = await form(q ? 'Edit style query' : 'New style query', q ? 'Save' : 'Create', [labeled('Name', name), labeled('MinSize (width, height at least)', ...min), labeled('MaxSize (width, height below)', ...max), el('p', { textContent: 'Measured on the ScreenGui in pixels, without the safe areas it keeps clear of. A phone held sideways is about 320 to 380 high.' })], () => {
+  const input = el('select', { ariaLabel: 'PreferredInput' }); input.append(new Option('Any', ''), ...Object.keys(ENUMS.PreferredInput!).map(k => new Option(k, k))); input.value = from.PreferredInput ?? ''
+  const ok = await form(q ? 'Edit style query' : 'New style query', q ? 'Save' : 'Create', [labeled('Name', name), labeled('MinSize (width, height at least)', ...min), labeled('MaxSize (width, height below)', ...max), labeled('PreferredInput', input), el('p', { textContent: 'Measured on the ScreenGui in pixels, without the safe areas it keeps clear of. A phone held sideways is about 320 to 380 high.' })], () => {
     out = word(name.value.trim()); if (!out) throw new Error('A query needs a name'); if (out !== q?.name && app.doc.queries?.some(x => x.name === out)) throw new Error(`There already is a query called ${out}`)
-    const read = (i: HTMLInputElement[], none: number) => { const v = i.map(x => x.value.trim() ? Number(x.value) : none); if (v.some(x => !Number.isFinite(x) || x < 0)) throw new Error('A size is a number of pixels'); return v.every(x => x === none) ? null : v as [number, number] }, MinSize = read(min, 0), MaxSize = read(max, NO_MAX); if (!MinSize && !MaxSize) throw new Error('Give it at least one limit')
-    commit([{ op: 'query', name: q?.name ?? out, to: { name: out, MinSize, MaxSize } }])
+    const read = (i: HTMLInputElement[], none: number) => { const v = i.map(x => x.value.trim() ? Number(x.value) : none); if (v.some(x => !Number.isFinite(x) || x < 0)) throw new Error('A size is a number of pixels'); return v.every(x => x === none) ? null : v as [number, number] }, MinSize = read(min, 0), MaxSize = read(max, NO_MAX); const PreferredInput = input.value || null; if (!MinSize && !MaxSize && !PreferredInput) throw new Error('Give it a size or a PreferredInput')
+    commit([{ op: 'query', name: q?.name ?? out, to: { name: out, MinSize, MaxSize, PreferredInput } }])
   }, q ? () => { if (app.query === q.name) app.query = null; commit([{ op: 'query', name: q.name, to: null }]) } : undefined)
   if (ok) edit(out)
 }
@@ -87,8 +89,9 @@ export async function queryDialog(q: Query | null, start: Partial<Query> = {}) {
 export function edit(name: string | null) {
   app.query = name; const q = app.doc.queries?.find(x => x.name === name)
   if (q && !matching(app.doc, view()).includes(q.name)) {
-    const fits = DEVICES.flatMap(d => [{ d, up: false, v: { w: d.w, h: d.h, insets: d.land } }, ...(d.port ? [{ d, up: true, v: { w: d.h, h: d.w, insets: d.port } }] : [])]).find(({ v }) => { const a = screenArea('CoreUISafeInsets', v.w, v.h, v.insets); return matches(q, a.w, a.h) })
-    if (fits) { app.device = fits.d; app.upright = fits.up; keep('device', fits.d.id); keep('upright', fits.up ? '1' : '') } else { app.query = null; toast(`None of the devices here matches @${name}`) }
+    if (q.PreferredInput && !(INPUTS as readonly string[]).includes(q.PreferredInput)) { app.query = null; toast(`${q.PreferredInput} cannot be shown here`); return refresh() }
+    const fits = (q.PreferredInput ? [...DEVICES].sort((a, b) => Number(inputOf(b.kind) === q.PreferredInput) - Number(inputOf(a.kind) === q.PreferredInput)) : DEVICES).flatMap(d => [{ d, up: false, v: { w: d.w, h: d.h, insets: d.land } }, ...(d.port ? [{ d, up: true, v: { w: d.h, h: d.w, insets: d.port } }] : [])]).find(({ v }) => { const a = screenArea('CoreUISafeInsets', v.w, v.h, v.insets); return matches(q, a.w, a.h, q.PreferredInput as Input ?? 'KeyboardAndMouse') })
+    if (fits) { const input = q.PreferredInput as Input | undefined; app.device = fits.d; app.input = input && input !== inputOf(fits.d.kind) ? input : null; app.upright = fits.up; keep('device', fits.d.id); keep('upright', fits.up ? '1' : '') } else { app.query = null; toast(`None of the devices here matches @${name}`) }
     zoomTo('fit')
   }
   refresh()

@@ -166,7 +166,7 @@ function build(all: Node[], n: Node): HTMLElement[] {
   else { if (one && n.component) out.push(instanceOf(n)); if (every(x => x.class === n.class)) out.push(dressed(t)) }
   const say = (what: 'Position' | 'Size', how: 'offset' | 'scale') => () => commit(t.ids.flatMap(id => { const v = restated(id, what, how); return v ? [{ op: 'set' as const, id, props: { [what]: v } }] : [] }))
   const unit = (what: 'Position' | 'Size') => { const s = el('button', { type: 'button', className: 'unit', textContent: 'Scale', title: `Convert ${what} to Scale`, onclick: say(what, 'scale') }), p = el('button', { type: 'button', className: 'unit', textContent: 'Offset', title: `Convert ${what} to Offset`, onclick: say(what, 'offset') }); return [s, p] }
-  if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable')]))
+  if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable'), style ? null : toggle(t, 'Selectable')]))
   // What is in a button follows its state.
   else if (one && !style && isGui(n) && (written(n.id!)?.transition || varies(n.id!, n.class).length)) out.push(section('Transition', moving(t)))
   if (one && !style) out.push(doing(t)); if (one && !style && (whole(n.id!)?.motion || [n.id!, parent(n.id!)?.id].some(id => id && opened(id).length))) out.push(animated(t))

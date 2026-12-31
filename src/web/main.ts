@@ -2,14 +2,15 @@
 
 import { toLuau, toRbxlx, toRbxmx } from '../core/export.ts'
 import { DEVICE, DEVICES } from '../core/devices.ts'
+import { inputOf, type Input } from '../core/input.ts'
 import { isGui, type Node } from '../core/model.ts'
 import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
 import { shopScene } from '../../spike/scenes.ts'
-import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, redo, refresh, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, watch } from './state.ts'
+import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, redo, refresh, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
-import { bounds, camera, dropComponent, editText, nudge, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
+import { bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
 import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
@@ -32,7 +33,7 @@ watch(() => {
   if (files.value !== app.name) show()
   $<HTMLButtonElement>('undo').disabled = !app.canUndo; $<HTMLButtonElement>('redo').disabled = !app.canRedo
   $('zoom').textContent = `${Math.round(camera.z * 100)}%`
-  const d = $<HTMLSelectElement>('device'); d.value = app.device.id; $<HTMLButtonElement>('turn').disabled = !app.device.port; $('safe').ariaPressed = String(app.safe)
+  const d = $<HTMLSelectElement>('device'); d.value = app.device.id; $<HTMLButtonElement>('turn').disabled = !app.device.port; $('safe').ariaPressed = String(app.safe); $<HTMLSelectElement>('input').value = view().input
   $('units').textContent = app.units === 'scale' ? 'Scale' : 'Offset'
 })
 files.onchange = () => attempt(() => open(files.value))
@@ -64,15 +65,20 @@ $('filemenu').onclick = () => menu($('filemenu'), [
 
 const device = $<HTMLSelectElement>('device')
 for (const kind of ['Phone', 'Tablet', 'Computer', 'Console'] as const) { const g = document.createElement('optgroup'); g.label = kind; g.append(...DEVICES.filter(d => d.kind === kind).map(d => new Option(`${d.name}  ${d.w} × ${d.h}`, d.id))); device.append(g) }
-device.onchange = () => { app.device = DEVICE[device.value]!; keep('device', app.device.id); zoomTo('fit') }
+$<HTMLSelectElement>('input').onchange = e => { const v = (e.target as HTMLSelectElement).value as Input; app.input = v === inputOf(app.device.kind) ? null : v; (e.target as HTMLElement).blur(); refresh() }
+device.onchange = () => { const was = app.device.kind; app.device = DEVICE[device.value]!; if (inputOf(app.device.kind) !== inputOf(was)) app.input = null; keep('device', app.device.id); zoomTo('fit') }
 $('turn').onclick = () => { app.upright = !app.upright; keep('upright', app.upright ? '1' : ''); zoomTo('fit') }
 $('safe').onclick = () => { app.safe = !app.safe; keep('safe', app.safe ? '1' : '0'); refresh() }
 $('zoom').onclick = () => menu($('zoom'), [['fit_screen', 'Fit the screen', () => zoomTo('fit')], ['search', 'Actual size', () => zoomTo(1)], ['zoom_in', '200%', () => zoomTo(2)], ['zoom_in', '400%', () => zoomTo(4)]])
 $('units').onclick = () => { app.units = app.units === 'scale' ? 'offset' : 'scale'; keep('units', app.units); refresh(); toast(app.units === 'scale' ? 'Drag edits Scale' : 'Drag edits Offset') }
 for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.onclick = () => useTool(toolNow() === b.dataset.tool ? null : b.dataset.tool || null)
 const again = () => { stop(); play() }
-$('play').onclick = () => playing() ? stop() : play(); $('stop').onclick = stop; $('restart').onclick = again
-watch(() => { $('play').ariaPressed = String(playing()); if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? app.device.kind === 'Phone' || app.device.kind === 'Tablet' ? 'Touch: no :Hover, drag to scroll' : 'Mouse' : 'No element has an interaction yet' })
+const ABOUT: Record<Input, string> = { Touch: 'Touch: no :Hover, drag to scroll', KeyboardAndMouse: 'Mouse', Gamepad: keys('Arrows select, ⏎ is A, ⌫ is B') }
+const PAD: Record<string, Parameters<typeof padKey>[0]> = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'A', ' ': 'A', backspace: 'B', '\\': 'View' }
+addEventListener('keyup', e => { const k = PAD[e.key.toLowerCase()]; if (k && playing()) padKey(k, false) })
+const loose = (f: () => void) => (e: Event) => { (e.currentTarget as HTMLElement).blur(); f() }
+$('play').onclick = loose(() => playing() ? stop() : play()); $('stop').onclick = loose(stop); $('restart').onclick = loose(again)
+watch(() => { $('play').ariaPressed = String(playing()); if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
 for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => { const on = document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!; document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
@@ -122,6 +128,7 @@ addEventListener('keydown', e => {
   const run = (f: () => void) => { e.preventDefault(); f() }
   // Only what does not touch the file, while it plays.
   if (k === 'p' && !mod) return run(() => playing() ? stop() : play())
+  if (playing() && !mod && PAD[k] && !(e.target as Element).closest?.('button') && (PAD[k] === 'A' && e.repeat || padKey(PAD[k]!))) return e.preventDefault()
   if (playing()) { if (k === 'escape') run(stop); else if (mod && k === 'z') run(e.shiftKey ? redo : undo); return }
   if (mod && k === 'z') run(e.shiftKey ? redo : undo)
   else if (mod && k === 'y') run(redo)
@@ -160,7 +167,7 @@ for (const k of ['dragover', 'drop'] as const) addEventListener(k, e => { if (e.
 const jobs = new Map<string, AbortController>()
 /** What the server asks this tab to do for an agent. */
 async function work(m: any): Promise<unknown> {
-  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined, m.press ?? [])); return r }
+  if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined, m.press ?? [], m.input ?? null)); return r }
   if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
   if (m.kind === 'approvesync') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveSync(m, c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)

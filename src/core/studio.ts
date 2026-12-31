@@ -262,6 +262,7 @@ export function changes(cur: Doc, sent: Sent, screen: string, now: Dump, asset?:
     }
     if (b.q && n.q) {
       for (const k of ['MinSize', 'MaxSize'] as const) if (!same(b.q[k], n.q[k])) add({ who: `@${b.n}`, what: k, ...(b.q[k] ? { from: b.q[k] as Value } : {}), ...(n.q[k] ? { to: n.q[k] as Value } : {}), edits: [{ op: 'query', name: b.n, to: { [k]: (n.q[k] as [number, number] | undefined) ?? null } }], take: () => set(b.q!, k, n.q![k]) }, `@${b.n}`)
+      if (b.q.PreferredInput !== n.q.PreferredInput) add({ who: `@${b.n}`, what: 'PreferredInput', ...(b.q.PreferredInput ? { from: b.q.PreferredInput as Value } : {}), ...(n.q.PreferredInput ? { to: n.q.PreferredInput as Value } : {}), edits: [{ op: 'query', name: b.n, to: { PreferredInput: (n.q.PreferredInput as string | undefined) ?? null } }], take: () => set(b.q!, 'PreferredInput', n.q!.PreferredInput) }, `@${b.n}`)
       continue
     }
     if (b.s && n.s) { if (b.s !== n.s) add({ who: who(n), what: 'Source', no: 'This script is generated. Sending generates it again, so put your own code in another script.', edits: [], take: () => {} }, who(n)); continue }

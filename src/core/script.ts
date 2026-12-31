@@ -4,6 +4,7 @@
 import { type Links, type Path, expand, inside } from './components.ts'
 import type { Doc } from './edits.ts'
 import { luaString } from './export.ts'
+import { popups } from './input.ts'
 import { range, snapped, tabs, windows } from './live.ts'
 import { going, isButton, type Motion, type Node } from './model.ts'
 
@@ -30,12 +31,13 @@ export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | unde
   const moving = windows([root], mine), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
   /** Where a button leads: in this screen, or by way of another one. */
   const to = (id: string) => { const p = path(id); if (p) return { to: p }; const f = far.get(id); return f && { screen: f[0], to: f.slice(1) } }
+  const pops = popups([root, ...doc.screens.filter(s => s.id !== root.id).map(s => expand(doc, s))]), closes = new Set(doc.screens.flatMap(s => [...inside(expand(doc, s))]).filter(n => n.interaction?.does === 'Close' || n.interaction?.does === 'OpenClose').map(n => n.interaction!.target))
   const rows = tabs([root]).map(r => r.flatMap(t => { const x = to(t.interaction!.target!); return x ? [{ at: path(t.id!), ...x }] : [] })).filter(r => r.length)
   const buttons = acting.filter(n => isButton(n) && ['Open', 'Close', 'OpenClose'].includes(n.interaction!.does)).flatMap(n => { const x = to(n.interaction!.target!); return x ? [{ at: path(n.id!), does: n.interaction!.does, ...x }] : [] })
   const switches = acting.filter(n => n.interaction!.does === 'Switch').map(n => ({ at: path(n.id!), value: n.interaction!.value === true }))
   const sliders = acting.filter(n => n.interaction!.does === 'Slider').map(n => { const a = n.interaction!, r = range(a), p = (id?: string) => id === undefined ? undefined : path(id); return { at: path(n.id!), value: snapped(a, r.value), min: r.min, max: r.max, step: r.step, suffix: a.suffix || undefined, fill: p(a.fill), handle: p(a.handle), label: p(a.label) } })
   return `${HEAD}
-${list('WINDOWS', mine.map(id => ({ at: path(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
+${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && closes.has(id) || undefined, motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
 ${list('BUTTONS', buttons)}
 ${list('TABS', rows)}
 ${list('SWITCHES', switches)}
@@ -51,12 +53,15 @@ const HEAD = `--!nocheck
 --   control:SetAttribute("Value", 50)     sets a slider, or a switch with true and false
 --   window:GetAttributeChangedSignal("Open"):Connect(function() ... end)     and the same for "Value"
 -- Buttons that are selected have the tag "${SELECTED}".
+-- With a gamepad, the selection goes into a popup when it opens and back when it closes, and B closes it.
 
 -- Each path is by name, from the ScreenGui; { "Card", 2 } is the second one called Card.`
 
 const BODY = `
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 
 local function run(gui)
@@ -301,6 +306,49 @@ local function run(gui)
 		end)
 	end
 
+	-- On a gamepad, a popup keeps the selection while it is open. What is behind it could be selected otherwise.
+	local function popup(info)
+		local w = find(gui, info.at)
+		if not w then
+			return
+		end
+		local from, inside = nil, false
+		w.SelectionGroup = true
+		for _, way in { "Up", "Down", "Left", "Right" } do
+			w["SelectionBehavior" .. way] = Enum.SelectionBehavior.Stop
+		end
+		local function holds()
+			local at = GuiService.SelectedObject
+			return at ~= nil and (at == w or at:IsDescendantOf(w))
+		end
+		w:GetAttributeChangedSignal("Open"):Connect(function()
+			if isOpen(w) then
+				local at = GuiService.SelectedObject
+				if inside or holds() or not (at or UserInputService.PreferredInput == Enum.PreferredInput.Gamepad) then
+					return
+				end
+				from, inside = at, true
+				-- Where things are is known a frame later.
+				RunService.Heartbeat:Wait()
+				if inside and isOpen(w) then
+					GuiService:Select(w)
+				end
+			elseif inside then
+				if holds() or GuiService.SelectedObject == nil then
+					GuiService.SelectedObject = from
+				end
+				from, inside = nil, false
+			end
+		end)
+		if info.closes then
+			UserInputService.InputBegan:Connect(function(input)
+				if input.KeyCode == Enum.KeyCode.ButtonB and isOpen(w) and holds() then
+					setOpen(w, false)
+				end
+			end)
+		end
+	end
+
 	local function button(info)
 		local b = find(gui, info.at)
 		if not b then
@@ -447,6 +495,9 @@ local function run(gui)
 
 	for _, info in WINDOWS do
 		window(info)
+		if info.popup then
+			popup(info)
+		end
 	end
 	for _, info in BUTTONS do
 		task.spawn(button, info)

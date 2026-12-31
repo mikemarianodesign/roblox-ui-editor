@@ -3,17 +3,19 @@
 
 import { expand } from './components.ts'
 import type { Doc, Query, Token } from './edits.ts'
+import type { Input } from './input.ts'
 import { screenArea, type Insets } from './layout.ts'
 import { arranged, chosenIn, type Live } from './live.ts'
 import { CORNERS, get, glides, isButton, isToken, lent, parseWhen, STATES, whenKey, type Glides, type Layer, type Node, type Props, type State, type Value } from './model.ts'
 
-export interface View { w: number; h: number; insets: Insets }
+/** `input` is what the player holds: a mouse, if it is not said. */
+export interface View { w: number; h: number; insets: Insets; input?: Input }
 /** A state to show, on these buttons, or on all of them. */
 export interface Look { state: State; on: Set<string> | null }
 
-export const matches = (q: Query, w: number, h: number) => (!q.MinSize || w >= q.MinSize[0] && h >= q.MinSize[1]) && (!q.MaxSize || w < q.MaxSize[0] && h < q.MaxSize[1])
+export const matches = (q: Query, w: number, h: number, input: Input = 'KeyboardAndMouse') => (!q.PreferredInput || q.PreferredInput === input) && (!q.MinSize || w >= q.MinSize[0] && h >= q.MinSize[1]) && (!q.MaxSize || w < q.MaxSize[0] && h < q.MaxSize[1])
 /** The queries that hold in a ScreenGui of this kind. */
-export const matching = (doc: Doc, v: View, insets = 'CoreUISafeInsets') => { const a = screenArea(insets, v.w, v.h, v.insets); return (doc.queries ?? []).filter(q => matches(q, a.w, a.h)).map(q => q.name) }
+export const matching = (doc: Doc, v: View, insets = 'CoreUISafeInsets') => { const a = screenArea(insets, v.w, v.h, v.insets); return (doc.queries ?? []).filter(q => matches(q, a.w, a.h, v.input)).map(q => q.name) }
 /** Queries first, in the file's order, then the states, then both together. */
 export function variants(doc: Doc, on: Iterable<string>, states: State[] = []): string[] {
   states = STATES.filter(s => states.includes(s))

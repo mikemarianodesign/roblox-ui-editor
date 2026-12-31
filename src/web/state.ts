@@ -2,6 +2,7 @@
 
 import { apply, index, type Doc, type Edit, type Place } from '../core/edits.ts'
 import { DEVICE, DEVICES, type Device } from '../core/devices.ts'
+import { inputOf, type Input } from '../core/input.ts'
 import type { Insets } from '../core/layout.ts'
 import { definition, expand } from '../core/components.ts'
 import { chosenIn } from '../core/live.ts'
@@ -18,6 +19,8 @@ export const app = {
   name: '', doc: { version: 1, screens: [] } as Doc,
   selected: new Set<string>(), canUndo: false, canRedo: false,
   device: DEVICE[saved('device', '')] ?? DEVICES[0]!, upright: saved('upright', '') === '1', safe: saved('safe', '1') === '1',
+  /** What the player uses, when it is not what goes with the device. */
+  input: null as Input | null,
   /** What a drag changes: pixels, or a share of the parent. */
   units: saved('units', 'offset') as 'offset' | 'scale',
   /** The component on the canvas instead of the screens, and the variant that changes are for. */
@@ -38,7 +41,7 @@ let places = new Map<string, Place>(), tree: Node[] = [], raw = new Map<string, 
 function sync() {
   if (app.component && !definition(app.doc, app.component)) app.component = null
   if (app.query && !app.doc.queries?.some(q => q.name === app.query)) app.query = null
-  const now = JSON.stringify([app.device.id, app.upright, app.component, app.state, app.state && [...app.selected]]); if (was === app.doc && how === now) return
+  const now = JSON.stringify([app.device.id, app.upright, app.input, app.component, app.state, app.state && [...app.selected]]); if (was === app.doc && how === now) return
   if (was !== app.doc) { raw = index(app.doc); authored = new Map(); const walk = (n: Node) => { authored.set(n.id!, n); n.children?.forEach(walk) }; for (const n of [...app.doc.screens, ...app.doc.components ?? []]) walk(expand(app.doc, n)); app.doc.styles?.forEach(walk) }
   was = app.doc; how = now
   const doc = app.component ? staged(app.doc, app.component) : app.doc, v = view(), queries = matching(app.doc, v), put = (look?: Look) => { tree = resolve(doc, v, look); places = index({ version: 1, screens: tree, styles: (app.doc.styles ?? []).map(s => settledStyle(app.doc, s, variants(app.doc, queries, isButton(s) && app.state ? [app.state] : []))) }) }
@@ -176,7 +179,7 @@ export function connect() {
   }
 }
 
-export function view(): { w: number; h: number; insets: Insets } {
-  const d: Device = app.device, up = app.upright && !!d.port
-  return up ? { w: d.h, h: d.w, insets: d.port! } : { w: d.w, h: d.h, insets: d.land }
+export function view(): { w: number; h: number; insets: Insets; input: Input } {
+  const d: Device = app.device, up = app.upright && !!d.port, input = app.input ?? inputOf(d.kind)
+  return up ? { w: d.h, h: d.w, insets: d.port!, input } : { w: d.w, h: d.h, insets: d.land, input }
 }

@@ -18,6 +18,7 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
 - **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
+- **Input:** the list next to the device says what the player uses, as `UserInputService.PreferredInput` has it: Touch on phones and tablets, Gamepad on a console, Keyboard & mouse on computers, or another choice. Touch draws Roblox's thumbstick and jump button where a phone or tablet has them; in Play they take touches as they do in Roblox. With Gamepad, Play goes from button to button with a gamepad, or with the arrow keys, Return (A), Backspace (B) and `\` (View). A style query can go by PreferredInput, for key hints or bigger buttons.
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
 - **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
@@ -135,6 +136,7 @@ Measured for the editor, Dec 30 2026 (scripts in `spike/`):
 Styles, measured the same day (`node scripts/styles-proof.ts <folder>`, and the editor's own export in a playtest):
 - Every styled value matches what Studio gives for each set of queries, but for CanvasPosition with nothing to scroll and CanvasGroup, which always clips. Hover and press match with a real mouse.
 - A property set to its engine default on an instance does not beat a style rule, so the export writes those as rules too.
+- A StyleQuery's PreferredInput holds live: it changes in a playtest as soon as another input is used.
 - A StyleQuery's MinSize and MaxSize hold only when both axes do. 100000 stands for no limit.
 - With a phone emulated in Studio, the mouse causes no hover or press.
 
@@ -152,3 +154,14 @@ Results, Dec 30 2026, with a key that has only assets read and write:
   - A place's own RbxCharacterSounds has Roblox's source by the time a script can look, so a save from outside Studio loses it, whoever makes it. The first sync to a place says so. Other player and character scripts are kept.
   - A save can go through and still end in "unknown exception". Sync then looks in the place for the version it sent.
   - About five scripts a minute.
+
+## Touch and gamepad, as measured
+
+In playtests in Studio, Dec 30 2026. `src/core/input.ts` has the numbers.
+
+- The thumbstick and jump button are in a ScreenGui with DisplayOrder 0. The jump button takes the taps of what is under it there; a ScreenGui with a higher DisplayOrder goes over it. The controls are twice as big when the shorter side of the ScreenGui is over 500.
+- A selected button has GuiState Hover, so `:Hover` styles show on a gamepad too.
+- The next button is the nearest one straight ahead, or else the one least to the side. This rule gives Studio's answer in 376 of 384 moves over four random layouts; where many buttons lie over each other it is a guess (136 of 192).
+- A button under another button cannot be selected. A Frame over it, even an Active one, does not stop that, so what is behind a popup can be selected unless the popup keeps the selection. The exported script sets SelectionGroup and SelectionBehavior on popups for that, moves the selection in and back, and closes on B.
+- A ScrollingFrame is selected first, and then what is in it.
+- Not tried with a real gamepad: Studio's tools can only press keys, which move the same selection. So B, and the script's own check for a gamepad, are untested.

@@ -1,13 +1,13 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
 import { type Links, definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, glides, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2 } from './model.ts'
+import { check, glides, unsound, REFS, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2, ENUMS } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
 export interface Token { name: string; kind: TokenKind; value: Value }
 /** Holds while the ScreenGui is at least MinSize and smaller than MaxSize, in both directions. 0 and 100000 say nothing. */
-export interface Query { name: string; MinSize?: Vec2; MaxSize?: Vec2 }
+export interface Query { name: string; MinSize?: Vec2; MaxSize?: Vec2; /** Holds while the player uses this. */ PreferredInput?: string }
 export const NO_MAX = 100000
 /** Styles are nodes too: the class is what they are for, the children are modifiers it gets, and later ones win. */
 export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?: Node[]; tokens?: Token[]; queries?: Query[]; /** Never in a file: only on the way out, for some of its screens. */ links?: Links }
@@ -19,7 +19,7 @@ export type Edit =
   | { op: 'delete'; id: string }
   /** Add one, change it, rename it (with to.name), or with null remove it: what used a token keeps its value, and a query takes its variants with it. */
   | { op: 'token'; name: string; to: { name?: string; kind?: TokenKind; value?: Value } | null }
-  | { op: 'query'; name: string; to: { name?: string; MinSize?: Vec2 | null; MaxSize?: Vec2 | null } | null }
+  | { op: 'query'; name: string; to: { name?: string; MinSize?: Vec2 | null; MaxSize?: Vec2 | null; PreferredInput?: string | null } | null }
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('')
 /** The same tree, with what its elements act on put through `f`: also what instances in it say of their parts. */
@@ -78,6 +78,7 @@ function sound(doc: Doc) {
   const no = (s: string): never => { throw new Error(s) }, once = (what: string, names: (string | undefined)[], like: RegExp) => { const had = new Set<string>(); for (const n of names) { if (typeof n !== 'string' || !like.test(n)) no(`${JSON.stringify(n)} is not a name a ${what} can have: use letters, digits and _, starting with a letter`); if (had.has(n!)) no(`There already is a ${what} called ${n}`); had.add(n!) } }
   once('token', (doc.tokens ?? []).map(t => t.name), CALLED); once('query', (doc.queries ?? []).map(q => q.name), CALLED); once('style', (doc.styles ?? []).map(s => s.name), STYLED); once('component', (doc.components ?? []).map(c => c.name), /./)
   for (const t of doc.tokens ?? []) if (!TOKEN_KINDS.includes(t.kind) || isToken(t.value) || !valid(kindOf(t.kind), t.value)) no(`Token ${t.name}: ${JSON.stringify(t.value)} is not a ${t.kind}`)
+  for (const q of doc.queries ?? []) if (q.PreferredInput !== undefined && !Object.hasOwn(ENUMS.PreferredInput!, q.PreferredInput)) no(`Query ${q.name}: PreferredInput is ${Object.keys(ENUMS.PreferredInput!).join(', ')}`)
   for (const q of doc.queries ?? []) for (const k of ['MinSize', 'MaxSize'] as const) if (q[k] !== undefined && !valid('Vector2', q[k])) no(`Query ${q.name}: ${k} is [width, height]`)
   const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), queries = new Set((doc.queries ?? []).map(q => q.name)), styles = new Map((doc.styles ?? []).map(s => [s.id!, s]))
   const ids = index(doc), what = (id: string) => ids.get(id)?.node ?? inner(doc, id)?.node
@@ -189,6 +190,7 @@ export function apply(doc: Doc, edits: Edit[]): Doc {
       if (e.to === null) { if (!q) throw new Error(`There is no query ${e.name}`); rekey(null); qs.splice(qs.indexOf(q), 1); continue }
       const at = q ?? { name: e.name }; if (!q) qs.push(at)
       for (const k of ['MinSize', 'MaxSize'] as const) { const v = e.to[k]; if (v === null) delete at[k]; else if (v !== undefined) at[k] = [...v] }
+      if (e.to.PreferredInput === null) delete at.PreferredInput; else if (e.to.PreferredInput !== undefined) at.PreferredInput = e.to.PreferredInput
       if (e.to.name !== undefined && e.to.name !== at.name) { if (q) rekey(e.to.name); at.name = e.to.name }
     } else throw new Error(`${JSON.stringify((e as any).op)} is not an edit`)
   }
