@@ -10,7 +10,7 @@ For people who change the code. What Roblox's docs do not say was measured in St
 - `src/server/`: files, images, Roblox, syncing (`sync.ts`, with its script in `src/core/sync.ts`), and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
 - `spike/scenes.ts`: the test screens
-- `src/core/starters.ts`: the examples on the welcome screen · `src/server/find.ts`: where Studio is
+- `examples`: the designs on the welcome screen, with their images (`scripts/showcase.ts` and `scripts/examples.ts` made them) · `src/core/starters.ts`: the plain ones, without images · `src/server/find.ts`: where Studio is
 
 The panel uses Roblox's names for things (UIStroke, ClipsDescendants, AutomaticSize). Keep it that way: the people using this know them.
 

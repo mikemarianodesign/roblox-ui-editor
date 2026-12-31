@@ -43,9 +43,9 @@ export class Sync {
 
   /** What would go out now, with Roblox's ids for the images. */
   private async out(name: string): Promise<{ doc: Doc; without: string[] }> { const { doc } = this.work.store.read(name); return resolved(slim(doc, doc.screens), await this.work.ids()) }
-  private async ready(name: string): Promise<Doc> {
+  private async ready(name: string, without = false): Promise<Doc> {
     const r = await this.out(name); if (!r.doc.screens.length) throw new Error('There is no screen to sync')
-    if (r.without.length) throw new Error(`These images are not on Roblox yet: ${r.without.map(id => this.work.library.has(id) ? this.work.library.get(id).name : id).join(', ')}`)
+    if (r.without.length && !without) throw new Error(`These images are not on Roblox yet: ${r.without.map(id => this.work.library.has(id) ? this.work.library.get(id).name : id).join(', ')}`)
     return r.doc
   }
   async state(name: string): Promise<State> {
@@ -131,10 +131,10 @@ export class Sync {
       return { brought: done.map(shown), left: left.map(shown) }
     })
   }
-  /** Puts the screens in the place that is open in Studio. The place is not saved. */
-  send(name: string, anyway: boolean, studio?: string): Promise<LiveAnswer> {
+  /** Puts the screens in the place that is open in Studio. The place is not saved. `without` sends it with images left empty that Roblox does not have. */
+  send(name: string, anyway: boolean, studio?: string, without = false): Promise<LiveAnswer> {
     return this.alone(name, async () => {
-      const s = await this.studio(studio), doc = await this.ready(name), c = await this.compare(name, s), lose = c.found.filter(f => !f.kept), names = c.read.screens.filter(x => c.unknown.includes(x.id) && doc.screens.some(y => y.id === x.id)).map(x => x.name)
+      const s = await this.studio(studio), doc = await this.ready(name, without), c = await this.compare(name, s), lose = c.found.filter(f => !f.kept), names = c.read.screens.filter(x => c.unknown.includes(x.id) && doc.screens.some(y => y.id === x.id)).map(x => x.name)
       const none = { stale: false, replace: [], lost: [] }; if (!anyway && (lose.length || names.length)) return { trouble: { ...none, changes: lose.map(shown), unknown: names } }
       const sent = this.keep(c.link.key, { doc, base: {} }); this.save()
       const r = JSON.parse(await this.studios_.run(s.id, placeScript({ doc, key: c.link.key, rev: 0, last: 0, publish: false, anyway, sent, live: c.live }))) as Done

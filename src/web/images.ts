@@ -45,10 +45,20 @@ export function approve(ids: string[], title: string, drop?: AbortSignal): Promi
     document.body.append(d); d.showModal()
   })
 }
-/** What an export needs on Roblox and is not there yet. Answers whether to go on. */
-export async function ready(roots: Parameters<typeof used>[0]): Promise<boolean> {
+/** No key, so its images can't go up: what to do with a file that has some. */
+function keyless(n: number): Promise<'key' | 'without' | false> {
+  return new Promise(resolve => {
+    const d = el('dialog'); let what: 'key' | 'without' | false = false; const go = (w: typeof what) => () => { what = w; d.close() }
+    d.append(el('h2', { textContent: `${n === 1 ? 'An image is' : `${n} images are`} not on Roblox yet` }), el('p', { textContent: 'To upload them you need a Roblox API key, which is free. Or go on without them: everything else is there, and the images stay empty until you send it again.' }),
+      el('menu', {}, button('Cancel', '', () => d.close()), button('Add a key', '', go('key')), el('button', { type: 'button', className: 'primary', textContent: 'Go on without images', onclick: go('without') })))
+    d.onclose = () => { if (d.contains($('toast'))) $('stage').append($('toast')); d.remove(); resolve(what) }; document.body.append(d); d.showModal()
+  })
+}
+/** What an export needs on Roblox and is not there yet. Answers whether to go on; with `loose`, also without them. */
+export async function ready(roots: Parameters<typeof used>[0], loose = false): Promise<boolean | 'without'> {
   await loadImages(); const ids = used(roots).filter(id => !assetOf(id)); if (!ids.length) return true
   if (ids.some(id => !library.some(p => p.id === id))) { toast('An image this uses is not in Images any more. Choose another for it.', true); return false }
+  if (!owner && loose) { const w = await keyless(ids.length); return w === 'key' ? (void settings(), false) : w }
   if (!owner) return upload(ids)
   return await approve(ids, 'Roblox needs these images first') && await upload(ids)
 }

@@ -20,7 +20,7 @@
 - **You and your agent, on one canvas.** Claude Code, Codex and others edit the file you have open. Each change is one undo step.
 - **Free and open source.** It runs on your computer, and your files stay there.
 
-**Made with it**
+**Made with it, and yours to start from**
 
 <table>
   <tr>
@@ -43,9 +43,9 @@ npm start
 
 Your browser opens the editor, at http://localhost:47620. Leave the terminal open while you use it.
 
-![A fantasy quest window open in the editor, with its Collect button selected](docs/quest-in-editor.jpg)
+![The welcome screen: start from the Loadout, Quest complete or Pets example, from a blank file, or by connecting your agent](docs/start.jpg)
 
-Start from an example (a game HUD, a shop or daily rewards), from a blank file, or by connecting your agent. In an example, press **Play**: every button does something. A short list on the canvas shows what to try next.
+Start from one of the three examples, from a blank file, or by connecting your agent. In an example, press **Play**: the buttons, cards and tabs work. A short list on the canvas shows what to try next.
 
 ## The editor
 
@@ -90,7 +90,7 @@ codex mcp add roblox-ui-editor --url http://localhost:47620/mcp
 
 Then ask for something:
 
-> In Roblox UI Editor, open "Game HUD" and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.
+> In Roblox UI Editor, open "Pets" and add a Shop button that opens a window with six items to buy. Match the colors that are there, and check it on a phone and on a computer.
 
 ## Test every screen
 
@@ -112,7 +112,9 @@ Windows can fade, scale or slide in, and buttons can have a gamepad shortcut wit
 
 <img src="docs/studio.webp" width="800" alt="The window is sent to Studio, its title gets a new color there, and the change is brought back into the editor">
 
-Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin or API key is needed, and one undo in Studio takes it back.
+Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin is needed, and one undo in Studio takes it back.
+
+Your own images, and those of the examples, have to be on Roblox first. With an [API key](#your-files-and-keys) the editor uploads them after asking. Without one, you can send everything else and leave them empty. In an example, delete `ExampleBackground` before you send it: it only stands in for your game.
 
 Changed something in Studio? **Sync** lists it, and brings in what you check.
 

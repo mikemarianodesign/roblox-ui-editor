@@ -6,6 +6,7 @@ import { inputOf, type Input } from '../core/input.ts'
 import { isGui, type Node } from '../core/model.ts'
 import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
+import { EXAMPLES } from '../core/examples.ts'
 import { STARTERS } from '../core/starters.ts'
 import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
@@ -40,10 +41,13 @@ watch(() => {
 })
 files.onchange = () => attempt(() => open(files.value))
 const start = async (name: string, doc?: object) => { await settled(); await opened(ask('create', { name, doc })); zoomTo('fit') }
+const example = async (name: string) => { await settled(); const made = ask('example', { name }); await made; await loadImages(); await opened(made); zoomTo('fit') }
 $('new').onclick = () => menu($('new'), [
   ['note_add', 'Empty file', () => attempt(() => start('Untitled'))],
   null,
-  ...STARTERS.map(x => ['category', `Example: ${x.name}`, () => attempt(() => start(x.name, x.doc()))] as [string, string, () => void]),
+  ...EXAMPLES.map(x => ['category', `Example: ${x.name}`, () => attempt(() => example(x.name))] as [string, string, () => void]),
+  null,
+  ...STARTERS.map(x => ['category', `Plain, no images: ${x.name}`, () => attempt(() => start(x.name, x.doc()))] as [string, string, () => void]),
 ])
 $('filemenu').onclick = () => menu($('filemenu'), [
   // These have no room of their own on a small screen.
@@ -58,7 +62,7 @@ $('filemenu').onclick = () => menu($('filemenu'), [
   }, true],
 ])
 
-setHelp(() => [button('Welcome screen', '', () => void welcome(start)), button('First steps', '', () => showSteps(true))])
+setHelp(() => [button('Welcome screen', '', () => void welcome(start, example)), button('First steps', '', () => showSteps(true))])
 
 // MARK: device, zoom, tools
 
@@ -122,7 +126,7 @@ function save(name: string, data: Blob | string, type = 'application/octet-strea
 /** What is exported: the screens that are selected or hold what is selected, or all of them. */
 function roots(): Node[] { const ids = new Set(tops(app.selected).map(id => (above(id).at(-1) ?? node(id)!).id)); const some = app.doc.screens.filter(s => ids.has(s.id)); return some.length ? some : app.doc.screens }
 /** Roblox only knows its own ids, so images go up first and their ids go in. */
-const out = (some: Node[], f: (doc: Doc) => unknown) => attempt(async () => { const d = slim(app.doc, some); if (await onRoblox(d)) await f(resolved(d, assetOf).doc) })
+const out = (some: Node[], f: (doc: Doc) => unknown) => attempt(async () => { const d = slim(app.doc, some); if (await onRoblox(d, true)) await f(resolved(d, assetOf).doc) })
 $('export').onclick = () => {
   const some = roots(), what = some.length === app.doc.screens.length ? some.length === 1 ? 'the screen' : `all ${some.length} screens` : some.length === 1 ? `“${some[0]!.name}”` : `${some.length} screens`
   if (!some.length) return toast('There is no screen to export')
@@ -213,7 +217,7 @@ async function begin() {
   if (have) await open(have.name).catch(async e => { toast(e.message); const other = listed.find(f => f !== have); await (other ? open(other.name) : start('Untitled')) })
   $('boot').remove(); zoomTo('fit')
   // Someone new. An agent may have made a file meanwhile.
-  if (!have) { await welcome(start); if (!app.name) await start('Untitled'); showSteps(true) }
-  else if (!here.studio) { toast('Roblox Studio was not found, so text can’t be shown'); await welcome(start) }
+  if (!have) { await welcome(start, example); if (!app.name) await start('Untitled'); showSteps(true) }
+  else if (!here.studio) { toast('Roblox Studio was not found, so text can’t be shown'); await welcome(start, example) }
 }
 begin().catch(e => { $('boot').textContent = (e as Error).message })

@@ -7,6 +7,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { content } from './find.ts'
+import { preview, start as example } from './examples.ts'
 import { Fonts } from './fonts.ts'
 import { refusal } from './guard.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -67,13 +68,13 @@ const body = (req: IncomingMessage) => new Promise<any>((ok, no) => {
 function renamed(name: string, to: string) { const s = store.rename(name, to); sync.renamed(name, s.name); if (page.showing === name) page.showing = s.name; return s }
 const does: Record<string, (b: any) => unknown> = {
   edit: b => store.edit(b.name, b.edits), undo: b => store.undo(b.name), redo: b => store.redo(b.name),
-  create: b => store.create(b.name, b.doc), duplicate: b => store.duplicate(b.name), rename: b => renamed(b.name, b.to), trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
+  create: b => store.create(b.name, b.doc), example: b => example(String(b.name), store, library), duplicate: b => store.duplicate(b.name), rename: b => renamed(b.name, b.to), trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
   showing: b => { store.read(b.name); page.showing = b.name; return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },
   import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
   make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, shape: b.shape, size: b.clear ? 512 : 1024 }), upload: b => work.upload(b.ids),
   syncto: b => sync.choose(b.name, String(b.place ?? '')), syncplace: b => sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => sync.packages(b.name, b.screens),
-  studios: async () => ({ studios: await sync.studios() }), studiolook: b => sync.look(b.name, b.studio), studiobring: b => sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => sync.send(b.name, b.anyway === true, b.studio),
+  studios: async () => ({ studios: await sync.studios() }), studiolook: b => sync.look(b.name, b.studio), studiobring: b => sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => sync.send(b.name, b.anyway === true, b.studio, b.without === true),
 }
 /** Agents. Each request stands alone: the files are what is remembered. */
 async function agents(req: IncomingMessage, res: ServerResponse) {
@@ -103,6 +104,7 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
       if (what === 'settings') return send(await choices())
       if (what === 'start') return send({ studio: !!content(), system: process.platform, agents: settings.now.agents, agentAt, agentName })
       if (what === 'picture') { const id = q.get('id') ?? '', p = library.get(id); return void res.writeHead(200, { 'content-type': p.ext === 'png' ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' }).end(library.read(id)) }
+      if (what === 'preview') return void res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' }).end(preview(q.get('name') ?? ''))
       if (what === 'events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hello\n\n'); page.join(res, q.has('phone'))
         const beat = setInterval(() => res.write(': beat\n\n'), 25000); return void res.on('close', () => clearInterval(beat))

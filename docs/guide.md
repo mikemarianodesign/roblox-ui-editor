@@ -17,7 +17,7 @@ Everything the editor does. To start it, see the [README](../README.md).
 - **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
-- **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Roblox images can't be changed, so new art gets a new id.
+- **Images:** drop, import or generate them. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Without an API key, an export or a send to Studio can go on without them: they stay empty. Roblox images can't be changed, so new art gets a new id.
 
 ## Sync
 

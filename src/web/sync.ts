@@ -72,10 +72,10 @@ export async function sync() {
   const check = () => live.isConnected ? run('Checking Studio…', async () => { look = null; await find(); if (here() && !here()!.playing) look = await ask<Look>('studiolook', { name: file, studio }); $('toast').hidden = true; paint() }) : undefined
   const find = async () => { studios = (await ask<{ studios: Open[] }>('studios', {})).studios; if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(`rbxui.studio.${file}`)) ?? studios[0])?.id ?? '' }
   const send = () => attempt(async () => {
-    await settled(); if (!await ready(app.doc)) return
+    await settled(); const images = await ready(app.doc, true); if (!images) return
     const name = here()!.name; let trouble = null as (Trouble & { changes: Change[]; unknown: string[] }) | null
     const go = (anyway: boolean) => run('Sending to Studio…', async () => {
-      const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
+      const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio, without: images === 'without' }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
       trouble = null; tick('studio'); localStorage.setItem(`rbxui.studio.${file}`, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
       // Not read again: that would put a step of its own before this one in Studio's undo.
       look = { studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }; paint()
