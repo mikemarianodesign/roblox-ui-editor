@@ -14,7 +14,7 @@ export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?
 export type Top = 'screens' | 'components' | 'styles'
 export type Edit =
   | { op: 'add'; node: Node; parent: string | null; index?: number; /** With no parent: a screen, unless this says otherwise. */ to?: Top }
-  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null }
+  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null }
   | { op: 'move'; id: string; parent: string | null; index?: number }
   | { op: 'delete'; id: string }
   /** Add one, change it, rename it (with to.name), or with null remove it: what used a token keeps its value, and a query takes its variants with it. */
@@ -83,6 +83,7 @@ function sound(doc: Doc) {
   const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), queries = new Set((doc.queries ?? []).map(q => q.name)), styles = new Map((doc.styles ?? []).map(s => [s.id!, s]))
   const ids = index(doc), what = (id: string) => ids.get(id)?.node ?? inner(doc, id)?.node
   const act = (l: Layer, cls: string, who: string) => {
+    if (l.shortcut && !isButton({ class: cls })) no(`${who}: a shortcut is for a TextButton or an ImageButton, not a ${cls}`)
     const a = l.interaction; if (!a) return
     if (a.does !== 'Slider' && !isButton({ class: cls })) no(`${who}: ${a.does} is for a TextButton or an ImageButton, not a ${cls}`)
     if (a.does === 'Slider' && !isGui({ class: cls })) no(`${who}: a ${cls} cannot be a slider`)
@@ -95,7 +96,7 @@ function sound(doc: Doc) {
     for (const w of Object.keys(l.when ?? {})) { const p = parseWhen(w)!; if (p.query && !queries.has(p.query)) no(`${who}: there is no query ${p.query}`); if (p.state && !button) no(`${who}: a ${cls} has no ${p.state}. Styles for TextButton and ImageButton do, and what is in a button follows its state`) }
     for (const id of l.styles ?? []) { const s = styles.get(id) ?? no(`${who}: there is no style ${id}`); if (s.class !== cls) no(`${who} is a ${cls} and the style ${s.name} is for a ${s.class}`) }
   }
-  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.transition?.when && !isButton(s)) no(`Style ${s.name}: a ${s.class} has no states`); if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
+  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.transition?.when && !isButton(s)) no(`Style ${s.name}: a ${s.class} has no states`); if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion || n.shortcut) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
   for (const c of doc.components ?? []) if (inside(c).some(x => holds(doc, x, c.id!))) no(`${c.name} would be inside itself`)
   for (const n of [...doc.screens, ...doc.components ?? []].flatMap(r => [r, ...inside(r)])) {
     const who = n.name ?? n.class; layer(n, n.class, who, true); act(n, n.class, who); if (n.motion && !isGui(n)) no(`${who}: a ${n.class} cannot be animated`)
@@ -124,11 +125,12 @@ function write(l: Layer, cls: string, props: Record<string, Value | null>, when?
   else if (Object.keys(to).length) (l.when ??= {})[when] = to
   else if (l.when) { delete l.when[when]; if (!Object.keys(l.when).length) delete l.when }
 }
-function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null }) {
+function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null }) {
   if (e.transition !== undefined && e.when !== undefined && !e.when.startsWith(':')) throw new Error('A transition can be for a state, such as :Hover, and not for a query')
-  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
+  const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.shortcut ? { shortcut: e.shortcut } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
   if (e.interaction === null) delete l.interaction; else if (e.interaction) l.interaction = { ...e.interaction }
   if (e.motion === null) delete l.motion; else if (e.motion) l.motion = { ...e.motion }
+  if (e.shortcut === null) delete l.shortcut; else if (e.shortcut) l.shortcut = e.shortcut
   // An instance with an empty list has none, whatever its component has.
   if (e.styles === null) delete l.styles; else if (e.styles) l.styles = [...new Set(e.styles)]
   if (e.transition === undefined) return

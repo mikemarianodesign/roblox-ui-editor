@@ -4,8 +4,8 @@ import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look, type View } from '../core/resolve.ts'
 import { Player, shows } from '../core/live.ts'
-import { get, isButton, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
-import { inputOf, overControls, popups, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
+import { get, isButton, isGui, isImage, isText, SHORTCUTS, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { inputOf, modals, overControls, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
 import { review, scrolls, topbar } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
@@ -96,7 +96,7 @@ let guides: [P, P][] = [], marquee: Area | null = null, drop: Area | null = null
 function paint() {
   if (!app.name) return
   if (play && play.file !== app.name) stop()
-  let more = false; if (play) { const f = play.player.frame(performance.now() / 1000); play.trees = f.trees; more = f.moving }
+  let more = false; if (play) { const v = view(), key = `${v.w} ${v.h} ${v.input}`; if (play.on !== key) { if (play.on) play.player.settle(); play.on = key } const f = play.player.frame(performance.now() / 1000); play.trees = f.trees; more = f.moving }
   (play ? play.trees : screens()).forEach(needed)
   if (camera.fitted) fit()
   place()
@@ -335,7 +335,7 @@ function turning(e: PointerEvent) {
 
 // MARK: playing it
 
-interface Play { player: Player; trees: Node[]; file: string; hover: string | null; press: string | null; pad: Selection; /** Undefined until a finger has moved the character; null when none does. */ stick?: Stick | null; jump: boolean }
+interface Play { player: Player; /** The size and input it was last drawn for. */ on?: string; trees: Node[]; file: string; hover: string | null; press: string | null; pad: Selection; /** What a shortcut holds down. */ keyed?: string | null; /** Undefined until a finger has moved the character; null when none does. */ stick?: Stick | null; jump: boolean }
 let play: Play | null = null, due = false
 export const playing = () => !!play
 const again = () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; if (play) paint() }) }
@@ -378,27 +378,29 @@ function controlled(e: PointerEvent, s: Play, p: P): boolean {
 /** The selection follows windows that open and close, and what is not there any more is not selected. */
 function follows(s: Play) {
   const from = stops(roots), at = new Map(s.trees.map(t => [t.id!, t])), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; s.trees.forEach(walk)
-  const was = s.pad.at; s.pad.settle(from, id => s.player.live.open.get(id) ?? (at.has(id) && shows(at.get(id)!)), popups(s.trees)); if (s.pad.at && !seen.has(s.pad.at)) s.pad.at = null
+  const was = s.pad.at; s.pad.settle(from, id => s.player.live.open.get(id) ?? (at.has(id) && shows(at.get(id)!)), modals(s.trees)); if (s.pad.at && !seen.has(s.pad.at)) s.pad.at = null
   if (s.pad.at !== was) again()
 }
 /** A key of the gamepad, or the key of the keyboard that stands for it. False if it means nothing now. */
-export function padKey(k: Way | 'A' | 'B' | 'View', down = true): boolean {
+export function padKey(k: Way | 'A' | 'B' | 'View' | (typeof SHORTCUTS)[number], down = true): boolean {
   const s = play; if (!s || !gamepad()) return false
   if (k === 'A') { const id = s.pad.at, n = id && seen.get(id)?.box.node; if (!id || !n || !isButton(n)) return true; if (down) s.press = id; else if (s.press === id) { s.press = null; use(id) } again(); return true }
-  if (!down) return true
+  if (!down) { if (s.keyed) { s.keyed = null; s.press = null; again() } return true }
+  const mine = k.startsWith('Button') || k === 'B' ? s.player.shortcut(k === 'B' ? 'ButtonB' : k) : null; if (mine) { s.press = s.keyed = mine; use(mine); return true }
+  if (k.startsWith('Button')) return true
   if (k === 'View') s.pad.at = s.pad.at ? null : (s.pad.go(stops(roots), 'Down'), s.pad.at)
   else if (k === 'B') {
-    const w = s.pad.at && stops(roots).find(x => x.id === s.pad.at)?.window; if (!w) return false
+    const w = s.player.top() ?? (s.pad.at && stops(roots).find(x => x.id === s.pad.at)?.window); if (!w) return false
     const closes = [...seen.values()].some(({ box: { node: n } }) => n.interaction?.target === w && ['Close', 'OpenClose'].includes(n.interaction.does)); if (!closes) return true
     s.player.open(w, false, performance.now() / 1000)
   } else {
-    s.pad.go(stops(roots), k); const to = stops(roots).find(x => x.id === s.pad.at), list = to?.list ? seen.get(to.list)?.box : undefined; if (to && list?.canvas) { const [x, y] = reveal(list, to); if (x || y) roll(list, x, y) }
+    s.pad.go(stops(roots), k as Way); const to = stops(roots).find(x => x.id === s.pad.at), list = to?.list ? seen.get(to.list)?.box : undefined; if (to && list?.canvas) { const [x, y] = reveal(list, to); if (x || y) roll(list, x, y) }
   }
   again(); return true
 }
 /** A real gamepad, while it plays. */
 function poll() {
-  const had = new Set<string>(), keys: [string, (g: Gamepad) => boolean | undefined][] = [['Up', g => g.buttons[12]?.pressed || g.axes[1]! < -0.6], ['Down', g => g.buttons[13]?.pressed || g.axes[1]! > 0.6], ['Left', g => g.buttons[14]?.pressed || g.axes[0]! < -0.6], ['Right', g => g.buttons[15]?.pressed || g.axes[0]! > 0.6], ['A', g => g.buttons[0]?.pressed], ['B', g => g.buttons[1]?.pressed], ['View', g => g.buttons[8]?.pressed]], mine = play
+  const had = new Set<string>(), keys: [string, (g: Gamepad) => boolean | undefined][] = [['Up', g => g.buttons[12]?.pressed || g.axes[1]! < -0.6], ['Down', g => g.buttons[13]?.pressed || g.axes[1]! > 0.6], ['Left', g => g.buttons[14]?.pressed || g.axes[0]! < -0.6], ['Right', g => g.buttons[15]?.pressed || g.axes[0]! > 0.6], ['A', g => g.buttons[0]?.pressed], ['B', g => g.buttons[1]?.pressed], ['View', g => g.buttons[8]?.pressed], ...([['ButtonX', 2], ['ButtonY', 3], ['ButtonL1', 4], ['ButtonR1', 5], ['ButtonL2', 6], ['ButtonR2', 7], ['ButtonL3', 10], ['ButtonR3', 11]] as const).map(([k, i]): [string, (g: Gamepad) => boolean | undefined] => [k, g => g.buttons[i]?.pressed])], mine = play
   let armed = false
   const look = () => {
     if (!play || play !== mine) return
@@ -409,6 +411,8 @@ function poll() {
 }
 function played(e: PointerEvent) {
   const s = play!, p = pointer(e); if (gamepad()) { const id = button(p); if (id) { s.pad.at = id; again() } return }
+  // A tap outside a menu that closes by itself.
+  const on = (id: string) => { const t = seen.get(id); return !!t && holds(t.box, to(t.m.inverse(), p)) }; for (const m of s.player.menus()) if (!on(m.target) && !on(m.button)) { s.player.open(m.target, false, performance.now() / 1000); again() }
   if (touch() && !app.component && controlled(e, s, p)) return
   const slide = slider(p), press = slide ? null : button(p), list = touch() || e.pointerType === 'touch' ? scroller(p) : undefined; let last = p, rolled = false
   const at = (q: P) => { const t = seen.get(slide!); if (t) { s.player.slide(slide!, (to(t.m.inverse(), q).x - t.box.x) / Math.max(1, t.box.w)); again() } }
@@ -560,8 +564,10 @@ export async function snapshot(scale = 2): Promise<Blob> {
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */
 export async function shoot(doc: Doc, d: Device, upright: boolean, element: string | null, guides: boolean, component: string | null = null, look?: Look, presses: string[] = [], input: Input | null = null) {
   const held = input ?? inputOf(d.kind), v = upright && d.port ? { w: d.h, h: d.w, insets: d.port, input: held } : { w: d.w, h: d.h, insets: d.land, input: held }, file = component ? staged(doc, component) : doc, pad = new Selection(), player = new Player(live => resolve(file, v, look ?? (held === 'Gamepad' && pad.at ? { state: 'Hover', on: new Set([pad.at]) } : undefined), live)); let t = 0
-  const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), popups(now)) }; sees()
-  for (const id of presses) {
+  const sees = () => { if (held !== 'Gamepad' || component) return; const now = player.frame(t += 100).trees, at = new Map<string, Node>(), walk = (n: Node) => { at.set(n.id!, n); n.children?.forEach(walk) }; now.forEach(walk); pad.settle(stops(laid(now, v).roots), id => !!at.get(id) && shows(at.get(id)!), modals(now)) }; sees()
+  for (const said of presses) {
+    const key = (SHORTCUTS as readonly string[]).includes(said), id = key ? player.shortcut(said) ?? '' : said
+    if (key && !id) { const w = player.top(); if (said === 'ButtonB' && w) { player.open(w, false, t += 100); sees(); continue } throw new Error(`${said} does nothing then on ${d.name}: no button that shows has it as its shortcut`) }
     const tree = resolve(file, v, look, player.live), way = (l: Node[]): Node[] | null => { for (const n of l) { if (n.id === id) return [n]; const r = way(n.children ?? []); if (r) return [n, ...r] } return null }, at = way(tree), n = at?.at(-1), name = n?.name ?? n?.class ?? id, off = at?.find(x => x.props?.[x.class === 'ScreenGui' ? 'Enabled' : 'Visible'] === false)
     if (!n || off) throw new Error(`${name} cannot be pressed on ${d.name}: ${off ? `${off === n ? 'it' : off.name ?? off.class} is not showing then` : 'it is not there'}`)
     if (!n.interaction || !isButton(n)) throw new Error(`${name} does nothing when it is pressed: ${isButton(n) ? 'it has no interaction' : `it is a ${n.class}`}`)

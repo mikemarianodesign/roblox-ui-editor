@@ -3,7 +3,7 @@
 
 import type { Device } from './devices.ts'
 import { screenArea, type Area, type Box, type Insets } from './layout.ts'
-import { all } from './live.ts'
+import { all, shows } from './live.ts'
 import { get, isButton, isImage, isText, type Node } from './model.ts'
 
 export const INPUTS = ['KeyboardAndMouse', 'Gamepad', 'Touch'] as const
@@ -39,9 +39,14 @@ export function popups(roots: Node[]): Set<string> {
   const out = new Set<string>(), pages = new Set<string>(); for (const { n } of all(roots)) { const a = n.interaction; if (a?.target !== undefined) (a.does === 'Tab' ? pages : out).add(a.target) }
   for (const p of pages) out.delete(p); return out
 }
+/** The same as it is now. A menu that has no button on this screen, because there is room for all of it, is part of the screen. */
+export function modals(roots: Node[]): Set<string> {
+  const out = popups(roots), by = new Map<string, boolean>(), walk = (n: Node, on: boolean) => { on &&= shows(n); const a = n.interaction; if (a?.target !== undefined && (a.does === 'Open' || a.does === 'OpenClose')) by.set(a.target, !!by.get(a.target) || on || !a.autoClose); n.children?.forEach(c => walk(c, on)) }
+  roots.forEach(r => walk(r, true)); for (const [id, can] of by) if (!can) out.delete(id); return out
+}
 /** Everything a gamepad can get to. A button that lies over another one hides it; anything else, such as a Frame that dims the screen, does not. */
 export function stops(roots: Box[]): Stop[] {
-  const windows = popups(roots.map(r => r.node)), found: { s: Stop; at: number; up: string[] }[] = [], covers: { a: Area; at: number; id: string; up: string[] }[] = []; let at = 0
+  const windows = modals(roots.map(r => r.node)), found: { s: Stop; at: number; up: string[] }[] = [], covers: { a: Area; at: number; id: string; up: string[] }[] = []; let at = 0
   const walk = (b: Box, clip: Area, list: string | null, window: string | null, dead: boolean, up: string[]) => {
     const n = b.node, id = n.id!, seen = cross(b, clip); if (windows.has(id)) window = id
     if (n.class !== 'ScreenGui') {
@@ -124,9 +129,10 @@ export function trouble(roots: Box[], v: { w: number; h: number; insets: Insets 
     for (const [w, some] of groups) {
       // Behind an open popup, nothing should be reached.
       if (w === null && groups.size > 1) continue
+      const keys = new Map<string, Box>(); for (const s of some) { const b = names.get(s.id)!, k = b.node.shortcut, had = k && keys.get(k); if (had) out.push(`${name(b)}: its shortcut ${k} is also that of ${name(had)}, and only one of them gets it`); else if (k) keys.set(k, b) }
       const start = first(some); if (!start) continue
       const got = new Set([start]); for (const id of got) for (const way of ['Up', 'Down', 'Left', 'Right'] as const) got.add(next(all_, id, way))
-      for (const s of some) if (!got.has(s.id) && !wide(s) && isButton(names.get(s.id)!.node)) out.push(`${name(names.get(s.id)!)}: a gamepad does not get to it from the other buttons`)
+      for (const s of some) if (!got.has(s.id) && !wide(s) && !names.get(s.id)!.node.shortcut && isButton(names.get(s.id)!.node)) out.push(`${name(names.get(s.id)!)}: a gamepad does not get to it from the other buttons`)
     }
   }
   return out

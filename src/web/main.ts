@@ -74,13 +74,14 @@ $('units').onclick = () => { app.units = app.units === 'scale' ? 'offset' : 'sca
 for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.onclick = () => useTool(toolNow() === b.dataset.tool ? null : b.dataset.tool || null)
 const again = () => { stop(); play() }
 const ABOUT: Record<Input, string> = { Touch: 'Touch: no :Hover, drag to scroll', KeyboardAndMouse: 'Mouse', Gamepad: keys('Arrows select, ⏎ is A, ⌫ is B') }
-const PAD: Record<string, Parameters<typeof padKey>[0]> = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'A', ' ': 'A', backspace: 'B', '\\': 'View' }
+const HAS_KEYS = keys('⏎ A, ⌫ B, X, Y, Q L1, E R1, Z L2, C R2')
+const PAD: Record<string, Parameters<typeof padKey>[0]> = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'A', ' ': 'A', backspace: 'B', '\\': 'View', x: 'ButtonX', y: 'ButtonY', q: 'ButtonL1', e: 'ButtonR1', z: 'ButtonL2', c: 'ButtonR2' }
 addEventListener('keyup', e => { const k = PAD[e.key.toLowerCase()]; if (k && playing()) padKey(k, false) })
 paintPlaying()
 const loose = (f: () => void) => (e: Event) => { (e.currentTarget as HTMLElement).blur(); f() }
 $('play').onclick = loose(() => playing() ? stop() : play()); $('restart').onclick = loose(again)
 watch(() => { const b = $('play'), on = playing(), say = on ? 'Stop' : 'Play'; if (b.lastChild!.textContent !== say) { b.lastChild!.textContent = say; setIcon(b, on ? 'stop' : 'play_arrow'); b.title = b.ariaLabel = on ? 'Stop Esc' : 'Play: use the UI here P' }
-  if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
+  if (playing()) $('playabout').textContent = view().input === 'Gamepad' && JSON.stringify([app.doc.screens, app.doc.components]).includes('"shortcut"') ? HAS_KEYS : JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
 const showSheet = (on: string) => { document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
@@ -144,7 +145,7 @@ addEventListener('keydown', e => {
   const run = (f: () => void) => { e.preventDefault(); f() }
   // Only what does not touch the file, while it plays.
   if (k === 'p' && !mod) return run(() => playing() ? stop() : play())
-  if (playing() && !mod && PAD[k] && !(e.target as Element).closest?.('button') && (PAD[k] === 'A' && e.repeat || padKey(PAD[k]!))) return e.preventDefault()
+  if (playing() && !mod && PAD[k] && !(e.target as Element).closest?.('button') && (PAD[k] === 'A' && e.repeat || PAD[k]!.startsWith('Button') && e.repeat || padKey(PAD[k]!))) return e.preventDefault()
   if (playing()) { if (k === 'escape') run(stop); else if (mod && k === 'z') run(e.shiftKey ? redo : undo); return }
   if (mod && k === 'z') run(e.shiftKey ? redo : undo)
   else if (mod && k === 'y') run(redo)

@@ -15,14 +15,20 @@ export type Value = string | number | boolean | number[] | FontFace | ColorSeq |
 export type Props = Record<string, Value>
 
 /** What a node sets, by itself and in a variant: "@Short" (a style query), ":Hover" (a GuiState) or "@Short:Hover". */
-export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion }
+export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion; /** The gamepad button that uses this one, from anywhere on the screen. */ shortcut?: string }
 export const DOES = ['Open', 'Close', 'OpenClose', 'Tab', 'Switch', 'Slider'] as const
 /**
  * What an element does when a player uses it. Open, Close, OpenClose and Tab are for a target, a ScreenGui or an element
  * that shows or not; a Tab also closes the targets of the tabs beside it. A Switch is on or off. A Slider is the track, and
- * the others are what follows its value. All of these are ids, as everything else in the file sees them.
+ * the others are what follows its value. All of these are ids, as everything else in the file sees them. With autoClose, what
+ * an OpenClose opened also closes when a button in it is used, or when a player taps somewhere else, while its button shows.
  */
-export interface Interaction { does: typeof DOES[number]; target?: string; value?: boolean | number; min?: number; max?: number; step?: number; suffix?: string; fill?: string; handle?: string; label?: string }
+export interface Interaction { does: typeof DOES[number]; target?: string; autoClose?: boolean; value?: boolean | number; min?: number; max?: number; step?: number; suffix?: string; fill?: string; handle?: string; label?: string }
+/** The gamepad's buttons that can be a shortcut. A uses what is selected, and the others are for getting about. */
+export const SHORTCUTS = ['ButtonY', 'ButtonX', 'ButtonB', 'ButtonL1', 'ButtonR1', 'ButtonL2', 'ButtonR2', 'ButtonL3', 'ButtonR3'] as const
+/** Roblox's picture of a gamepad button, as UserInputService:GetImageForKeyCode has it. */
+export const glyph = (key: string) => `rbxasset://textures/ui/Controls/DefaultController/${key}@2x.png`
+export const glyphKey = (image: unknown) => typeof image === 'string' ? /^rbxasset:\/\/textures\/ui\/Controls\/DefaultController\/(\w+)@2x\.png$/.exec(image)?.[1] : undefined
 export const REFS = ['target', 'fill', 'handle', 'label'] as const
 export const FROM = ['Fade', 'Scale', 'Top', 'Bottom', 'Left', 'Right'] as const
 /** How long a change takes, as TweenInfo has it. */
@@ -184,13 +190,15 @@ export function unsound(l: Layer, path: string): string[] {
   const bad: string[] = [], a = l.interaction, m = l.motion
   if (a) {
     if (!DOES.includes(a.does)) return [`${path}: ${JSON.stringify(a.does)} is not something it can do. These are: ${DOES.join(', ')}`]
-    for (const k of Object.keys(a)) if (!(['does', ...(a.does === 'Slider' ? ['value', 'min', 'max', 'step', 'suffix', 'fill', 'handle', 'label'] : a.does === 'Switch' ? ['value'] : ['target'])].includes(k))) bad.push(`${path}: ${a.does} has no ${k}`)
+    for (const k of Object.keys(a)) if (!(['does', ...(a.does === 'Slider' ? ['value', 'min', 'max', 'step', 'suffix', 'fill', 'handle', 'label'] : a.does === 'Switch' ? ['value'] : a.does === 'OpenClose' ? ['target', 'autoClose'] : ['target'])].includes(k))) bad.push(`${path}: ${a.does} has no ${k}`)
     for (const k of REFS) if (a[k] !== undefined && typeof a[k] !== 'string') bad.push(`${path}: ${k} is an element`)
     for (const k of ['min', 'max', 'step'] as const) if (a[k] !== undefined && (!num(a[k]) || k === 'step' && a[k]! < 0)) bad.push(`${path}: ${k} is a number`)
     if (a.value !== undefined && !(a.does === 'Slider' ? num(a.value) : typeof a.value === 'boolean')) bad.push(`${path}: the value of a ${a.does} is ${a.does === 'Slider' ? 'a number' : 'true or false'}`)
     if (a.min !== undefined && a.max !== undefined && a.min >= a.max) bad.push(`${path}: max must be more than min`)
+    if (a.autoClose !== undefined && typeof a.autoClose !== 'boolean') bad.push(`${path}: autoClose is true or false`)
     if (a.suffix !== undefined && typeof a.suffix !== 'string') bad.push(`${path}: suffix is text`)
   }
+  if (l.shortcut !== undefined && !(SHORTCUTS as readonly string[]).includes(l.shortcut)) bad.push(`${path}: ${JSON.stringify(l.shortcut)} cannot be a shortcut. These can: ${SHORTCUTS.join(', ')}${l.shortcut === 'ButtonA' ? '. A already uses the button that is selected' : ''}`)
   if (m && !(FROM.includes(m.from) && lasts(m, ['from', 'close']) && (m.close === undefined || typeof m.close === 'object' && m.close && lasts(m.close, ['from']) && (m.close.from === undefined || FROM.includes(m.close.from))))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out","delay":0,"close":{"from":"Fade","time":0.15}}, from ${FROM.join(', ')}`)
   const t = l.transition; if (t && !(eases(t, ['when']) && Object.entries(t.when ?? {}).every(([k, x]) => k.startsWith(':') && parseWhen(k) && eases(x)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out","delay":0}, with "props":{"Size":{"time":0.3}} for some by themselves and "when":{":Hover":{"time":0.05}} for going to a state`)
   return bad

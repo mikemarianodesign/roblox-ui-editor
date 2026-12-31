@@ -1,6 +1,7 @@
 // What a player does to a screen, and what it looks like while that goes on: the editor's Play does with this what the
 // exported script does in Roblox (src/core/script.ts). Without anything done yet, it is how the file starts.
 
+import { popups } from './input.ts'
 import { get, going, isButton, isGui, type Interaction, type Motion, type Node, type Props, type Timing, type UDim2, type Value } from './model.ts'
 
 /** What has been done so far. What is not in here is as the file has it. */
@@ -93,21 +94,43 @@ export class Player {
   private glides = new Map<string, Map<string, Glide>>()
   private last = new Map<string, Props>()
   private resolve: (live: Live) => Node[]
+  /** The popups that were opened, the last one on top, and how each window was before. */
+  private stack: string[] = []
+  private rest = new Map<string, boolean>()
   constructor(resolve: (live: Live) => Node[]) { this.resolve = resolve }
   private isOpen(id: string, at: Map<string, { n: Node }>) { const n = at.get(id)?.n; return this.live.open.get(id) ?? (n ? shows(n) : false) }
   open(id: string, on: boolean, now: number) {
     const trees = this.resolve(this.live), at = byId(trees); if (!at.has(id) || this.isOpen(id, at) === on && !this.runs.has(id)) return
     const parts = windows(trees).get(id) ?? [], time = Math.max(0, ...parts.map(n => lasting(going(n.motion!, on)))), run = this.runs.get(id), was = run && new Map(parts.map(n => [n.id!, this.part(run, now, n)]))
-    this.live.open.set(id, on)
+    if (!this.live.open.has(id)) this.rest.set(id, shows(at.get(id)!.n))
+    this.live.open.set(id, on); this.stack = this.stack.filter(x => x !== id); if (on && on !== this.rest.get(id) && popups(trees).has(id)) this.stack.push(id)
     if (time) this.runs.set(id, { open: on, at: now, time, ...(was ? { was } : {}) }); else this.runs.delete(id)
     // One page at a time.
     if (on) for (const row of tabs(trees)) if (row.some(t => t.interaction!.target === id)) for (const t of row) if (t.interaction!.target !== id && this.isOpen(t.interaction!.target!, at)) this.open(t.interaction!.target!, false, now)
   }
   /** A button is used. */
   press(id: string, now: number) {
-    const at = byId(this.resolve(this.live)), n = at.get(id)?.n, a = n?.interaction; if (!n || !a || get(n, 'Interactable') === false) return
+    const at = byId(this.resolve(this.live)), n = at.get(id)?.n, a = n?.interaction; if (!n || get(n, 'Interactable') === false) return
+    // A menu that closes by itself has done its work, unless this only changes what is in it.
+    if (a?.does !== 'Switch' && a?.does !== 'Tab') for (const m of this.menus()) for (let p = at.get(id)?.parent; p; p = at.get(p.id!)?.parent) if (p.id === m.target && id !== m.button) { this.open(m.target, false, now); break }
+    if (!a) return
     if (a.does === 'Switch') this.live.value.set(id, valueOf(n, this.live) !== true)
     else if (a.target !== undefined) this.open(a.target, a.does === 'Open' || a.does === 'Tab' || a.does === 'OpenClose' && !this.isOpen(a.target, at), now)
+  }
+  /** The screen has another size, or another input: what is open or closed by itself there is so again, as in the script. */
+  settle() { if (!this.live.open.size) return; const at = byId(this.resolve({ ...this.live, open: new Map() })); for (const [id, was] of this.rest) { const n = at.get(id)?.n; if (n && shows(n) === was) continue; this.rest.delete(id); this.live.open.delete(id); this.runs.delete(id); this.stack = this.stack.filter(x => x !== id) } }
+  /** The popup in front, if a player opened one. */
+  top(): string | null { return this.stack.at(-1) ?? null }
+  /** The button that a gamepad's button uses now: one that shows, and with a popup open only what is in that, or what opened it. */
+  shortcut(key: string): string | null {
+    const top = this.top(); let out: string | null = null
+    const walk = (n: Node, in_: boolean) => { if (!shows(n)) return; in_ ||= n.id === top; if (n.shortcut === key && isButton(n) && get(n, 'Interactable') !== false && (top === null || in_ || n.interaction?.does === 'OpenClose' && n.interaction.target === top)) out ??= n.id!; n.children?.forEach(c => walk(c, in_)) }
+    this.resolve(this.live).forEach(r => walk(r, false)); return out
+  }
+  /** The menus that are open and close by themselves, each with the button for it. */
+  menus(): { button: string; target: string }[] {
+    const trees = this.resolve(this.live), at = byId(trees), out: { button: string; target: string }[] = [], walk = (n: Node) => { if (!shows(n)) return; const a = n.interaction; if (a?.does === 'OpenClose' && a.autoClose && a.target !== undefined && this.isOpen(a.target, at)) out.push({ button: n.id!, target: a.target }); n.children?.forEach(walk) }
+    trees.forEach(walk); return out
   }
   /** A slider is held at this share of its width. */
   slide(id: string, f: number) { const n = byId(this.resolve(this.live)).get(id)?.n, a = n?.interaction; if (a?.does !== 'Slider') return; const { min, max } = range(a); this.live.value.set(id, snapped(a, min + f * (max - min))) }

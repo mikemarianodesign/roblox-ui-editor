@@ -1,10 +1,11 @@
 // The panel on the right: the properties of what is selected, under the names Roblox gives them.
 
 import { fits, flowOf, newId, TOKEN_KINDS, type Edit } from '../core/edits.ts'
-import { detach } from '../core/components.ts'
+import { detach, inside } from '../core/components.ts'
 import { malformed } from '../core/rich.ts'
+import { collapse, hint } from '../core/patterns.ts'
 import { parts, target, targets } from '../core/suggest.ts'
-import { FROM, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
+import { FROM, glyphKey, SHORTCUTS, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { nearest, type Family } from '../core/fonts.ts'
 import { addModifier, setAll } from './actions.ts'
 import { families, fontButton, loadFamilies, weightOptions } from './fonts.ts'
@@ -27,7 +28,7 @@ const timedKeys = (t: Transition | undefined) => t && [t, ...STATES.map(s => t.w
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && [whole(n.id!)?.shortcut, (own(n.id!)?.node.children ?? []).length, inside(n).some(c => glyphKey(c.props?.Image))], n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -295,8 +296,16 @@ function doing(t: Target) {
       out.push(field('Value', nums('value', 50, { tip: 'Value at the start' })), field('Range', nums('min', 0, { glyph: '≥', tip: 'Min' }), nums('max', 100, { glyph: '≤', tip: 'Max' })), field('Step', nums('step', 1, { tip: 'Step: 0 for none', min: 0 })), part_('fill', 'Fill', false), part_('handle', 'Handle', false), part_('label', 'Value label', true), a.label ? field('Suffix', suffix) : null) }
     else if (a.does === 'Switch') { const c = el('input', { type: 'checkbox', checked: a.value === true }); c.onchange = () => set({ value: c.checked }); out.push(el('label', { className: 'check' }, c, el('span', { textContent: 'On at the start' }))) }
     else out.push(pickOne(a.does === 'Tab' ? 'Page' : 'Target', a.target, targets(screens(), id, a.does), v => { if (v) set({ target: v }) }))
+    if (a.does === 'OpenClose') { const c = el('input', { type: 'checkbox', checked: !!a.autoClose }); c.onchange = () => { const { autoClose: _, ...rest } = a; put_(c.checked ? { ...rest, autoClose: true } : rest) }; out.push(el('label', { className: 'check', title: 'The target also closes when a button in it is used, or on a tap somewhere else' }, c, el('span', { textContent: 'Auto-close' }))) }
     out.push(el('p', { className: 'about', textContent: ABOUT[a.does] })); if (mine && !own(id)?.node.interaction || mine && own(id)?.node.component) out.push(el('button', { type: 'button', className: 'link', textContent: 'Reset to component', onclick: () => put_(null) }))
   }
+  const top = own(id)?.node
+  if (isButton(t.n)) {
+    const key = whole(id)?.shortcut, from = !layer(id)?.shortcut && !!key, pick = el('select', { ariaLabel: 'Gamepad shortcut' }, el('option', { value: '', textContent: 'None' }), ...SHORTCUTS.map(k => el('option', { value: k, textContent: k.replace('Button', '') }))); pick.value = key ?? ''
+    const hinted = !!top && inside(top).some(c => glyphKey(c.props?.Image)), give = (k: string) => attempt(() => commit(hint(app.doc, id, k)))
+    pick.onchange = () => { if (!pick.value) { if (from) { toast('This comes from its component: change it there'); pick.value = key!; return } return commit([{ op: 'set', id, shortcut: null }]) } if (hinted) give(pick.value); else commit([{ op: 'set', id, shortcut: pick.value }]) }
+    out.push(field('Shortcut', pick)); if (key && top && !top.component && !hinted) out.push(el('button', { type: 'button', className: 'link', textContent: 'Add button hint', title: 'A picture of the gamepad button, which shows while a gamepad is used', onclick: () => give(key) }))
+  } else if (top && parent(id) && inside(top).filter(isButton).length > 1 && !opened(id).some(n => n.interaction?.autoClose)) out.push(el('button', { type: 'button', className: 'link', textContent: 'Collapse into menu button', title: 'On narrow screens, such as a phone held upright', onclick: () => attempt(() => { const m = collapse(app.doc, id); commit(m.edits); toast(`On narrow screens, ${top.name ?? top.class} now opens from a menu button`) }) }))
   const by = opened(id); if (by.length) out.push(el('p', { className: 'about', textContent: `Target of ${by.slice(0, 3).map(n => n.name ?? n.class).join(', ')}${by.length > 3 ? ` and ${by.length - 3} more` : ''}.` }))
   return section('Interaction', out)
 }

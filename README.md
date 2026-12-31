@@ -19,6 +19,8 @@ Open http://localhost:47620. Files are saved as you work, in `~/Documents/Roblox
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
 - **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
 - **Play's canvas:** the canvas around the device changes color while Play is on. Set the color in Settings; it is kept in the browser.
+- **Collapsing menus:** Collapse into menu button (Properties, on a group of buttons) puts it behind a menu button on narrow screens. It closes on a pick, on a tap elsewhere or on B, and starts over when the device turns.
+- **Gamepad shortcuts:** a button can have one (Y, X, B, bumpers, triggers, sticks), with a hint that shows only while a gamepad is used. A popup takes the shortcuts while it is open, and B closes it. In Play with Gamepad: X, Y, Q (L1), E (R1), Z (L2), C (R2).
 - **Input:** the list next to the device says what the player uses, as `UserInputService.PreferredInput` has it: Touch on phones and tablets, Gamepad on a console, Keyboard & mouse on computers, or another choice. Touch draws Roblox's thumbstick and jump button where a phone or tablet has them; in Play they take touches as they do in Roblox. With Gamepad, Play goes from button to button with a gamepad, or with the arrow keys, Return (A), Backspace (B) and `\` (View). A style query can go by PreferredInput, for key hints or bigger buttons.
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
 - **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
@@ -79,6 +81,8 @@ The game's own scripts use attributes, and never have to change `Interactions`:
     shop:SetAttribute("Open", true)          -- a window or a tab's page, with its animation
     track:GetAttribute("Value")              -- a slider (number) or a toggle (true or false)
     track:GetAttributeChangedSignal("Value"):Connect(save)
+    buy.Activated:Connect(purchase)          -- a click or tap
+    buy.Shortcut.Action.Pressed:Connect(purchase) -- its gamepad shortcut, an InputAction
 
 Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
 
@@ -171,4 +175,9 @@ In playtests in Studio, Dec 30 2026. `src/core/input.ts` has the numbers.
 - The next button is the nearest one straight ahead, or else the one least to the side. This rule gives Studio's answer in 376 of 384 moves over four random layouts; where many buttons lie over each other it is a guess (136 of 192).
 - A button under another button cannot be selected. A Frame over it, even an Active one, does not stop that, so what is behind a popup can be selected unless the popup keeps the selection. The exported script sets SelectionGroup and SelectionBehavior on popups for that, moves the selection in and back, and closes on B.
 - A ScrollingFrame is selected first, and then what is in it.
+- Shortcuts are an InputContext, InputAction and InputBinding (Priority 2000, Sink), enabled while their button shows and nothing is in front of it. Never ContextActionService.
+- `Visible = true` is the default and so loses to a style that says false. A menu that a style query hides is opened by a tag (`IsOpen`) with a rule of high priority.
+- Removing a tag and setting `Visible = false` in the same step leaves the element drawn, though GetStyled says false. So closing sets only `Visible`, and the tag stays.
+- `GetStyledPropertyChangedSignal`, connected on a button and its ancestors from a script, crashed Studio 0.751 every time. The script looks again after two Heartbeats instead.
+- Studio's simulated gamepad buttons do not reach InputActions, so shortcuts were playtested with their KeyCode swapped for a keyboard key.
 - Not tried with a real gamepad: Studio's tools can only press keys, which move the same selection. So B, and the script's own check for a gamepad, are untested.

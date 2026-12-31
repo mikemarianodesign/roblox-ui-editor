@@ -3,10 +3,11 @@
 
 import { type Links, type Path, expand, inside } from './components.ts'
 import type { Doc } from './edits.ts'
+import { NO_MAX } from './edits.ts'
 import { luaString } from './export.ts'
 import { popups } from './input.ts'
-import { range, snapped, tabs, windows } from './live.ts'
-import { going, isButton, type Motion, type Node } from './model.ts'
+import { range, shows, snapped, tabs, windows } from './live.ts'
+import { glyphKey, going, isButton, parseWhen, type Motion, type Node } from './model.ts'
 
 export const SCRIPT = 'Interactions'
 /** The tag of a button that is selected, which :Selected goes by. */
@@ -27,21 +28,27 @@ function ways(doc: Doc): Map<string, Path> {
 export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): string | null {
   const nodes = [root, ...inside(root)], acting = nodes.filter(n => n.interaction)
   const wanted = new Set([...acting.map(n => n.interaction!.target), ...doc.screens.filter(s => s.id !== root.id).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)].map(n => n.interaction?.target) }), ...(doc.links as Links | undefined)?.in ?? []].filter((id): id is string => id !== undefined))
-  const mine = [...wanted].filter(id => nodes.some(n => n.id === id)); if (!acting.length && !mine.length) return null
+  const mine = [...wanted].filter(id => nodes.some(n => n.id === id)); const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length) return null
   const moving = windows([root], mine), far = ways(doc), way = (m: Motion, open: boolean) => { const t = going(m, open); return { from: t.from, time: t.time, style: t.style ?? 'Quad', direction: t.direction ?? 'Out', delay: t.delay ?? 0 } }, motion = (n: Node) => ({ at: path(n.id!), open: way(n.motion!, true), close: way(n.motion!, false) })
   /** Where a button leads: in this screen, or by way of another one. */
   const to = (id: string) => { const p = path(id); if (p) return { to: p }; const f = far.get(id); return f && { screen: f[0], to: f.slice(1) } }
   const pops = popups([root, ...doc.screens.filter(s => s.id !== root.id).map(s => expand(doc, s))]), closes = new Set(doc.screens.flatMap(s => [...inside(expand(doc, s))]).filter(n => n.interaction?.does === 'Close' || n.interaction?.does === 'OpenClose').map(n => n.interaction!.target))
+  /** A window that some screens hide by themselves: how it starts, and on which screens it is otherwise, the last one first. */
+  const varies = (id: string) => { const n = nodes.find(n => n.id === id)!, k = n.class === 'ScreenGui' ? 'Enabled' : 'Visible', on = new Map(Object.entries(n.when ?? {}).flatMap(([w, p]) => { const q = parseWhen(w); return q?.query && !q.state && typeof p[k] === 'boolean' ? [[q.query, p[k] as boolean] as const] : [] })); if (!on.size) return undefined
+    return { shows: shows(n), on: (doc.queries ?? []).filter(q => on.has(q.name)).reverse().map(q => ({ shows: on.get(q.name)!, min: q.MinSize, max: q.MaxSize?.map(x => Math.min(x, NO_MAX)), input: q.PreferredInput })) } }
+  const backs = (id: string) => { const n = nodes.find(n => n.id === id)!; return closes.has(id) && !inside(n).some(c => c.shortcut === 'ButtonB') }
   const rows = tabs([root]).map(r => r.flatMap(t => { const x = to(t.interaction!.target!); return x ? [{ at: path(t.id!), ...x }] : [] })).filter(r => r.length)
-  const buttons = acting.filter(n => isButton(n) && ['Open', 'Close', 'OpenClose'].includes(n.interaction!.does)).flatMap(n => { const x = to(n.interaction!.target!); return x ? [{ at: path(n.id!), does: n.interaction!.does, ...x }] : [] })
+  const buttons = acting.filter(n => isButton(n) && ['Open', 'Close', 'OpenClose'].includes(n.interaction!.does)).flatMap(n => { const x = to(n.interaction!.target!); return x ? [{ at: path(n.id!), does: n.interaction!.does, auto: n.interaction!.autoClose || undefined, ...x }] : [] })
   const switches = acting.filter(n => n.interaction!.does === 'Switch').map(n => ({ at: path(n.id!), value: n.interaction!.value === true }))
   const sliders = acting.filter(n => n.interaction!.does === 'Slider').map(n => { const a = n.interaction!, r = range(a), p = (id?: string) => id === undefined ? undefined : path(id); return { at: path(n.id!), value: snapped(a, r.value), min: r.min, max: r.max, step: r.step, suffix: a.suffix || undefined, fill: p(a.fill), handle: p(a.handle), label: p(a.label) } })
   return `${HEAD}
-${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && closes.has(id) || undefined, motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
+${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && backs(id) || undefined, varies: varies(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
 ${list('BUTTONS', buttons)}
 ${list('TABS', rows)}
 ${list('SWITCHES', switches)}
 ${list('SLIDERS', sliders)}
+${list('SHORTCUTS', keyed.map(n => ({ at: path(n.id!), key: n.shortcut, toggles: n.interaction?.does === 'OpenClose' && n.interaction.target !== undefined ? to(n.interaction.target) : undefined })))}
+${list('HINTS', hints.map(n => ({ at: path(n.id!), key: glyphKey(n.props!.Image) })))}
 ${BODY}`
 }
 
@@ -54,6 +61,9 @@ const HEAD = `--!nocheck
 --   window:GetAttributeChangedSignal("Open"):Connect(function() ... end)     and the same for "Value"
 -- Buttons that are selected have the tag "${SELECTED}".
 -- With a gamepad, the selection goes into a popup when it opens and back when it closes, and B closes it.
+-- A button with a shortcut has an InputContext called Shortcut. For a button that your own code handles, connect both:
+--   button.Activated:Connect(buy)
+--   button:WaitForChild("Shortcut").Action.Pressed:Connect(buy)
 
 -- Each path is by name, from the ScreenGui; { "Card", 2 } is the second one called Card.`
 
@@ -62,7 +72,45 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+
+-- On the popups that are open, in every ScreenGui; the attribute OpenedAt says which one is in front.
+local OPEN_POPUP = "OpenPopup"
+-- Over the game's own InputContexts, so that a button of the UI does nothing else at the same time.
+local PRIORITY = 2000
+
+local function front()
+	local best, latest = nil, -1
+	for _, w in CollectionService:GetTagged(OPEN_POPUP) do
+		local at = w:GetAttribute("OpenedAt") or 0
+		if at > latest then
+			best, latest = w, at
+		end
+	end
+	return best
+end
+-- One button of the gamepad, as an InputAction.
+local function binding(parent, name, key)
+	local context = Instance.new("InputContext")
+	context.Name = name
+	context.Priority = PRIORITY
+	context.Sink = true
+	context.Enabled = false
+	local action = Instance.new("InputAction")
+	action.Name = "Action"
+	action.Parent = context
+	local bind = Instance.new("InputBinding")
+	bind.Name = key
+	bind.KeyCode = Enum.KeyCode[key]
+	bind.Parent = action
+	context.Parent = parent
+	return context, action
+end
+local function within(w, x, y)
+	local at, size = w.AbsolutePosition, w.AbsoluteSize
+	return x >= at.X and y >= at.Y and x <= at.X + size.X and y <= at.Y + size.Y
+end
 
 local function run(gui)
 	local function find(root, path)
@@ -112,6 +160,16 @@ local function run(gui)
 	local function shows(w)
 		return w:GetStyled(key(w))
 	end
+	-- Whether it is on the screen, with everything that it is in.
+	local function visible(w)
+		while w and (w:IsA("GuiObject") or w:IsA("LayerCollector")) do
+			if not shows(w) then
+				return false
+			end
+			w = w.Parent
+		end
+		return true
+	end
 	local function isOpen(w)
 		local open = w:GetAttribute("Open")
 		return if open == nil then shows(w) else open
@@ -127,6 +185,21 @@ local function run(gui)
 	local function onOpen(w, f)
 		w:GetAttributeChangedSignal("Open"):Connect(f)
 		w:GetPropertyChangedSignal(key(w)):Connect(f)
+	end
+	-- What pressing each button does, also by its shortcut.
+	local uses, stays, menus = {}, {}, {}
+	local function leave(b)
+		if not stays[b] then
+			for _, menu in menus do
+				if b:IsDescendantOf(menu.window) then
+					menu.close()
+				end
+			end
+		end
+	end
+	local function use(b, f)
+		uses[b] = f
+		b.Activated:Connect(f)
 	end
 	local function select(button, on)
 		if on then
@@ -240,6 +313,44 @@ local function run(gui)
 		return self
 	end
 
+	-- Windows that some screens hide or show by themselves: what they are now without anyone opening them.
+	local natural = {}
+	local function varying(w, info)
+		local function now()
+			local size = gui.AbsoluteSize
+			for _, q in info.on do
+				local fits = (not q.min or (size.X >= q.min[1] and size.Y >= q.min[2])) and (not q.max or (size.X < q.max[1] and size.Y < q.max[2]))
+				if fits and (not q.input or UserInputService.PreferredInput.Name == q.input) then
+					return q.shows
+				end
+			end
+			return info.shows
+		end
+		natural[w] = now
+		-- Visible = true is the default, so a style that says false wins over it. A rule with this tag does not lose.
+		local link = gui:FindFirstChildOfClass("StyleLink")
+		local sheet = link and link.StyleSheet
+		if sheet and not sheet:FindFirstChild("IsOpen") then
+			local rule = Instance.new("StyleRule")
+			rule.Name = "IsOpen"
+			rule.Selector = ".IsOpen"
+			rule.Priority = 1000000
+			rule:SetProperties({ Visible = true })
+			rule.Parent = sheet
+		end
+	end
+	local function show(w, on)
+		if not natural[w] then
+			w[key(w)] = on
+		elseif on then
+			w:AddTag("IsOpen")
+			w:ResetPropertyToDefault(key(w))
+		else
+			-- The tag stays: Studio keeps drawing it when both change in one step. An own false wins over the rule.
+			w[key(w)] = false
+		end
+	end
+
 	local function window(info)
 		local w = find(gui, info.at)
 		if not w then
@@ -254,10 +365,13 @@ local function run(gui)
 				closes = math.max(closes, duration(m.close))
 			end
 		end
-		if w:GetAttribute("Open") == nil then
+		if info.varies then
+			varying(w, info.varies)
+			w:SetAttribute("Open", natural[w]())
+		elseif w:GetAttribute("Open") == nil then
 			w:SetAttribute("Open", shows(w))
 		else
-			w[key(w)] = w:GetAttribute("Open")
+			show(w, w:GetAttribute("Open"))
 		end
 		local open, turn, busy = isOpen(w), 0, false
 		w:GetAttributeChangedSignal("Open"):Connect(function()
@@ -269,19 +383,19 @@ local function run(gui)
 			turn += 1
 			local mine = turn
 			-- A script may have hidden it already.
-			if #parts == 0 or (not open and not shows(w)) then
+			if #parts == 0 or (not open and not w[key(w)]) then
 				for _, part in parts do
 					part.finish()
 				end
 				busy = false
-				w[key(w)] = open
+				show(w, open)
 				return
 			end
 			busy = true
 			for _, part in parts do
 				part.begin(open)
 			end
-			w[key(w)] = true
+			show(w, true)
 			for _, part in parts do
 				part.go(open)
 			end
@@ -290,7 +404,7 @@ local function run(gui)
 					return
 				end
 				if not open then
-					w[key(w)] = false
+					show(w, false)
 				end
 				for _, part in parts do
 					part.finish()
@@ -298,6 +412,27 @@ local function run(gui)
 				busy = false
 			end)
 		end)
+		if info.varies then
+			-- Another size or input: what a player opened or closed there no longer counts.
+			local was = natural[w]()
+			local function check()
+				local now = natural[w]()
+				if now == was then
+					return
+				end
+				was, open, busy = now, now, false
+				turn += 1
+				for _, part in parts do
+					part.finish()
+				end
+				w:RemoveTag("IsOpen")
+				w:ResetPropertyToDefault(key(w))
+				w:SetAttribute("Open", now)
+			end
+			gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(check)
+			UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(check)
+			return
+		end
 		-- For scripts that set Visible or Enabled themselves.
 		w:GetPropertyChangedSignal(key(w)):Connect(function()
 			if not busy and shows(w) ~= open then
@@ -313,18 +448,28 @@ local function run(gui)
 			return
 		end
 		local from, inside = nil, false
-		w.SelectionGroup = true
-		for _, way in { "Up", "Down", "Left", "Right" } do
-			w["SelectionBehavior" .. way] = Enum.SelectionBehavior.Stop
+		local function hold(on)
+			w.SelectionGroup = on
+			for _, way in { "Up", "Down", "Left", "Right" } do
+				w["SelectionBehavior" .. way] = if on then Enum.SelectionBehavior.Stop else Enum.SelectionBehavior.Escape
+			end
 		end
 		local function holds()
 			local at = GuiService.SelectedObject
 			return at ~= nil and (at == w or at:IsDescendantOf(w))
 		end
-		w:GetAttributeChangedSignal("Open"):Connect(function()
-			if isOpen(w) then
+		local function changed()
+			-- A menu that shows because there is room for it is not a popup.
+			local open = isOpen(w) and not (natural[w] and natural[w]())
+			if open == w:HasTag(OPEN_POPUP) then
+				return
+			end
+			if open then
+				w:SetAttribute("OpenedAt", os.clock())
+				w:AddTag(OPEN_POPUP)
+				hold(true)
 				local at = GuiService.SelectedObject
-				if inside or holds() or not (at or UserInputService.PreferredInput == Enum.PreferredInput.Gamepad) then
+				if holds() or not (at or UserInputService.PreferredInput == Enum.PreferredInput.Gamepad) then
 					return
 				end
 				from, inside = at, true
@@ -333,20 +478,130 @@ local function run(gui)
 				if inside and isOpen(w) then
 					GuiService:Select(w)
 				end
-			elseif inside then
-				if holds() or GuiService.SelectedObject == nil then
-					GuiService.SelectedObject = from
+			else
+				w:RemoveTag(OPEN_POPUP)
+				hold(false)
+				if inside then
+					if holds() or GuiService.SelectedObject == nil then
+						GuiService.SelectedObject = if from and visible(from) then from else nil
+					end
+					from, inside = nil, false
 				end
-				from, inside = nil, false
 			end
-		end)
+		end
+		w:GetAttributeChangedSignal("Open"):Connect(changed)
+		if natural[w] then
+			-- After the window itself has settled for the new size or input.
+			local function settled()
+				task.defer(changed)
+			end
+			gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(settled)
+			UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(settled)
+		end
 		if info.closes then
-			UserInputService.InputBegan:Connect(function(input)
-				if input.KeyCode == Enum.KeyCode.ButtonB and isOpen(w) and holds() then
-					setOpen(w, false)
-				end
+			local context, action = binding(w, "Back", "ButtonB")
+			local function check()
+				context.Enabled = front() == w
+			end
+			CollectionService:GetInstanceAddedSignal(OPEN_POPUP):Connect(check)
+			CollectionService:GetInstanceRemovedSignal(OPEN_POPUP):Connect(check)
+			action.Pressed:Connect(function()
+				setOpen(w, false)
 			end)
 		end
+	end
+
+	-- What opened from a button closes when something in it is used, or on a tap somewhere else, while that button shows.
+	local function menu(b, w)
+		local function close()
+			if isOpen(w) and visible(b) then
+				setOpen(w, false)
+			end
+		end
+		table.insert(menus, { window = w, close = close })
+		local function watch(d)
+			if d:IsA("GuiButton") then
+				d.Activated:Connect(function()
+					if not stays[d] then
+						close()
+					end
+				end)
+			end
+		end
+		for _, d in w:GetDescendants() do
+			watch(d)
+		end
+		w.DescendantAdded:Connect(watch)
+		UserInputService.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				local x, y = input.Position.X, input.Position.Y
+				if isOpen(w) and not within(w, x, y) and not within(b, x, y) then
+					close()
+				end
+			end
+		end)
+	end
+
+	-- A button of the gamepad that uses a button of the UI while that shows and no popup is in front of it.
+	local function shortcut(info)
+		local b = find(gui, info.at)
+		if not b then
+			return
+		end
+		local context, action = binding(b, "Shortcut", info.key)
+		local toggles = info.toggles and target({ to = info.toggles.to, screen = info.toggles.screen })
+		local function look()
+			local top = front()
+			context.Enabled = b.Interactable and visible(b) and (top == nil or top == toggles or b == top or b:IsDescendantOf(top))
+		end
+		-- Styles follow a frame or two later. GetStyledPropertyChangedSignal would tell, but it can crash (Dec 2026).
+		local waiting = false
+		local function check()
+			look()
+			if waiting then
+				return
+			end
+			waiting = true
+			RunService.Heartbeat:Wait()
+			RunService.Heartbeat:Wait()
+			waiting = false
+			look()
+		end
+		local w = b
+		while w and (w:IsA("GuiObject") or w:IsA("LayerCollector")) do
+			w:GetPropertyChangedSignal(key(w)):Connect(check)
+			w:GetAttributeChangedSignal("Open"):Connect(check)
+			w = w.Parent
+		end
+		b:GetPropertyChangedSignal("Interactable"):Connect(check)
+		gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(check)
+		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(check)
+		CollectionService:GetInstanceAddedSignal(OPEN_POPUP):Connect(check)
+		CollectionService:GetInstanceRemovedSignal(OPEN_POPUP):Connect(check)
+		task.spawn(check)
+		action.Pressed:Connect(function()
+			if uses[b] then
+				uses[b]()
+			end
+			leave(b)
+		end)
+	end
+
+	-- Pictures of the gamepad's buttons, as they are on the one that is used: a cross on PlayStation, an A on Xbox.
+	local function hint(info)
+		local picture = find(gui, info.at)
+		if not picture then
+			return
+		end
+		local function draw()
+			local image = UserInputService:GetImageForKeyCode(Enum.KeyCode[info.key])
+			if image ~= "" and picture.Image ~= image then
+				picture.Image = image
+			end
+		end
+		UserInputService.GamepadConnected:Connect(draw)
+		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+		draw()
 	end
 
 	local function button(info)
@@ -354,7 +609,7 @@ local function run(gui)
 		if not b then
 			return
 		end
-		b.Activated:Connect(function()
+		use(b, function()
 			local w = target(info)
 			if w then
 				setOpen(w, info.does == "Open" or (info.does == "OpenClose" and not isOpen(w)))
@@ -368,6 +623,9 @@ local function run(gui)
 				end
 				onOpen(w, show)
 				show()
+				if info.auto then
+					menu(b, w)
+				end
 			end
 		end
 	end
@@ -389,7 +647,8 @@ local function run(gui)
 			end
 		end
 		for _, tab in all do
-			tab.button.Activated:Connect(function()
+			stays[tab.button] = true
+			use(tab.button, function()
 				setOpen(tab.page, true)
 			end)
 			onOpen(tab.page, function()
@@ -419,7 +678,8 @@ local function run(gui)
 		end
 		b:GetAttributeChangedSignal("Value"):Connect(show)
 		show()
-		b.Activated:Connect(function()
+		stays[b] = true
+		use(b, function()
 			b:SetAttribute("Value", b:GetAttribute("Value") ~= true)
 		end)
 	end
@@ -510,6 +770,12 @@ local function run(gui)
 	end
 	for _, info in SLIDERS do
 		slider(info)
+	end
+	for _, info in SHORTCUTS do
+		task.spawn(shortcut, info)
+	end
+	for _, info in HINTS do
+		hint(info)
 	end
 end
 `

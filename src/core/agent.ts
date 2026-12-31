@@ -2,6 +2,7 @@
 
 import { bring, carried, componentize, detach, expand, type Pack } from './components.ts'
 import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
+import { collapse, hint as shortcut } from './patterns.ts'
 import { familyOf, fontName } from './fonts.ts'
 import { parts as guess } from './suggest.ts'
 import { REFS, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
@@ -12,7 +13,11 @@ export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<str
 export type Said2 = { [K in keyof Interaction]: Interaction[K] | null }
 export type Said =
   | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
-  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; name?: string }
+  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; name?: string }
+  /** A gamepad button for this one, with its picture on it. */
+  | { op: 'hint'; id: string; key: string }
+  /** A group of buttons that becomes one menu button where there is no room. */
+  | { op: 'collapse'; id: string; name?: string; query?: string }
   | { op: 'move'; id: string; in?: string; before?: string }
   | { op: 'duplicate'; id: string; name?: string; newId?: string }
   | { op: 'delete'; id: string }
@@ -121,6 +126,7 @@ function converted(n: Node, to: string): Node {
   if (n.component) throw new Error('This is an instance: detach it first')
   const keep = (p: Props) => Object.fromEntries(Object.entries(p).filter(([k]) => Object.hasOwn(CLASSES[to]!, k) && CLASSES[to]![k] === CLASSES[n.class]![k]))
   const { styles: _, when, transition, ...rest } = structuredClone(n), has = (k: string) => Object.hasOwn(CLASSES[to]!, k), only = <T extends Timings>(t: T): T => ({ ...t, ...(t.props ? { props: Object.fromEntries(Object.entries(t.props).filter(([k]) => has(k))) } : {}) }), w = Object.entries(when ?? {}).map(([k, p]) => [k, keep(p)] as const).filter(([, p]) => Object.keys(p).length)
+  if (!isButton({ class: to })) delete rest.shortcut
   if (rest.interaction && rest.interaction.does !== 'Slider' && !isButton({ class: to })) delete rest.interaction
   const t = transition && { ...only(transition), ...(transition.when ? { when: Object.fromEntries(Object.entries(transition.when).map(([k, x]) => [k, only(x)])) } : {}) }
   return { ...rest, class: to, ...(t ? { transition: t } : {}), props: keep(n.props ?? {}), ...(n.name === n.class ? { name: to } : {}), ...(w.length ? { when: Object.fromEntries(w) } : {}) }
@@ -161,9 +167,11 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc): { e
       } else if (s.op === 'set') {
         // A * takes in modifiers as well: those that have none of this are not meant.
         const all = findAll(d, s.id), can = (n: Node) => Object.keys(s.props ?? {}).every(k => Object.hasOwn(CLASSES[n.class]!, k)), some = [s.id].flat().some(r => r.includes('*')) && all.some(can) ? all.filter(can) : all
-        if (s.interaction || s.interaction === null || s.motion !== undefined) { if (s.when) throw new Error('interaction and motion are the same in every variant: leave out when'); for (const n of some) { if (s.interaction === null) run([{ op: 'set', id: n.id!, interaction: null }]); if (s.motion !== undefined) run([{ op: 'set', id: n.id!, motion: s.motion }]) } }
+        if (s.interaction || s.interaction === null || s.motion !== undefined || s.shortcut !== undefined) { if (s.when) throw new Error('interaction, motion and shortcut are the same in every variant: leave out when'); for (const n of some) { if (s.shortcut !== undefined) run([{ op: 'set', id: n.id!, shortcut: s.shortcut }]); if (s.interaction === null) run([{ op: 'set', id: n.id!, interaction: null }]); if (s.motion !== undefined) run([{ op: 'set', id: n.id!, motion: s.motion }]) } }
         for (const n of some) run([{ op: 'set', id: n.id!, ...(s.when !== undefined ? { when: s.when } : {}), ...(s.styles !== undefined ? { styles: s.styles && s.styles.map(x => style(d, x)) } : {}), ...(s.transition !== undefined ? { transition: s.transition } : {}), ...(s.props ? { props: Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, v === null ? v : enumed(n.class, k, v)])) } : {}), ...(s.name !== undefined ? { name: s.name } : {}) }, ...(s.when && parseWhen(s.when)?.state && isButton(n) && n.props?.AutoButtonColor === undefined && !d.styles?.some(x => n.styles?.includes(x.id!) && x.props?.AutoButtonColor !== undefined) ? [{ op: 'set', id: n.id!, props: { AutoButtonColor: false } } as Edit] : [])])
         if (s.interaction) for (const n of some) does(n.id!, s.interaction, i, s.op)
+      } else if (s.op === 'hint') run(shortcut(d, real(d, find(d, s.id)).node.id!, s.key))
+      else if (s.op === 'collapse') { const m = collapse(d, real(d, find(d, s.id)).node.id!, { ...(s.name ? { name: s.name } : {}), ...(s.query ? { query: s.query } : {}) }); run(m.edits); made.push({ id: m.button, name: s.name ?? 'MenuButton' })
       } else if (s.op === 'move') {
         const n = find(d, s.id), had = real(d, n).parent, into = s.in === undefined ? had : find(d, s.in)
         const before = s.before === undefined ? null : find(d, s.before).id!
@@ -237,7 +245,7 @@ export function hidden(doc: Doc): string[] {
 
 /** The tree in as few words as say it all: one line each, with only what is set. */
 export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
-  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}`
+  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}${l.shortcut ? ` shortcut ${l.shortcut}` : ''}`
   const line = (n: Node, d: number): string => { const c = n.component && doc?.components?.find(c => c.id === n.component); return `${'  '.repeat(d)}${n.class} ${n.name ?? n.class} #${n.id}${n.locked ? ' (locked)' : ''}${c ? ` (instance of ${c.name})` : ''}${styled(n)}${Object.entries(n.over ?? {}).map(([k, l]) => `\n${'  '.repeat(d + 1)}its #${n.id}/${k}:${styled(l)}`).join('')}` }
   const walk = (n: Node, d: number): string[] => [line(n, d), ...(d < depth ? (n.children ?? []).flatMap(c => walk(c, d + 1)) : n.children?.length ? [`${'  '.repeat(d + 1)}… ${n.children.length} in it`] : [])]
   return roots.flatMap(r => walk(r, 0)).join('\n')
