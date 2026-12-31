@@ -58,6 +58,8 @@ Your browser opens the editor, at http://localhost:47620. Leave the terminal ope
 
 Start from one of the three examples, from a blank file, or by connecting your agent. In an example, press **Play**: the buttons, cards and tabs work. A short list on the canvas shows what to try next.
 
+To send screens to an open place, [turn on one setting in Studio](#send-it-to-studio) first. Designing, Play and exporting files work without it.
+
 ## The editor
 
 ![The editor with the loadout open: elements on the left, the design on an iPhone in the middle, and the properties of the selected button on the right](docs/loadout-in-editor.jpg)
@@ -227,13 +229,13 @@ Windows and cards can fade, scale, pop or slide in, one after another, and butto
 
 <img src="docs/studio.webp" width="800" alt="The window is sent to Studio, its title gets a new color there, and the change is brought back into the editor">
 
+The first time, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
+
 Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin is needed, and one undo in Studio takes it back.
 
 Your own images, and those of the examples, have to be on Roblox first. With an [API key](#your-files-and-keys) the editor uploads them after asking. Without one, you can send everything else and leave them empty. In an example, delete `ExampleBackground` before you send it: it only stands in for your game.
 
 Changed something in Studio? **Sync** lists it, and brings in what you check.
-
-The first time, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
 
 You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
