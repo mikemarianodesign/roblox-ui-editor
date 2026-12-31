@@ -52,7 +52,7 @@ ${list('SWITCHES', switches)}
 ${list('SLIDERS', sliders)}
 ${list('SHORTCUTS', keyed.map(n => ({ at: path(n.id!), key: n.shortcut, toggles: n.interaction?.does === 'OpenClose' && n.interaction.target !== undefined ? to(n.interaction.target) : undefined })))}
 ${list('HINTS', hints.map(n => ({ at: path(n.id!), key: glyphKey(n.props!.Image) })))}
-${list('BURSTS', going_.map(w => ({ at: path(w.n.id!), count: w.n.burst!.count, press: w.button === undefined ? undefined : to(w.button), open: w.window === undefined ? undefined : path(w.window) })).filter(w => w.press || w.open))}
+${list('BURSTS', going_.map(w => ({ at: path(w.n.id!), count: w.n.burst!.count, delay: w.n.burst!.delay || undefined, press: w.button === undefined ? undefined : to(w.button), open: w.window === undefined ? undefined : path(w.window) })).filter(w => w.press || w.open))}
 ${BODY}`
 }
 
@@ -646,7 +646,10 @@ local function run(gui)
 		local function go()
 			-- On for a moment, as Emit() puts nothing out in Studio 0.751. More than 400 a second is not possible.
 			last += 1
-			local mine, time = last, math.max(0.1, info.count / 400)
+			local mine, time = last, math.max(0.05, info.count / 400)
+			if info.delay then
+				task.wait(info.delay)
+			end
 			emitter.Rate = info.count / time
 			emitter.Enabled = true
 			task.wait(time)

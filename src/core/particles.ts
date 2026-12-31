@@ -26,7 +26,7 @@ export const lasts = (n: Node) => { const s = get<number>(n, 'TimeScale'); retur
 
 /** How long a burst of this many takes, in seconds. Emit() puts nothing out in Studio 0.751 (Dec 31 2026), so the exported script
  * turns the emitter on for as long as it needs; and no emitter gives more than 400 a second. */
-export const pulse = (count: number) => Math.max(0.1, count / 400)
+export const pulse = (count: number) => Math.max(0.05, count / 400)
 /** Its particles now, the oldest first. `b` is its parent, before that is turned; `k` its scale. */
 export function particles(n: Node, b: { x: number; y: number; w: number; h: number }, k: number, e: Emitting): Particle[] {
   const speedOfTime = Math.max(0, Math.min(1, get<number>(n, 'TimeScale'))), rate = get<number>(n, 'Rate'), life = get<Vec2>(n, 'Lifetime'), longest = Math.max(...life), seed = hash(n.id ?? ''), born: [age: number, seed: number][] = []
@@ -35,7 +35,7 @@ export function particles(n: Node, b: { x: number; y: number; w: number; h: numb
     const now = e.now * speedOfTime, first = Math.max(Math.ceil((now - longest) * rate), e.since === -Infinity ? -Infinity : Math.ceil(e.since * speedOfTime * rate)), last = Math.floor(now * rate)
     for (let i = Math.max(first, last - MOST + 1); i <= last; i++) born.push([now - i / rate, i])
   }
-  for (const [j, x] of e.bursts.entries()) { const spent = e.now - x.at, a_second = x.count / pulse(x.count); if (spent >= 0 && (spent - pulse(x.count)) * speedOfTime < longest) for (let i = 0; i < Math.min(MOST, x.count); i++) if (spent >= i / a_second) born.push([(spent - i / a_second) * speedOfTime, 1e6 * (j + 1) + Math.round(x.at * 10) * 1009 + i]) }
+  for (const [j, x] of e.bursts.entries()) { const spent = e.now - x.at, a_second = x.count / pulse(x.count); if (spent >= 0 && (spent - pulse(x.count)) * speedOfTime < longest) for (let i = 0; i < Math.min(MOST, x.count); i++) if (spent >= (i + 1) / a_second) born.push([(spent - (i + 1) / a_second) * speedOfTime, 1e6 * (j + 1) + Math.round(x.at * 10) * 1009 + i]) }
   const speed = get<Vec2>(n, 'Speed'), spread = get<number>(n, 'SpreadAngle'), aim = get<number>(n, 'EmissionAngle'), pull = get<Vec2>(n, 'Acceleration'), slow = Math.max(0, get<number>(n, 'Drag')) * Math.LN2, over = get<Vec2>(n, 'EmissionSpread'), off = get<Vec2>(n, 'EmissionOffset'), point = get<string>(n, 'EmissionMode') === 'Point'
   const size = get<NumberSeq>(n, 'Size'), squash = get<NumberSeq>(n, 'Squash'), fade = get<NumberSeq>(n, 'Transparency'), start = get<Vec2>(n, 'Rotation'), spin = get<Vec2>(n, 'RotSpeed'), { frames } = grid(n), fps = get<Vec2>(n, 'FlipbookFramerate'), mode = get<string>(n, 'FlipbookMode'), anywhere = get<boolean>(n, 'FlipbookStartRandom'), soft = get<boolean>(n, 'FlipbookBlendFrames')
   const out: Particle[] = []

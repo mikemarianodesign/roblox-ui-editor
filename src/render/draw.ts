@@ -250,7 +250,7 @@ function inked(img: HTMLImageElement, g: ReturnType<typeof grid>, cell: number, 
   const steps = color.map(v => Math.round(v / 8) * 8), k = `${g.cols} ${g.rows} ${cell} ${steps} ${bright}`; let had = inks.get(img); if (!had) inks.set(img, had = new Map())
   const have = had.get(k); if (have) return have
   if (had.size > 600) had.clear()
-  const w = img.naturalWidth / g.cols, h = img.naturalHeight / g.rows, z = Math.min(1, 256 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * z)); c.height = Math.max(1, Math.round(h * z))
+  const w = img.naturalWidth / g.cols, h = img.naturalHeight / g.rows, z = Math.min(1, 512 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * z)); c.height = Math.max(1, Math.round(h * z))
   const x = c.getContext('2d', { willReadFrequently: true })!; x.imageSmoothingQuality = 'high'; x.drawImage(img, (cell % g.cols) * w, Math.floor(cell / g.cols) * h, w, h, 0, 0, c.width, c.height)
   if (bright !== 1 || steps.some(v => v < 255)) { const d = x.getImageData(0, 0, c.width, c.height), m = steps.map(v => Math.min(255, v) / 255 * bright); for (let i = 0; i < d.data.length; i += 4) for (let j = 0; j < 3; j++) d.data[i + j] = Math.min(255, d.data[i + j]! * m[j]!); x.putImageData(d, 0, 0) }
   had.set(k, c); return c

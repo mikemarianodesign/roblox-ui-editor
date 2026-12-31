@@ -4,7 +4,7 @@ import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look, type View } from '../core/resolve.ts'
 import { peeked, Player, shows } from '../core/live.ts'
-import { lasts, waits, type Preset, type Emitting } from '../core/particles.ts'
+import { lasts, pulse, waits, type Emitting } from '../core/particles.ts'
 import { get, isButton, isGui, isEmitter, isImage, isText, SHORTCUTS, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { inputOf, modals, overControls, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
@@ -134,25 +134,32 @@ let flying = false
 /** While editing, only the emitters of what is selected move: when each was last changed or set off, and as what. */
 const tried = new Map<string, { as: string; at: number }>(), begun = new Map<string, number>()
 /** Set a burst off on the canvas, to look at it. */
-export function tryBurst(id: string) { const n = node(id); if (n) { tried.set(id, { as: JSON.stringify(n.props), at: performance.now() / 1000 }); refresh() } }
+export function tryBurst(...ids: string[]) { const at = performance.now() / 1000; for (const id of ids) { const n = node(id); if (n) tried.set(id, { as: JSON.stringify(n.props), at }) } refresh() }
 function emitting(n: Node): Emitting {
   const now = performance.now() / 1000, id = n.id!, on = get<boolean>(n, 'Enabled') && get<number>(n, 'Rate') > 0
-  const air = (bursts: Emitting['bursts'], since: number): Emitting => { if (on || bursts.some(b => now - b.at < lasts(n))) flying = true; return { now, since, bursts } }
+  const air = (bursts: Emitting['bursts'], since: number): Emitting => { if (on || bursts.some(b => now - b.at < lasts(n) + pulse(b.count))) flying = true; return { now, since, bursts } }
   if (play) { if (!begun.has(id)) begun.set(id, now); return air(play.player.bursts(id), begun.get(id)!) }
   begun.clear(); if (!chosen().some(c => c.children?.some(m => m.id === id))) return STILL()
   if (on) return air([], -Infinity)
   // Another setting is seen right away.
   const as = JSON.stringify(n.props), had = tried.get(id); if (had?.as !== as) tried.set(id, { as, at: now }); const t = tried.get(id)!
-  return air([{ at: t.at, count: whole(id)?.burst?.count ?? 16 }], now)
+  return air([{ at: t.at + (whole(id)?.burst?.delay ?? 0), count: whole(id)?.burst?.count ?? 16 }], now)
 }
 /** The textures of the presets, by name. */
 const textures = new Map<string, Promise<HTMLImageElement>>()
 export const texture = (name: string) => { let p = textures.get(name); if (!p) textures.set(name, p = new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`${name} could not be read`)); i.src = `/src/particles/${name}.png` })); return p }
-/** A preset as it moves, small. It goes on for as long as the canvas is on the page. */
-export async function trailer(c: HTMLCanvasElement, p: Preset, w: number, h: number) {
-  const d = devicePixelRatio, i = await texture(p.texture), x = c.getContext('2d')!, from = performance.now() / 1000, z = p.burst ? 0.5 : 0.62; c.width = w * d; c.height = h * d
-  const e: Node = { class: 'ParticleEmitter2D', id: p.name, props: { ...p.props, TextureContent: 'it', ...(p.burst ? { Enabled: false } : {}) } }, box = { node: { class: 'Frame', id: 'f', props: { BackgroundTransparency: 1, BorderSizePixel: 0 }, children: [e] }, x: w / z * 0.2, y: h / z * (p.burst ? 0.42 : 0.3), w: w / z * 0.6, h: h / z * 0.4, k: 1, pk: 1, children: [] } as unknown as Box
-  const go = () => { if (!c.isConnected) return; const now = performance.now() / 1000, loop = 1.6, at = from + Math.floor((now - from) / loop) * loop; x.setTransform(d * z, 0, 0, d * z, 0, 0); x.clearRect(0, 0, w / z, h / z); fly(x, box, new Map([['it', i]]), () => ({ now, since: -Infinity, bursts: p.burst ? [at - loop, at].map(at => ({ at, count: Math.round(p.burst! * 0.6) })) : [] })); requestAnimationFrame(go) }
+/** Emitters as they move, small, with the names of textures for images. It goes on for as long as the canvas is on the page, and rests while it is out of sight. */
+export async function trailer(c: HTMLCanvasElement, all: Node[], w: number, h: number, big = false) {
+  const d = Math.min(2, devicePixelRatio), nodes = all.map((n, i) => ({ ...n, id: `${n.name} ${i}` })), art = new Map<string, HTMLImageElement>(); for (const n of nodes) { const t = get<string>(n, 'TextureContent'); art.set(t, await texture(t)) }
+  const x = c.getContext('2d')!, from = performance.now() / 1000, bursts = nodes.some(n => n.burst), z = big ? h / 620 : bursts ? 0.5 : 0.62, loop = big ? 2.6 : 1.6; c.width = w * d; c.height = h * d; let seen = true; new IntersectionObserver(e => { seen = e.at(-1)!.isIntersecting }).observe(c)
+  const at = big ? bursts ? { w: 180, h: 180, y: 220 } : { w: 330, h: 90, y: 330 } : { w: w / z * 0.6, h: h / z * 0.4, y: h / z * (bursts ? 0.42 : 0.3) }
+  const box = { node: { class: 'Frame', id: 'f', props: { BackgroundTransparency: 1, BorderSizePixel: 0 }, children: nodes }, x: (w / z - at.w) / 2, ...at, k: 1, pk: 1, children: [] } as unknown as Box
+  const go = () => {
+    if (!c.isConnected) return; requestAnimationFrame(go); if (!seen) return
+    const now = performance.now() / 1000, t = from + Math.floor((now - from) / loop) * loop; x.setTransform(d * z, 0, 0, d * z, 0, 0); x.clearRect(0, 0, w / z, h / z)
+    if (big) { x.fillStyle = '#3a4170'; x.beginPath(); x.roundRect(box.x, box.y, box.w, box.h, 20); x.fill() }
+    fly(x, box, art, n => ({ now, since: big && bursts ? t : -Infinity, bursts: n.burst ? (big ? [t] : [t - loop, t]).map(at => ({ at: at + (n.burst!.delay ?? 0), count: n.burst!.count })) : [] }))
+  }
   requestAnimationFrame(go)
 }
 /** Something like a game behind it. */
@@ -648,7 +655,7 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
   const z = Math.min(1400 / Math.max(a.w, a.h), element ? 4 : 2), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(a.w * z)); c.height = Math.max(1, Math.round(a.h * z))
   const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v)
   // What the last press set off, as it is a moment later.
-  const went = last && player.went === last ? last : null, at = (n: Node): Emitting => ({ ...STILL(), now: went === null ? 1000 : went + 0.4, bursts: player.bursts(n.id!).filter(b => b.at === went) })
+  const went = last && player.went === last ? last : null, at = (n: Node): Emitting => ({ ...STILL(), now: went === null ? 1000 : went + 0.4, bursts: player.bursts(n.id!).filter(b => went !== null && b.at >= went) })
   const touched = guides && !component && held === 'Touch'; draw(x, touched ? roots.filter(r => !overControls(r.node)) : roots, images, at); if (touched) { controls(x, v); draw(x, roots.filter(r => overControls(r.node)), images, at) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)

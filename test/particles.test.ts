@@ -9,7 +9,7 @@ import { resolved, used } from '../src/core/images.ts'
 import { Player } from '../src/core/live.ts'
 import { CLASSES, valid, type Node } from '../src/core/model.ts'
 import { resolve } from '../src/core/resolve.ts'
-import { along, emitter, particles, preset, PRESETS, tone, waits } from '../src/core/particles.ts'
+import { along, emitter, particles, preset, PRESETS, pulse, tone, waits } from '../src/core/particles.ts'
 
 const PIC = 'local://aaaaaaaaaaaa', box = { x: 100, y: 100, w: 200, h: 100 }
 const still = (props = {}): Node => ({ class: 'ParticleEmitter2D', id: 'e', props: { Lifetime: [1, 1], Speed: [100, 100], SpreadAngle: 0, Rotation: [0, 0], RotSpeed: [0, 0], Size: [[0, 10], [1, 10]], EmissionMode: 'Point', EmissionSpread: [0, 0], Enabled: false, ...props } })
@@ -22,13 +22,13 @@ test('a sequence and a color are read in between', () => {
   assert.deepEqual(tone([[0, '#000000'], [1, '#ffffff']], 0.5).map(Math.round), [128, 128, 128])
 })
 test('a burst goes up from the middle, slows with Drag, falls with Acceleration, and ends', () => {
-  const at = (props: object, now: number) => particles(still(props), box, 1, { now, since: 0, bursts: [{ at: 0, count: 3 }] })
+  const at = (props: object, now: number) => particles(still(props), box, 1, { now, since: 0, bursts: [{ at: -pulse(3) / 3, count: 3 }] })
   const p = at({}, 0.5); assert.equal(p.length, 3); assert.ok(p.every(x => Math.abs(x.x - 200) < 1e-6 && x.w === 10)); assert.ok(p.some(x => Math.abs(x.y - 100) < 1e-6))
   assert.ok(at({ Drag: 1 }, 0.5)[0]!.y > 101); assert.ok(at({ Acceleration: [0, 400] }, 0.5)[0]!.y > 149); assert.equal(at({}, 1.11).length, 0)
   assert.ok(at({ EmissionAngle: 90 }, 0.5)[0]!.x > 239)
 })
 test('it moves as it did in Studio 0.751', () => {
-  const one = (props: object, now: number) => particles(still(props), box, 1, { now, since: 0, bursts: [{ at: 0, count: 1 }] })[0]!, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 4, `${a} is not near ${b}`)
+  const one = (props: object, now: number) => particles(still(props), box, 1, { now, since: 0, bursts: [{ at: -pulse(1), count: 1 }] })[0]!, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 4, `${a} is not near ${b}`)
   near(150 - one({ Lifetime: [4, 4], Drag: 1 }, 0.931).y, 69.6); near(one({ Lifetime: [4, 4], Speed: [0, 0], Acceleration: [0, 100] }, 1.231).y - 150, 74.2)
   near(one({ Lifetime: [4, 4], Speed: [0, 0], Acceleration: [0, 200], Drag: 1 }, 0.831).y - 150, 54.9); near(one({ Lifetime: [4, 4], Speed: [0, 0], Acceleration: [0, 200], Drag: 1 }, 1.631).y - 150, 185.2)
   const s = one({ Squash: [[0, 2], [1, 2]] }, 0.5), t = one({ Squash: [[0, -1], [1, -1]] }, 0.5); near(s.h, 30); near(s.w * 3, 10); assert.deepEqual([t.w, t.h], [20, 5])

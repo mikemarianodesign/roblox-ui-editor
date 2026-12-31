@@ -119,7 +119,7 @@ export class Player {
     if (on) for (const row of tabs(trees)) if (row.some(t => t.interaction!.target === id)) for (const t of row) if (t.interaction!.target !== id && this.isOpen(t.interaction!.target!, at)) this.open(t.interaction!.target!, false, now)
   }
   /** The emitters that wait for this go off. */
-  private burst(trees: Node[], id: string, now: number) { for (const w of waits(trees, new Set(windows(trees).keys()))) if (w.button === id || w.window === id) this.emitted.set(w.n.id!, [...(this.emitted.get(w.n.id!) ?? []).slice(-9), { at: now, count: w.n.burst!.count }]) }
+  private burst(trees: Node[], id: string, now: number) { for (const w of waits(trees, new Set(windows(trees).keys()))) if (w.button === id || w.window === id) this.emitted.set(w.n.id!, [...(this.emitted.get(w.n.id!) ?? []).slice(-9), { at: now + (w.n.burst!.delay ?? 0), count: w.n.burst!.count }]) }
   bursts(id: string): Emitting['bursts'] { return this.emitted.get(id) ?? [] }
   /** When something last went off. */
   get went(): number | null { const all = [...this.emitted.values()].flat().map(b => b.at); return all.length ? Math.max(...all) : null }

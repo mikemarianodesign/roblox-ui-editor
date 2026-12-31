@@ -7,7 +7,8 @@ import { collapse, hint } from '../core/patterns.ts'
 import { parts, target, targets } from '../core/suggest.ts'
 import { along, waits } from '../core/particles.ts'
 import { windows } from '../core/live.ts'
-import { add as addParticles, change as changePreset } from './particles.ts'
+import { effectOf, effectsIn, recolored, resized, scaleOf } from '../core/effects.ts'
+import { add as addParticles, change as changePreset, exchange } from './particles.ts'
 import { FROM, glyphKey, isEmitter, type Burst, SHORTCUTS, type Interaction, type Motion, child, CLASSES, CORNERS, ENUMS, fixed, get, isButton, isGui, isImage, isText, isToken, STATES, type State, type Timing, type Timings, type Transition, type ColorSeq, type FontFace, type Kind, type Node, type NumberSeq, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { nearest, type Family } from '../core/fonts.ts'
 import { addModifier, setAll } from './actions.ts'
@@ -427,8 +428,27 @@ const when = (n: Node): 'Always' | 'Press' | 'Open' | 'Never' => whole(n.id!)?.b
 const shownGroups = new Set<string>(JSON.parse(saved('particles', '[]')))
 function group(title: string, ...kids: (HTMLElement | null | false)[]) { const d = el('details', { open: shownGroups.has(title) }, el('summary', { textContent: title }), div('stroke', ...kids)); d.ontoggle = () => { d.open ? shownGroups.add(title) : shownGroups.delete(title); keep('particles', JSON.stringify([...shownGroups])) }; return d }
 function particles(t: Target) {
-  const own_ = mods(t.n).filter(isEmitter)
-  return section('Particles', own_.map(e => {
+  const own_ = mods(t.n).filter(isEmitter), groups = effectsIn(own_)
+  return section('Particles', [...groups.map(g => whole_(t, g)), ...own_.filter(e => !effectOf(e.name)).map(e => single(t, e))], iconButton('add', 'Add particles or an effect', () => addParticles(t.n.id!)))
+}
+const TINTS: [string, string | undefined][] = [['As it was made', undefined], ['Gold', '#ffc53d'], ['Red', '#ff4a3d'], ['Pink', '#ff5cc0'], ['Purple', '#a45cff'], ['Blue', '#3d8bff'], ['Cyan', '#35dcff'], ['Green', '#4be37a']]
+/** An effect: all its emitters together, and under it each by itself. */
+function whole_(t: Target, g: ReturnType<typeof effectsIn>[number]) {
+  const ids = g.nodes.map(n => n.id!), bursts = g.nodes.filter(n => whole(n.id!)?.burst), b = bursts.length ? whole(bursts[0]!.id!)!.burst! : undefined, key = `effect ${g.name}`
+  const all = (v: Partial<Burst>, bare = false) => commit(bursts.map(n => { const { button: _, ...rest } = whole(n.id!)!.burst!; return { op: 'set', id: n.id!, burst: { ...rest, ...(b?.button && !bare ? { button: b.button } : {}), ...v } } }))
+  const go = el('select', { ariaLabel: 'Emit' }, el('option', { value: 'Press', textContent: 'Burst on press' }), el('option', { value: 'Open', textContent: 'Burst when it opens' })); if (b) go.value = b.on; go.onchange = () => all({ on: go.value as 'Press' | 'Open' }, true)
+  const inButton = isButton(t.n) || !!above(t.n.id!).some(isButton), waiting = b?.on === 'Open' ? waits(screens(), new Set(windows(screens()).keys())).find(w => w.n.id === bursts[0]!.id)?.window : undefined
+  const now_ = () => ({ ...g, nodes: ids.flatMap(id => node(id) ?? []) }), d = el('details', { open: shownGroups.has(key) }, el('summary', { textContent: `${ids.length} layers` }), div('stroke layers', ...g.nodes.map(e => single(t, e)))); d.ontoggle = () => { d.open ? shownGroups.add(key) : shownGroups.delete(key); keep('particles', JSON.stringify([...shownGroups])) }
+  return div('stroke emitter effect', div('named', el('b', { textContent: g.name }), iconButton('swap_horiz', 'Change effect', () => exchange(t.n.id!, g.nodes)), iconButton('remove', `Remove ${g.name}`, () => commit(ids.map(id => ({ op: 'delete', id }))))),
+    b && field('Emit', go), b?.on === 'Press' && pickOne('Button', b.button, buttonsOf(), v => all(v ? { button: v } : {}, !v), inButton ? 'The one it is in' : 'Choose…'), b?.on === 'Open' && el('p', { className: 'about', textContent: opens(waiting) }),
+    b && button('Play effect', 'play_arrow', () => tryBurst(...ids)),
+    field('Size', number(() => Math.round(scaleOf(now_()) * 100), v => { const was = scaleOf(now_()) * 100; if (v > 0 && was > 0) commit(resized(now_().nodes, v / was).map(x => ({ op: 'set', ...x }))) }, { min: 10, max: 500, whole: true, glyph: '%', tip: 'How big, next to how it was made' })),
+    field('Color', div('tints', ...TINTS.map(([name, c]) => { const x = el('button', { type: 'button', className: 'tint', title: name, ariaLabel: name, onclick: () => commit(recolored(now_(), c).map(x => ({ op: 'set', ...x }))) }); if (c) x.style.background = c; return x }))), d)
+}
+const buttonsOf = () => screens().flatMap(s => inside(s).filter(isButton).map(x => ({ n: { ...x, name: `${parent(x.id!)?.name ?? s.name} › ${x.name ?? x.class}` }, depth: 0 })))
+const opens = (w: string | undefined) => w ? `Goes off when ${node(w)?.name ?? 'it'} opens.` : 'No button opens what it is in. It goes off when a script sets the attribute Open there.'
+function single(t: Target, e: Node) {
+
     const id = e.id!, m: Target = { n: e, ids: [id] }, kind = when(e), b = whole(id)?.burst, count = () => whole(id)?.burst?.count ?? 16
     const go = el('select', { ariaLabel: 'Emit' }, ...([['Always', 'All the time'], ['Press', 'Burst on press'], ['Open', 'Burst when it opens'], ['Never', 'Only from a script']] as const).map(([k, name]) => el('option', { value: k, textContent: name }))); go.value = kind
     go.onchange = () => {
@@ -436,23 +456,22 @@ function particles(t: Target) {
       commit([{ op: 'set', id, props: { Enabled: k === 'Always' ? null : false }, burst: k === 'Press' || k === 'Open' ? { on: k, count: count() } : null }])
     }
     const set = (v: Partial<Burst>) => { if (!scrubbing) commit([{ op: 'set', id, burst: { ...whole(id)!.burst!, ...v } }]) }, inButton = isButton(t.n) || !!above(t.n.id!).some(isButton)
-    const buttons = () => screens().flatMap(s => inside(s).filter(isButton).map(x => ({ n: { ...x, name: `${parent(x.id!)?.name ?? s.name} › ${x.name ?? x.class}` }, depth: 0 })))
     const waiting = kind === 'Open' ? waits(screens(), new Set(windows(screens()).keys())).find(w => w.n.id === id)?.window : undefined
     const img = text(m, 'TextureContent'), about = el('small'); refreshers.push(() => { const v = get<string>(now(m), 'TextureContent'), p = imageOf(v); about.textContent = v === get<string>({ class: 'ParticleEmitter2D' }, 'TextureContent') ? 'Roblox’s own sparkles, drawn here as something like them.' : !v ? 'Choose an image: nothing shows without one.' : p ? `${p.name}, ${p.w} × ${p.h}. ${assetOf(p.id) ? 'On Roblox.' : 'Uploaded to Roblox when you export.'}` : ''; about.hidden = !about.textContent })
     img.onblur = () => { const v = img.value.trim(), u = /^\d+$/.test(v) ? `rbxassetid://${v}` : v; if (u !== get(now(m), 'TextureContent')) put(m, { TextureContent: u }); img.value = u }
     const layout = get<string>(e, 'FlipbookLayout')
-    return div('stroke emitter', div('named', el('b', { textContent: e.name ?? e.class }), iconButton('swap_horiz', 'Change preset', () => changePreset(id)), iconButton('remove', `Remove ${e.name ?? 'particles'}`, () => commit([{ op: 'delete', id }]))),
+    return div('stroke emitter', div('named', el('b', { textContent: effectOf(e.name) ? e.name!.slice(effectOf(e.name)!.length + 2) : e.name ?? e.class }), !effectOf(e.name) && iconButton('swap_horiz', 'Change preset', () => changePreset(id)), iconButton('remove', `Remove ${e.name ?? 'particles'}`, () => commit([{ op: 'delete', id }]))),
       field('Emit', go), kind === 'Always' && field('Rate', num(m, 'Rate', { min: 0, tip: 'Rate: particles per second' })),
       (kind === 'Press' || kind === 'Open') && field('Count', number(count, v => set({ count: v }), { min: 1, max: 500, whole: true, tip: 'How many at once' })),
-      kind === 'Press' && pickOne('Button', b?.button, buttons(), v => { const { button: _, ...rest } = b!; commit([{ op: 'set', id, burst: v ? { ...rest, button: v } : rest }]) }, inButton ? 'The one it is in' : 'Choose…'),
-      kind === 'Open' && el('p', { className: 'about', textContent: waiting ? `Goes off when ${node(waiting)?.name ?? 'it'} opens.` : 'No button opens what it is in. It goes off when a script sets the attribute Open there.' }),
+      (kind === 'Press' || kind === 'Open') && field('Delay', number(() => whole(id)?.burst?.delay ?? 0, v => { const { delay: _, ...rest } = whole(id)!.burst!; if (!scrubbing) commit([{ op: 'set', id, burst: v ? { ...rest, delay: v } : rest }]) }, { min: 0, max: 10, step: 0.05, glyph: 's', tip: 'Seconds until it goes off' })),
+      kind === 'Press' && pickOne('Button', b?.button, buttonsOf(), v => { const { button: _, ...rest } = b!; commit([{ op: 'set', id, burst: v ? { ...rest, button: v } : rest }]) }, inButton ? 'The one it is in' : 'Choose…'),
+      kind === 'Open' && el('p', { className: 'about', textContent: opens(waiting) }),
       kind !== 'Always' && button('Play burst', 'play_arrow', () => tryBurst(id)),
       field('Lifetime', between(m, 'Lifetime', { min: 0, max: 20, step: 0.1 }).lastElementChild as HTMLElement),
       group('Look', div('pair wide', img, chooser(v => put(m, { TextureContent: v }))), about, el('small', { textContent: 'Color over its life, on top of the image’s own' }), ...ramp(m, 'srgb'), ...curve(m, 'Size', { min: 0, tip: 'Size: half of the width, in pixels' }), ...curve(m, 'Transparency', { min: 0, max: 1, step: 0.05, glyph: '◐', tip: 'Transparency (0 = opaque, 1 = invisible)' }), ...curve(m, 'Squash', { min: -3, max: 3, step: 0.1, tip: 'Squash: over 0 is taller, under 0 is wider' }), field('Blend', num(m, 'Blend', { min: 0, max: 1, step: 0.05, tip: 'Blend: 0 covers what is behind it, 1 adds light to it' })), field('Brightness', num(m, 'Brightness', { min: 0, step: 0.1, tip: 'Brightness' })), field('LightInfluence', num(m, 'LightInfluence', { min: 0, max: 1, step: 0.05, tip: 'LightInfluence: only in a SurfaceGui or BillboardGui' })), field('ZIndex', num(m, 'ZIndex', { tip: 'ZIndex: higher is in front of the other emitters here' }))),
       group('Emission', field('EmissionMode', choice(m, 'EmissionMode', { BoundingBox: 'Bounding box' })), field('EmissionOffset', vec(m, 'EmissionOffset', { step: 0.05, tip: 'EmissionOffset: in shares of the element’s size' })), field('EmissionSpread', vec(m, 'EmissionSpread', { step: 0.05, tip: 'EmissionSpread: added to the area, in shares of the element’s size' })), field('EmissionAngle', num(m, 'EmissionAngle', { glyph: '°', tip: 'EmissionAngle: 0 is up, 90 is right' })), field('SpreadAngle', num(m, 'SpreadAngle', { glyph: '°', min: 0, max: 360, tip: 'SpreadAngle: 360 is every direction' }))),
       group('Motion', between(m, 'Speed', {}), field('Acceleration', vec(m, 'Acceleration', { step: 10, tip: 'Acceleration: Y over 0 falls' })), field('Drag', num(m, 'Drag', { step: 0.1, tip: 'Drag: how fast it slows down' })), between(m, 'Rotation', {}), between(m, 'RotSpeed', {}), field('TimeScale', num(m, 'TimeScale', { min: 0, max: 1, step: 0.05, tip: 'TimeScale: the speed of the whole effect' })), toggle(m, 'LockedToParent')),
       group('Flipbook', field('FlipbookLayout', choice(m, 'FlipbookLayout')), ...(layout === 'None' ? [] : [layout === 'Custom' && field('Columns, rows', num(m, 'FlipbookSizeX', { min: 1, glyph: 'X', tip: 'FlipbookSizeX' }), num(m, 'FlipbookSizeY', { min: 1, glyph: 'Y', tip: 'FlipbookSizeY' })), field('FlipbookMode', choice(m, 'FlipbookMode')), between(m, 'FlipbookFramerate', { min: 0 }), toggle(m, 'FlipbookStartRandom'), toggle(m, 'FlipbookBlendFrames')])))
-  }), iconButton('add', 'Add particles', () => addParticles(t.n.id!)))
 }
 export type { Kind }
 watch(show)

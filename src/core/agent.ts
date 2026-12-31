@@ -5,7 +5,8 @@ import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN
 import { collapse, hint as shortcut } from './patterns.ts'
 import { familyOf, fontName } from './fonts.ts'
 import { parts as guess } from './suggest.ts'
-import { emitter, preset } from './particles.ts'
+import { effect, effectsIn, fitting, layered } from './effects.ts'
+import { emitter, preset, PRESETS } from './particles.ts'
 import { REFS, type Burst, type Interaction, type Motion, CLASSES, fixed, get, isButton, isGui, isText, parseWhen, type Kind, type Layer, type Node, type Props, type Timings, type Transition, type Value } from './model.ts'
 
 /** An instance can say at once what is different about its parts: {"Label":{"Text":"Sound"}}. Null leaves a property to its style or to Roblox. */
@@ -16,7 +17,7 @@ export type Said =
   | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
   | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; name?: string }
   /** An emitter with a preset's settings and picture. */
-  | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string }
+  | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string; scale?: number; color?: string }
   /** A gamepad button for this one, with its picture on it. */
   | { op: 'hint'; id: string; key: string }
   /** A group of buttons that becomes one menu button where there is no room. */
@@ -178,9 +179,21 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, text
         if (s.interaction) for (const n of some) does(n.id!, s.interaction, i, s.op)
         if (s.burst) for (const n of some) bursts(n.id!, s.burst, i, s.op); else if (s.burst === null) run(some.map(n => ({ op: 'set', id: n.id!, burst: null })))
       } else if (s.op === 'particles') {
-        const p = preset(s.preset), into = find(d, s.in); if (!isGui(into)) throw new Error(`Particles come out of an element, and ${s.in} is a ${into.class}`)
+        const whole = effect(s.preset), p = whole ? PRESETS[0]! : preset(s.preset), into = find(d, s.in); if (!isGui(into)) throw new Error(`Particles come out of an element, and ${s.in} is a ${into.class}`)
         if (!texture) throw new Error('There are no pictures for presets here')
         const inButton = () => { for (let q = index(d).get(into.id!); q; q = q.parent ? index(d).get(q.parent.id!) : undefined) if (isButton(q.node)) return true; return false }
+        if (whole) {
+          if (s.count !== undefined || s.props) throw new Error(`${whole.name} is made of ${whole.parts.length} emitters: count and props are for a preset of one. An effect takes scale and color; set changes one of its emitters afterward`)
+          if (s.on === 'Always' && whole.parts.some(x => x.burst)) throw new Error(`${whole.name} is a burst: on is Press or Open`); if (s.on === 'Open' && s.button !== undefined) throw new Error('button goes with on: "Press"')
+          if (s.color !== undefined && !/^#[0-9a-f]{6}$/i.test(s.color)) throw new Error('color is like "#a45cff"')
+          const size = get<[number, number, number, number]>(into, 'Size'), w = size[0] ? 0 : size[1], h = size[2] ? 0 : size[3], name = s.name ?? whole.name; if (name.includes(':')) throw new Error('The name of an effect has no colon')
+          if (effectsIn(into.children ?? []).some(g => g.name === name)) throw new Error(`${s.in} already has ${name}: give this one a name`)
+          for (const n of layered(whole, texture, { on: s.on === 'Open' || s.on === undefined && s.button === undefined && !inButton() ? 'Open' : 'Press' }, s.scale ?? (w && h ? fitting(w, h) : 1), s.color)) {
+            const id = newId(), b = n.burst; delete n.burst; run([{ op: 'add', parent: into.id!, node: { ...n, id, name: n.name!.replace(whole.name, name) } }]); if (b) bursts(id, { ...b, ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op); made.push({ id, name: n.name!.replace(whole.name, name) })
+          }
+          return
+        }
+        if (s.scale !== undefined || s.color !== undefined) throw new Error(`scale and color are for the effects. ${p.name} takes props, such as Size and Color`)
         const on = s.on ?? (s.button !== undefined ? 'Press' : !p.burst ? 'Always' : inButton() ? 'Press' : 'Open'); if (on !== 'Press' && s.button !== undefined) throw new Error('button goes with on: "Press"')
         const n = emitter(p, texture(p.texture), on === 'Always' ? undefined : { on, count: s.count ?? p.burst ?? 20 }), id = newId(), b = n.burst; delete n.burst
         const props: Record<string, Value | null> = { ...n.props, ...(on === 'Always' ? { Enabled: null } : {}), ...s.props }

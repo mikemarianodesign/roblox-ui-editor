@@ -17,7 +17,7 @@ export type Props = Record<string, Value>
 /** What a node sets, by itself and in a variant: "@Short" (a style query), ":Hover" (a GuiState) or "@Short:Hover". */
 export interface Layer { props?: Props; when?: Record<string, Props>; /** Ids of the styles it has. */ styles?: string[]; transition?: Transition; interaction?: Interaction; motion?: Motion; /** Of a ParticleEmitter2D: when it emits how many at once. */ burst?: Burst; /** The gamepad button that uses this one, from anywhere on the screen. */ shortcut?: string }
 /** `button` is the one that sets it off, if that is not the one it is in. On Open goes by the window that it is in. */
-export interface Burst { on: 'Press' | 'Open'; count: number; button?: string }
+export interface Burst { on: 'Press' | 'Open'; count: number; button?: string; /** Seconds until it goes off, so that several can follow each other. */ delay?: number }
 export const DOES = ['Open', 'Close', 'OpenClose', 'Tab', 'Switch', 'Slider'] as const
 /**
  * What an element does when a player uses it. Open, Close, OpenClose and Tab are for a target, a ScreenGui or an element
@@ -215,7 +215,7 @@ export function unsound(l: Layer, path: string): string[] {
   }
   if (l.shortcut !== undefined && !(SHORTCUTS as readonly string[]).includes(l.shortcut)) bad.push(`${path}: ${JSON.stringify(l.shortcut)} cannot be a shortcut. These can: ${SHORTCUTS.join(', ')}${l.shortcut === 'ButtonA' ? '. A already uses the button that is selected' : ''}`)
   if (m && !(FROM.includes(m.from) && lasts(m, ['from', 'close']) && (m.close === undefined || typeof m.close === 'object' && m.close && lasts(m.close, ['from']) && (m.close.from === undefined || FROM.includes(m.close.from))))) bad.push(`${path}: a motion is {"from":"Scale","time":0.25,"style":"Back","direction":"Out","delay":0,"close":{"from":"Fade","time":0.15}}, from ${FROM.join(', ')}`)
-  const b = l.burst; if (b && !(['Press', 'Open'].includes(b.on) && Number.isInteger(b.count) && b.count >= 1 && b.count <= 500 && (b.button === undefined || b.on === 'Press' && typeof b.button === 'string') && Object.keys(b).every(k => ['on', 'count', 'button'].includes(k)))) bad.push(`${path}: a burst is {"on":"Press","count":30} or {"on":"Open","count":30}, up to 500 at once, with "button" for a Press of a button that it is not in`)
+  const b = l.burst; if (b && !(['Press', 'Open'].includes(b.on) && Number.isInteger(b.count) && b.count >= 1 && b.count <= 500 && (b.button === undefined || b.on === 'Press' && typeof b.button === 'string') && Object.keys(b).every(k => ['on', 'count', 'button', 'delay'].includes(k)) && (b.delay === undefined || typeof b.delay === 'number' && b.delay >= 0 && b.delay <= 10))) bad.push(`${path}: a burst is {"on":"Press","count":30} or {"on":"Open","count":30}, up to 500 at once, with "button" for a Press of a button that it is not in, and "delay" for seconds to wait first, up to 10`)
   const t = l.transition; if (t && !(eases(t, ['when']) && Object.entries(t.when ?? {}).every(([k, x]) => k.startsWith(':') && parseWhen(k) && eases(x)))) bad.push(`${path}: a transition is {"time":0.15,"style":"Quad","direction":"Out","delay":0}, with "props":{"Size":{"time":0.3}} for some by themselves and "when":{":Hover":{"time":0.05}} for going to a state`)
   return bad
 }
