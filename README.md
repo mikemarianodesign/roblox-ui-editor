@@ -14,7 +14,7 @@
   <a href="docs/guide.md">Guide</a>
 </p>
 
-![A tour: three finished screens, then an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
+![A tour: three finished screens, then a button is drawn and styled by hand on the canvas, an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
 
 - **Design first.** A canvas, layers, components, styles, variants and a prototype mode. You draw the interface and see it on a phone, before there is any code.
 - **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
