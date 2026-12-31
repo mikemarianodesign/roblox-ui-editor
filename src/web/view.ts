@@ -449,14 +449,21 @@ function area(n: Node): P {
   return { x: b.x + l[0] * b.w + l[1] * b.k - (b.canvas?.x ?? 0), y: b.y + t[0] * b.h + t[1] * b.k - (b.canvas?.y ?? 0) }
 }
 
+/** A text's own box, less its padding. */
+function inner(b: Box): Area { const p = b.node.children?.find(c => c.class === 'UIPadding'), u = (k: string, of: number) => { const v = (p?.props?.[k] ?? [0, 0]) as Vec2; return v[0] * of + v[1] * b.k }, l = u('PaddingLeft', b.w), t = u('PaddingTop', b.h); return { x: b.x + l, y: b.y + t, w: b.w - l - u('PaddingRight', b.w), h: b.h - t - u('PaddingBottom', b.h) } }
+/** The canvas draws the text as it is typed, so the box over it only has the caret and the selection. RichText is typed with its tags, so there the box shows. */
 export function editText(n: Node) {
-  const s = seen.get(n.id!); if (!s || !isText(n)) return
-  const b = s.box, m = s.m, box = n.class === 'TextBox' && !get(n, 'Text'), key = box ? 'PlaceholderText' : 'Text', was = get<string>(n, key), z = camera.z
-  words.value = was; words.hidden = false
-  const size = b.text?.size ?? 16, c = toStage(to(m, { x: b.x + b.w / 2, y: b.y + b.h / 2 })), w = Math.max(b.w * z, 60), h = Math.max(b.h * z, size * z + 4), turn = Math.atan2(m.b, m.a)
-  Object.assign(words.style, { left: `${c.x - w / 2}px`, top: `${c.y - h / 2}px`, width: `${w}px`, height: `${h}px`, rotate: `${turn}rad`, font: hasFont(get<any>(n, 'FontFace')) ? cssFont(get<any>(n, 'FontFace'), size * z) : `${size * z}px sans-serif`, lineHeight: `${size * z * get<number>(n, 'LineHeight')}px`, textAlign: get<string>(n, 'TextXAlignment').toLowerCase() })
-  words.focus(); words.select(); marks()
-  const done = (save: boolean) => { if (words.hidden) return; words.onblur = null; const v = words.value; words.hidden = true; if (save && v !== was) commit([{ op: 'set', id: n.id!, props: { [key]: v } }]); else refresh() }
+  const id = n.id!; if (!seen.has(id) || !isText(n)) return
+  const box = n.class === 'TextBox' && !get(n, 'Text'), key = box ? 'PlaceholderText' : 'Text', was = get<string>(n, key), tags = get<boolean>(n, 'RichText'), edits = (v: string) => [{ op: 'set' as const, id, props: { [key]: v } }]
+  const put = () => {
+    const s = seen.get(id); if (!s || words.hidden) return
+    const b = s.box, m = s.m, z = camera.z, own = inner(b), size = b.text?.size ?? 16, line = size * z * get<number>(n, 'LineHeight'), c = toStage(to(m, { x: own.x + own.w / 2, y: own.y + own.h / 2 })), w = Math.max(own.w * z, 4), h = Math.max(own.h * z, line)
+    const tall = Math.max(1, b.text?.lines.length ?? 1) * line, at = get<string>(n, 'TextYAlignment'), pad = tags ? 0 : Math.max(0, at === 'Top' ? 0 : at === 'Bottom' ? h - tall : (h - tall) / 2)
+    Object.assign(words.style, { left: `${c.x - w / 2}px`, top: `${c.y - h / 2}px`, width: `${w}px`, height: `${h}px`, paddingTop: `${pad}px`, rotate: `${Math.atan2(m.b, m.a)}rad`, font: hasFont(get<any>(n, 'FontFace')) ? cssFont(get<any>(n, 'FontFace'), size * z) : `${size * z}px sans-serif`, lineHeight: `${line}px`, textAlign: get<string>(n, 'TextXAlignment').toLowerCase(), whiteSpace: get(n, 'TextWrapped') ? 'pre-wrap' : 'pre' })
+  }
+  words.value = was; words.hidden = false; words.classList.toggle('tags', tags); put(); words.focus(); words.select(); marks()
+  words.oninput = () => { if (!tags) { preview(edits(words.value)); requestAnimationFrame(() => requestAnimationFrame(put)) } }
+  const done = (save: boolean) => { if (words.hidden) return; words.onblur = words.oninput = null; const v = words.value; words.hidden = true; if (save && v !== was) commit(edits(v)); else { rewind(); refresh() } }
   words.onblur = () => done(true)
   words.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(false) } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); done(true) } }
 }
