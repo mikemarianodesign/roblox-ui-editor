@@ -22,6 +22,8 @@ import type { Jobs, Page } from './page.ts'
 import type { Sync } from './sync.ts'
 import type { Work } from './work.ts'
 
+/** Paths by what they end in, as a list has the same hidden thing in every row. */
+const few = (paths: string[]) => { const by = new Map<string, string[]>(); for (const p of paths) { const k = p.split('/').at(-1)!; by.set(k, [...(by.get(k) ?? []), p]) } const all = [...by].map(([k, v]) => v.length > 2 ? `${k} in ${v.length} places, such as ${v[0]}` : v.join(', ')); return `${all.slice(0, 12).join('; ')}${all.length > 12 ? `; and ${all.length - 12} more` : ''}` }
 const text = (v: unknown) => ({ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) })
 const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, data: typeof b === 'string' ? b : b.toString('base64'), mimeType: ext === 'png' ? 'image/png' : 'image/jpeg' })
 /** Shorter than any agent's own limit on a call. */
@@ -108,7 +110,7 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     const own = el && !component ? el : null, doc = revealed(s.doc, [...(a.show ?? []), ...(only ? [only.id!] : []), ...(own ? [own] : [])], a.hide ?? [], only?.id ?? own ?? undefined), gone = el ? [] : hidden(doc)
     const shots = await page.ask<{ png: string; problems: string[]; note: string; more?: string[]; tip?: string | null }[]>('shot', { doc, devices, element: el, component: component ?? null, press: a.press ? a.press.map((p: string) => (SHORTCUTS as readonly string[]).includes(p) ? p : find(s.doc, p).id!) : null, state: a.state ?? null, input: a.input ?? null, guides: a.guides ?? !a.element }, 45)
     for (const x of shots) x.problems = grouped(x.problems)
-    return [...(gone.length && !a.press ? [text(`Hidden here: ${gone.slice(0, 12).join(', ')}${gone.length > 12 ? ` and ${gone.length - 12} more` : ''}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}${x.more?.length ? `\nHas to be scrolled for the rest: ${x.more.slice(0, 8).join(', ')}.` : ''}${x.tip ? `\n${x.tip}` : ''}`), image(x.png)])]
+    return [...(gone.length && !a.press ? [text(`Hidden here: ${few(gone)}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}${x.more?.length ? `\nHas to be scrolled for the rest: ${x.more.slice(0, 8).join(', ')}.` : ''}${x.tip ? `\n${x.tip}` : ''}`), image(x.png)]), ...(!el && devices.some((d: { id: string }) => DEVICE[d.id]!.kind === 'Phone') && !devices.some((d: { upright: boolean }) => d.upright) ? [text('A phone held upright (iphone_16_pro:portrait) is not in this picture. Many players hold it that way, so look at it too before you are done.')] : [])]
   }, LOOK)
 
   tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)

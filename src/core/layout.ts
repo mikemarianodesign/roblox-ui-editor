@@ -185,7 +185,7 @@ function arrange(n: Node, area: Area, k: number, measure: Measure, natural = fal
 
 /** A ScrollingFrame's canvas. Its CanvasSize is a fraction of the frame's parent, not of the frame. */
 function canvas(p: Placed, measure: Measure): NonNullable<Box['canvas']> {
-  const n = p.node, cs = get<UDim2>(n, 'CanvasSize'), auto = get<string>(n, 'AutomaticCanvasSize'), dir = get<string>(n, 'ScrollingDirection'), bar = get<number>(n, 'ScrollBarThickness') * p.k
+  const n = p.node, cs = get<UDim2>(n, 'CanvasSize'), auto = get<string>(n, 'AutomaticCanvasSize'), dir = get<boolean>(n, 'ScrollingEnabled') ? get<string>(n, 'ScrollingDirection') : '', bar = get<number>(n, 'ScrollBarThickness') * p.k
   const area = p.area ?? p, given = [cs[0] * area.w + cs[1] * p.k, cs[2] * area.h + cs[3] * p.k] as const
   let w = Math.max(p.w, given[0]), h = Math.max(p.h, given[1]), v = false, hz = false, ww = p.w, wh = p.h
   // A bar can take room, and with less room another bar can be needed.

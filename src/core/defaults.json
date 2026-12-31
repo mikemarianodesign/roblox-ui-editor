@@ -157,6 +157,7 @@
   "Selectable": true,
   "Interactable": true,
   "AnchorPoint": [0, 0],
+  "ScrollingEnabled": true,
   "ScrollingDirection": "XY",
   "SizeConstraint": "RelativeXY",
   "ZIndex": 1,

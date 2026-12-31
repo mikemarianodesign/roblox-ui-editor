@@ -103,3 +103,8 @@ test('what is in the top bar lines up with Roblox’s own buttons', () => {
   const bar = (y: number): Node => ({ class: 'ScreenGui', id: 'tb', name: 'TopBar', props: { ScreenInsets: 'TopbarSafeInsets' }, children: [{ class: 'TextButton', id: 'gear', name: 'Gear', props: { Size: [0, 44, 0, 44], Position: [0, 0, 0, y], Text: '' } }] })
   assert.ok(look(bar(7)).some(p => p.includes('5 px higher than Roblox')), look(bar(7)).join()); assert.ok(!look(bar(12)).some(p => p.includes('than Roblox')))
 })
+
+test('a list with ScrollingEnabled off has no bars', () => {
+  const list = (on: boolean): Node => ({ class: 'ScreenGui', id: 'g', children: [{ class: 'ScrollingFrame', id: 'l', props: { Size: [0, 100, 0, 100], CanvasSize: [0, 0, 0, 400], ScrollingEnabled: on } }] })
+  assert.deepEqual([true, false].map(x => on(list(x))[0]!.children[0]!.canvas!.v), [true, false])
+})

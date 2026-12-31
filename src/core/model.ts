@@ -115,7 +115,7 @@ const FLOW: Record<string, Kind> = { HorizontalAlignment: 'Enum.HorizontalAlignm
 export const CLASSES: Record<string, Record<string, Kind>> = {
   ScreenGui: { Enabled: 'bool', DisplayOrder: 'int', ResetOnSpawn: 'bool', ScreenInsets: 'Enum.ScreenInsets', SafeAreaCompatibility: 'Enum.SafeAreaCompatibility', ZIndexBehavior: 'Enum.ZIndexBehavior' },
   Frame: GUI,
-  ScrollingFrame: { ...GUI, CanvasSize: 'UDim2', AutomaticCanvasSize: 'Enum.AutomaticSize', CanvasPosition: 'Vector2', ScrollingDirection: 'Enum.ScrollingDirection', ScrollBarThickness: 'int', ScrollBarImageColor3: 'Color3', ScrollBarImageTransparency: 'float', VerticalScrollBarInset: 'Enum.ScrollBarInset', HorizontalScrollBarInset: 'Enum.ScrollBarInset' },
+  ScrollingFrame: { ...GUI, CanvasSize: 'UDim2', AutomaticCanvasSize: 'Enum.AutomaticSize', CanvasPosition: 'Vector2', ScrollingEnabled: 'bool', ScrollingDirection: 'Enum.ScrollingDirection', ScrollBarThickness: 'int', ScrollBarImageColor3: 'Color3', ScrollBarImageTransparency: 'float', VerticalScrollBarInset: 'Enum.ScrollBarInset', HorizontalScrollBarInset: 'Enum.ScrollBarInset' },
   CanvasGroup: { ...GUI, GroupTransparency: 'float', GroupColor3: 'Color3' },
   TextLabel: { ...GUI, ...TEXT },
   TextButton: { ...GUI, ...TEXT, AutoButtonColor: 'bool' },

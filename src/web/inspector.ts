@@ -185,7 +185,7 @@ function build(all: Node[], n: Node): HTMLElement[] {
   out.push(section('Background', [field('Color', color(t, 'BackgroundColor3')), field('Transparency', clear(t, 'BackgroundTransparency'))]))
   if (every(x => x.class === 'CanvasGroup')) out.push(section('CanvasGroup', [field('GroupTransparency', clear(t, 'GroupTransparency')), field('GroupColor3', color(t, 'GroupColor3'))]))
   if (every(x => x.class === 'ScrollingFrame')) out.push(section('Scrolling', [
-    field('ScrollingDirection', choice(t, 'ScrollingDirection')), field('AutomaticCanvasSize', choice(t, 'AutomaticCanvasSize')),
+    toggle(t, 'ScrollingEnabled'), field('ScrollingDirection', choice(t, 'ScrollingDirection')), field('AutomaticCanvasSize', choice(t, 'AutomaticCanvasSize')),
     el('small', { textContent: 'CanvasSize (scale is relative to the parent)' }), udim(t, 'CanvasSize', 0, 'W', 'Canvas width'), udim(t, 'CanvasSize', 2, 'H', 'Canvas height'), field('CanvasPosition', vec(t, 'CanvasPosition', { min: 0 })),
     field('ScrollBarThickness', num(t, 'ScrollBarThickness', { min: 0, tip: 'ScrollBarThickness' })), field('ScrollBarImageColor3', color(t, 'ScrollBarImageColor3')), field('VerticalScrollBarInset', choice(t, 'VerticalScrollBarInset')),
   ]))
