@@ -1,4 +1,4 @@
-# Roblox UI Web
+# Roblox UI Editor
 
 Design Roblox UI in your browser, by hand or with your AI agent. Try it on every screen size, then send it to Studio.
 
@@ -32,16 +32,16 @@ Start from an example and press **Play**: every button in it does something. A s
 Run one of these, then start a new session in your agent:
 
 ```bash
-claude mcp add --transport http --scope user roblox-ui-web http://localhost:47620/mcp
+claude mcp add --transport http --scope user roblox-ui-editor http://localhost:47620/mcp
 ```
 
 ```bash
-codex mcp add roblox-ui-web --url http://localhost:47620/mcp
+codex mcp add roblox-ui-editor --url http://localhost:47620/mcp
 ```
 
 Then ask for something:
 
-> In Roblox UI Web, open "Game HUD" and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.
+> In Roblox UI Editor, open "Game HUD" and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.
 
 ## Send it to Studio
 
@@ -53,7 +53,7 @@ You can also export a `.rbxmx`, a `.rbxlx` or Luau.
 
 ## Your files and keys
 
-It runs on your computer. Files are saved as you work, in `Documents/Roblox UI Web`. Fonts and pictures that Studio does not have on disk are fetched from Roblox by their asset id.
+It runs on your computer. Files are saved as you work, in `Documents/Roblox UI Editor`. Fonts and pictures that Studio does not have on disk are fetched from Roblox by their asset id.
 
 An Open Cloud API key is only needed to upload images or to save to a place without Studio. Paste it in Settings. It is kept in a file on your computer, and never sent to the page or to an agent.
 

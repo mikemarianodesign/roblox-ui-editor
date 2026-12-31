@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { home } from './home.ts'
 
 export interface Choices {
   agents: boolean; /** Agents may upload to Roblox without asking in the browser. */ uploads: boolean; /** And sync. */ syncs: boolean
@@ -14,7 +15,7 @@ const START: Choices = { agents: true, uploads: false, syncs: false, images: 'au
 export class Settings {
   now: Choices
   private path: string
-  constructor(path = process.env.RBXUI_SETTINGS ?? join(homedir(), '.config', 'roblox-ui-web', 'settings.json')) {
+  constructor(path = process.env.RBXUI_SETTINGS ?? join(home(join(homedir(), '.config'), 'roblox-ui-editor', 'roblox-ui-web'), 'settings.json')) {
     this.path = path
     let raw: unknown = {}; try { raw = JSON.parse(readFileSync(path, 'utf8')) } catch { /* none yet */ }
     this.now = { ...START, ...clean(raw) }

@@ -161,7 +161,7 @@ export async function open(name: string) {
   leave(); take(s); remember()
 }
 export async function opened(p: Promise<Snapshot>) { const s = await p; leave(); take(s); remember() }
-function remember() { void ask('showing', { name: app.name }).catch(() => {}); keep('file', app.name); history.replaceState(null, '', `?file=${encodeURIComponent(app.name)}`); document.title = `${app.name} · Roblox UI Web` }
+function remember() { void ask('showing', { name: app.name }).catch(() => {}); keep('file', app.name); history.replaceState(null, '', `?file=${encodeURIComponent(app.name)}`); document.title = `${app.name} · Roblox UI Editor` }
 
 export let onFiles = () => {}
 export const setOnFiles = (f: () => void) => { onFiles = f }

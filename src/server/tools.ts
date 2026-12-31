@@ -29,7 +29,7 @@ const PATIENCE = 40
 
 export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (name: string, to: string) => { name: string }, fonts: () => Family[]): McpServer {
   const { store, library, settings } = work
-  const mcp = new McpServer({ name: 'roblox-ui-web', version: '0.1.0' }, { instructions })
+  const mcp = new McpServer({ name: 'roblox-ui-editor', version: '0.1.0' }, { instructions })
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
     try { const r = await run(a); return { content: (Array.isArray(r) ? r : [text(r)]) as any } } catch (e) { return { isError: true, content: [text((e as Error).message)] } }
   })

@@ -17,7 +17,7 @@ export class Helper implements Studios {
   private connect(): Promise<Client> {
     if (this.client) return this.client
     const program = connector(); if (!program) return Promise.reject(new Error('Roblox Studio is not on this computer, or is too old to connect to'))
-    const c = new Client({ name: 'roblox-ui-web', version: '0.1.0' }), pipe = new StdioClientTransport({ ...program, stderr: 'ignore' }), p = c.connect(pipe).then(() => c)
+    const c = new Client({ name: 'roblox-ui-editor', version: '0.1.0' }), pipe = new StdioClientTransport({ ...program, stderr: 'ignore' }), p = c.connect(pipe).then(() => c)
     // It does not stop by itself when this does.
     const stop = () => { try { if (pipe.pid) process.kill(pipe.pid) } catch { /* it had stopped */ } }; process.once('exit', stop)
     this.client = p; this.seen = 0; const gone = () => { process.off('exit', stop); if (this.client === p) delete this.client }; c.onclose = gone; p.catch(gone); return p

@@ -79,7 +79,7 @@ const does: Record<string, (b: any) => unknown> = {
 async function agents(req: IncomingMessage, res: ServerResponse) {
   const no = (code: number, message: string) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }))
   if (req.method !== 'POST') return no(405, 'POST only')
-  if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Web, under Settings')
+  if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Editor, under Settings')
   let asked: any; try { asked = await body(req) } catch (e) { return no(400, (e as Error).message) }
   // Its name comes with the first message of a session.
   const hello = (Array.isArray(asked) ? asked : [asked]).find(m => m?.method === 'initialize'), was = agentAt; agentAt = Date.now()
@@ -135,6 +135,6 @@ server.on('error', async (e: NodeJS.ErrnoException) => {
   if (mine) { console.log(`It is already running at http://localhost:${PORT}`); show(); setTimeout(() => process.exit(0), 500) }
   else { console.error(`Another program uses port ${PORT}. Close it, or set RBXUI_PORT to another number.`); process.exit(1) }
 })
-server.listen(PORT, '127.0.0.1', () => { show(); console.log(`Roblox UI Web is at http://localhost:${PORT}\nFiles are in ${store.folder}\nConnect Claude Code: claude mcp add --transport http --scope user roblox-ui-web http://localhost:${PORT}/mcp\nConnect ChatGPT:     codex mcp add roblox-ui-web --url http://localhost:${PORT}/mcp`) })
+server.listen(PORT, '127.0.0.1', () => { show(); console.log(`Roblox UI Editor is at http://localhost:${PORT}\nFiles are in ${store.folder}\nConnect Claude Code: claude mcp add --transport http --scope user roblox-ui-editor http://localhost:${PORT}/mcp\nConnect ChatGPT:     codex mcp add roblox-ui-editor --url http://localhost:${PORT}/mcp`) })
 if (!content()) console.log('Roblox Studio was not found on this computer. Text and built-in images need it: install it from https://create.roblox.com, or set RBX_CONTENT to its content folder.')
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { store.flush(); stopAll(); process.exit(0) })

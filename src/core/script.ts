@@ -53,7 +53,7 @@ ${BODY}`
 }
 
 const HEAD = `--!nocheck
--- Made by Roblox UI Web. The next export or sync replaces this script, so keep your own code in another one.
+-- Made by Roblox UI Editor. The next export or sync replaces this script, so keep your own code in another one.
 --
 -- From your own LocalScripts, with attributes:
 --   window:SetAttribute("Open", true)     opens a window or a tab's page, with its animation; false closes it

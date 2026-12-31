@@ -36,7 +36,7 @@ export function welcome(start: (name: string, doc?: object) => Promise<unknown>,
       const pic = el('div', { className: 'pic' }); void shot(s).then(src => pic.append(el('img', { src, alt: '' })), () => pic.remove())
       return el('button', { type: 'button', className: 'choice', onclick: () => void go(() => start(s.name, s.doc())) }, pic, el('b', { textContent: s.name }), el('small', { textContent: s.about }))
     })
-    d.append(el('h2', { textContent: 'Roblox UI Web' }), el('p', { textContent: 'Design Roblox UI here, try it on every screen size, then send it to Studio.' }), status,
+    d.append(el('h2', { textContent: 'Roblox UI Editor' }), el('p', { textContent: 'Design Roblox UI here, try it on every screen size, then send it to Studio.' }), status,
       el('h3', { textContent: 'Start from an example' }), el('div', { className: 'choices' }, ...cards),
       el('div', { className: 'others' },
         el('button', { type: 'button', onclick: () => void go(() => start('Untitled')) }, icon('note_add'), el('span', {}, el('b', { textContent: 'Blank file' }), el('small', { textContent: 'One empty ScreenGui' }))),
@@ -49,7 +49,7 @@ export function welcome(start: (name: string, doc?: object) => Promise<unknown>,
 }
 
 export const agentRows = (at = `${location.origin.replace(/127\.0\.0\.1/, 'localhost')}/mcp`) => [
-  copyRow('Claude Code: run this in a terminal', `claude mcp add --transport http --scope user roblox-ui-web ${at}`), copyRow('ChatGPT, through Codex: run this in a terminal', `codex mcp add roblox-ui-web --url ${at}`), copyRow('Any other agent: add this as an HTTP MCP server', at)]
+  copyRow('Claude Code: run this in a terminal', `claude mcp add --transport http --scope user roblox-ui-editor ${at}`), copyRow('ChatGPT, through Codex: run this in a terminal', `codex mcp add roblox-ui-editor --url ${at}`), copyRow('Any other agent: add this as an HTTP MCP server', at)]
 const light = (s: Pick<Start, 'agentAt' | 'agentName'>) => el('p', { className: `light${s.agentAt ? ' on' : ''}`, role: 'status' }, el('i'), s.agentAt ? `${called(s.agentName)} is connected${Date.now() - s.agentAt > 60_000 ? `, last here ${ago(s.agentAt)}` : ''}` : 'Waiting for an agent…')
 
 let relight = (_: Start) => {}
@@ -63,7 +63,7 @@ export function agents() {
     if (!s.agents) return body.replaceChildren(el('p', { textContent: 'Agents are turned off.' }), button('Let agents see and edit my files', '', () => attempt(async () => { await ask('settings', { agents: true }); show(await about()) })))
     const on = light(s); relight = s => { on.replaceChildren(...light(s).childNodes); on.className = 'light on' }
     body.replaceChildren(on, el('section', {}, el('h3', { textContent: '1. Add this editor to your agent' }), ...agentRows()),
-      el('section', {}, el('h3', { textContent: '2. Start a new session and try this' }), copyRow('', app.name ? `In Roblox UI Web, open “${app.name}” and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.` : 'In Roblox UI Web, make a new file with a Pets button that opens a window with six pet cards. Check it on a phone and on a computer.'),
+      el('section', {}, el('h3', { textContent: '2. Start a new session and try this' }), copyRow('', app.name ? `In Roblox UI Editor, open “${app.name}” and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.` : 'In Roblox UI Editor, make a new file with a Pets button that opens a window with six pet cards. Check it on a phone and on a computer.'),
         el('p', { className: 'note', textContent: 'Keep this tab open: you see each change as it is made, and Undo takes it back. The ChatGPT website can’t reach tools on your computer; Codex can.' })))
   }
   d.append(el('h2', { textContent: 'Connect your agent' }), body, el('menu', {}, button('Done', '', () => d.close())))

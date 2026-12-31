@@ -1,7 +1,7 @@
 // What an agent is told. An app may cut the instructions short (Claude Code does at about 4,000 characters, others sooner), so they are only
 // the start, and the rest is what the guide tool answers. test/agent.test.ts keeps them short.
 
-export const instructions = `Roblox UI Web is an editor for Roblox game UI on the person's own computer. They watch in a browser tab and edit by hand too: each apply_edits call is ONE undo step for them, so call get_document again before changing something you have not looked at lately, and keep what they changed.
+export const instructions = `Roblox UI Editor is an editor for Roblox game UI on the person's own computer. They watch in a browser tab and edit by hand too: each apply_edits call is ONE undo step for them, so call get_document again before changing something you have not looked at lately, and keep what they changed.
 
 FIRST call guide, once, before you make or change anything: it has the value formats, the newer Roblox properties, where things go on the screen, how to fit every screen, and how to share colors and repeat things. These instructions are only the start.
 

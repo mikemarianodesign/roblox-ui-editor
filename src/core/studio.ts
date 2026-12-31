@@ -78,7 +78,7 @@ local function READ(i)
 		o.x=true
 		if i:IsA("LocalScript") and i.Name=="Interactions" then
 			local ok,s=pcall(function() return i.Source end)
-			if ok and string.find(s,"Made by Roblox UI Web",1,true) then
+			if ok and string.find(s,"Made by Roblox UI ",1,true) then
 				local h=5381
 				for j=1,#s do h=(h*33+string.byte(s,j))%4294967296 end
 				o.x,o.s=nil,#s..":"..h

@@ -37,8 +37,8 @@ If no open place is found, turn the connection on in Studio: Assistant, then **â
 Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
 
 ```bash
-claude mcp add --transport http --scope user roblox-ui-web http://localhost:47620/mcp
-codex mcp add roblox-ui-web --url http://localhost:47620/mcp
+claude mcp add --transport http --scope user roblox-ui-editor http://localhost:47620/mcp
+codex mcp add roblox-ui-editor --url http://localhost:47620/mcp
 ```
 
 The second one is for ChatGPT, through Codex. The ChatGPT website can't reach tools on your computer. Codex asks before each kind of edit unless you allow the tools.
@@ -49,12 +49,12 @@ Settings (the gear) holds the rest:
 - **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading or syncing unless you turn that off, and can't publish.
 - **Image generation:** ChatGPT through Codex, or an OpenAI API key.
 
-Keys are kept in `~/.config/roblox-ui-web/settings.json`, readable only by you, and never sent to the page or to an agent.
+Keys are kept in `~/.config/roblox-ui-editor/settings.json`, readable only by you, and never sent to the page or to an agent.
 
 
 ## Fonts
 
-The font picker has Studio's own families and the ones of the Creator Store (87 more; 5 are Studio's too), each drawn in itself. Store fonts, and weights that Studio itself downloads, come from Roblox by their asset id, without a key, and are then kept on this computer (`~/Library/Caches/Roblox UI Web/Fonts` on a Mac). Those above 1.5 MB show their size and are only downloaded when picked. In a file, and in Studio, a store font is `rbxassetid://<id>`: nothing has to be uploaded. Offline, a weight that is on disk stands in for one that is not. `node scripts/store-fonts.ts` gets the list again, from an address that Roblox does not document. Every store font but the 9 biggest was measured against Studio: text is within 0.6% of its width.
+The font picker has Studio's own families and the ones of the Creator Store (87 more; 5 are Studio's too), each drawn in itself. Store fonts, and weights that Studio itself downloads, come from Roblox by their asset id, without a key, and are then kept on this computer (`~/Library/Caches/Roblox UI Editor/Fonts` on a Mac). Those above 1.5 MB show their size and are only downloaded when picked. In a file, and in Studio, a store font is `rbxassetid://<id>`: nothing has to be uploaded. Offline, a weight that is on disk stands in for one that is not. `node scripts/store-fonts.ts` gets the list again, from an address that Roblox does not document. Every store font but the 9 biggest was measured against Studio: text is within 0.6% of its width.
 
 ## Interactions in the game
 

@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { STORE, storeFamilies, kindOf, type Family } from '../core/fonts.ts'
+import { home } from './home.ts'
 
-const KEPT = process.env.RBXUI_FONTS ?? (process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches', 'Roblox UI Web', 'Fonts') : join(process.env.LOCALAPPDATA ?? process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'roblox-ui-web', 'fonts'))
+const KEPT = process.env.RBXUI_FONTS ?? (process.platform === 'darwin' ? join(home(join(homedir(), 'Library', 'Caches'), 'Roblox UI Editor', 'Roblox UI Web'), 'Fonts') : join(home(process.env.LOCALAPPDATA ?? process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'roblox-ui-editor', 'roblox-ui-web'), 'fonts'))
 const DELIVERY = process.env.RBXUI_ASSETS ?? 'https://assetdelivery.roblox.com/v1/asset/?id='
 const MOST = 60e6
 

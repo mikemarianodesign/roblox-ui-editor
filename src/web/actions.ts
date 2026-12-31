@@ -65,7 +65,7 @@ function paste(nodes: Node[], into: (n: Node) => Node | null, nudge: number, aft
 export const duplicate = () => { const style = styleOf([...app.selected][0]); if (style) return copyStyle(style); paste(tops(app.selected).map(id => written(id)!), n => { const p = parent(n.id!); return p && opens(p) ? p : p ? home() ?? null : null }, 12, true) }
 function copyStyle(s: Node) { const n = fresh(own(s.id!)!.node); let name = s.name!; for (let i = 2; app.doc.styles!.some(x => x.name === name); i++) name = s.name!.replace(/\d+$/, '') + i; commit([{ op: 'add', parent: null, to: 'styles', node: { ...n, name } }], [n.id!]) }
 
-const MARK = 'roblox-ui-web'
+const MARK = 'roblox-ui-editor'
 export const copied = () => { const nodes = tops(app.selected).filter(id => !styleOf(id)).map(id => written(id)!); return JSON.stringify({ [MARK]: 1, nodes, ...carried(app.doc, nodes) }) }
 export function pasteText(text: string): boolean {
   let d: any; try { d = JSON.parse(text) } catch { return false }

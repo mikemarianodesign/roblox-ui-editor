@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { home as folder } from '../src/server/home.ts'
 import { connector, contentFolder, type Computer } from '../src/server/find.ts'
 
 test('Studio is found on Windows and on a Mac', t => {
@@ -23,4 +24,9 @@ test('Studio is found on Windows and on a Mac', t => {
   assert.equal(contentFolder(mac), null); mkdirSync(join(app, 'Resources', 'content', 'fonts', 'families'), { recursive: true }); mkdirSync(join(app, 'MacOS')); writeFileSync(join(app, 'MacOS', 'StudioMCP'), '')
   assert.equal(contentFolder(mac), join(app, 'Resources', 'content')); assert.deepEqual(connector(mac), { command: join(app, 'MacOS', 'StudioMCP'), args: [] })
   assert.equal(contentFolder({ ...mac, platform: 'linux' }), null)
+})
+
+test('a folder from before the new name is still used', t => {
+  const d = mkdtempSync(join(tmpdir(), 'rbxui-home-')); t.after(() => rmSync(d, { recursive: true, force: true }))
+  assert.equal(folder(d, 'new', 'old'), join(d, 'new')); mkdirSync(join(d, 'old')); assert.equal(folder(d, 'new', 'old'), join(d, 'old')); mkdirSync(join(d, 'new')); assert.equal(folder(d, 'new', 'old'), join(d, 'new'))
 })

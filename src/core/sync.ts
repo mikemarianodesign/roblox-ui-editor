@@ -88,7 +88,7 @@ end
 local function made(c)
 	if not c:IsA("LocalScript") or c.Name~="Interactions" then return false end
 	local ok,s=pcall(function() return c.Source end)
-	return ok and string.find(s,"Made by Roblox UI Web",1,true)~=nil
+	return ok and string.find(s,"Made by Roblox UI ",1,true)~=nil
 end
 local function eachChild(i,path,f)
 	local seen={}

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply, blank, parse, type Doc, type Edit } from '../core/edits.ts'
+import { home } from './home.ts'
 
 export const EXT = '.rbxui.json'
 export interface Snapshot { name: string; doc: Doc; rev: number; canUndo: boolean; canRedo: boolean }
@@ -13,7 +14,7 @@ export class Store {
   readonly folder: string
   private open = new Map<string, Open>()
   private listeners = new Set<(e: { type: 'doc'; doc: Snapshot } | { type: 'files' }) => void>()
-  constructor(folder = process.env.RBXUI_FILES ?? join(homedir(), 'Documents', 'Roblox UI Web')) { this.folder = folder; mkdirSync(folder, { recursive: true }) }
+  constructor(folder = process.env.RBXUI_FILES ?? home(join(homedir(), 'Documents'), 'Roblox UI Editor', 'Roblox UI Web')) { this.folder = folder; mkdirSync(folder, { recursive: true }) }
 
   listen(f: Parameters<typeof this.listeners.add>[0]) { this.listeners.add(f); return () => { this.listeners.delete(f) } }
   private tell(e: Parameters<Parameters<typeof this.listeners.add>[0]>[0]) { for (const f of this.listeners) f(e) }
