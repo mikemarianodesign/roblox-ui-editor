@@ -168,13 +168,13 @@ const RING_EDGE = 48
 function safe(c: CanvasRenderingContext2D, z: number, { w, h, insets: i }: ReturnType<typeof view>) {
   c.save(); c.fillStyle = '#ff5fa21c'; c.beginPath(); c.rect(0, 0, w, h); c.rect(i.left, i.top, w - i.left - i.right, h - i.top - i.bottom); c.fill('evenodd')
   c.strokeStyle = '#ff5fa2'; c.lineWidth = 1 / z; c.setLineDash([5 / z, 4 / z]); c.strokeRect(i.left, i.top + TOPBAR.height, w - i.left - i.right, h - i.top - i.bottom - TOPBAR.height); c.setLineDash([])
-  // Roblox's own buttons.
-  c.fillStyle = '#121215cc'
-  for (const [x, n] of [[12, 44], [64, 88]] as const) { c.beginPath(); c.roundRect(i.left + x, i.top + 7, n, 44, 22); c.fill() }
-  c.fillStyle = '#fff'
-  c.save(); c.translate(i.left + 34, i.top + 29); c.rotate(0.26); c.fillRect(-9, -9, 18, 18); c.fillStyle = '#26272b'; c.fillRect(-3, -3, 6, 6); c.restore()
-  c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.roundRect(i.left + 78, i.top + 21, 18, 13, 3); c.stroke()
-  for (const y of [22, 29, 36]) { c.beginPath(); c.moveTo(i.left + 122, i.top + y); c.lineTo(i.left + 138, i.top + y); c.stroke() }
+  // Roblox's own buttons, as they are in the running game: its logo, then the menu and the chat.
+  c.save(); c.translate(i.left + 16, i.top + 12); c.fillStyle = '#121215eb'
+  for (const [x, n] of [[0, 44], [52, 96]] as const) { c.beginPath(); c.roundRect(x, 0, n, 44, 22); c.fill() }
+  c.fillStyle = c.strokeStyle = '#f7f7f8'; c.lineWidth = 1.5; c.lineCap = c.lineJoin = 'round'
+  c.save(); c.translate(22, 22); c.rotate(Math.PI / 12); c.beginPath(); c.rect(-8.6, -8.6, 17.2, 17.2); c.rect(-2.4, -2.4, 4.8, 4.8); c.fill('evenodd'); c.restore()
+  c.beginPath(); for (const [x, y, to] of [[68.25, 16, 87.75], [68.25, 22, 87.75], [68.25, 28, 87.75], [118.25, 19, 125.75], [119.75, 22, 123.5]] as const) { c.moveTo(x, y); c.lineTo(to, y) }
+  c.moveTo(112.25, 13.75); for (const [x, y] of [[131.75, 13.75], [131.75, 26.6], [125.8, 27.1], [122, 30.9], [118.2, 27.1], [112.25, 26.6]] as const) c.lineTo(x, y); c.closePath(); c.stroke(); c.restore()
   if (i.left > 20) { c.fillStyle = '#000'; c.beginPath(); c.roundRect(12, h / 2 - 60, 34, 120, 17); c.fill() } else if (i.top > 20) { c.fillStyle = '#000'; c.beginPath(); c.roundRect(w / 2 - 60, 12, 120, 34, 17); c.fill() }
   c.restore()
 }
