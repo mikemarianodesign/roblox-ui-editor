@@ -110,7 +110,7 @@ A burst from your own script:
 
 The effects are in `src/core/effects.ts`, and `scripts/effects` has the scripts that made their textures. A phone draws at most about 160 particles for one of them.
 
-`src/core/particles.ts` has the motion, compared with a playtest in Studio 0.751: speed, `Drag`, `Acceleration`, `Squash`, `Blend`, `Brightness`, `UIScale`, rotation, clipping and order. Not compared: flipbooks and `LightInfluence`. A `ParticleEmitter2D` takes no styles, tokens or variants.
+`src/core/particles.ts` has the motion, compared with a playtest in Studio 0.751: speed, `Drag`, `Acceleration`, `Squash`, `Blend`, `Brightness`, `UIScale`, rotation, clipping and order. Not compared: flipbooks and `LightInfluence`. A whole effect of seven layers, set off by a button with the exported script, was playtested there too (Dec 31 2026). A `ParticleEmitter2D` takes no styles, tokens or variants.
 
 ## Changes made in Studio
 
