@@ -34,7 +34,7 @@
 
 ![A loadout, a win screen and a HUD are built in the editor while the Elements list fills up, tapped through on an upright phone, exported and sent to Studio, then used in a sci-fi game on a computer and on upright phones](docs/game.webp)
 
-The screens of Station, a sci-fi demo game. Its scripts fill the health and energy bars, show the prompts and open the win screen.
+The screens of Station, a sci-fi demo game. Its scripts fill the health and energy bars, show the prompts and open the win screen. **[Play it on Roblox](https://www.roblox.com/games/108119582657052/UI-Editor-Demo)**
 
 ## Start
 
