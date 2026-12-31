@@ -30,7 +30,7 @@ test('Gemini makes an image, and its errors say what to do', async t => {
   const q = asked[0]!; assert.equal(q.path, '/v1beta/interactions'); assert.equal(q.key, KEY); assert.equal(q.body.store, false); assert.equal(q.body.response_format.background, 'transparent'); assert.equal(q.body.response_format.aspect_ratio, '1:1'); assert.ok(!JSON.stringify(q.body).includes(KEY))
 
   const like = join(dir, 'like.png'); writeFileSync(like, dot()); await make(s, { prompt: 'A wide frame', slice: true, shape: 'landscape', like: [like], draft: true, clear: true })
-  const f = asked[1]!.body; assert.equal(f.response_format.background, 'opaque', 'a frame is cut from its backdrop here'); assert.equal(f.response_format.aspect_ratio, '3:2'); assert.equal(f.input[0].type, 'image'); assert.equal(f.generation_config.thinking_level, 'minimal')
+  const f = asked[1]!.body; assert.equal(f.response_format.background, 'transparent', 'a frame needs no backdrop to cut away'); assert.doesNotMatch(f.input[1].text, /magenta|#00FF00/); assert.equal(f.response_format.aspect_ratio, '3:2'); assert.equal(f.input[0].type, 'image'); assert.equal(f.generation_config.thinking_level, 'minimal')
 
   answer = [400, { error: { message: 'API key not valid. Please pass a valid API key.' } }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /turned the key down/)
   answer = [429, { error: { message: 'You exceeded your current quota' } }]; await assert.rejects(make(s, { prompt: 'An orange gem' }), /limit for this key.*billing/)
