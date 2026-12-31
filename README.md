@@ -30,6 +30,12 @@
   </tr>
 </table>
 
+**From the editor into a game**
+
+![A loadout, a win screen and a HUD are built in the editor, tapped through on an upright phone, exported and sent to Studio, then used in a sci-fi game on a computer and on upright phones](docs/game.webp)
+
+The screens of Station, a sci-fi demo game. Its scripts fill the health and energy bars, show the prompts and open the win screen.
+
 ## Start
 
 You need [Roblox Studio](https://create.roblox.com/docs/studio/setup) and [Node](https://nodejs.org) 22.18 or newer, on a Mac or on Windows. Windows support is new and has not been tried on many computers: please [report](https://github.com/mikemarianodesign/roblox-ui-editor/issues) what does not work.
