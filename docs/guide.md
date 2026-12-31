@@ -4,7 +4,7 @@ Everything the editor does. To start it, see the [README](../README.md).
 
 ## Projects
 
-A project is one game. **Files**, the first tab (⌘O), has the projects first and the files outside any project after them.
+A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), has the projects first and the files outside any project after them.
 
 - **Its own:** files, images, a Roblox place, and what was sent there. On disk it is a folder in your files folder.
 - **Moving:** drag a file onto a project, or use **Move to project…** in its menu. The images it uses are copied along. Undo still works after it. A file that moves takes on the place of the project, and the editor says so if that is another place than its own. If the project has none yet, the file's place becomes the project's.
@@ -16,7 +16,7 @@ A project is one game. **Files**, the first tab (⌘O), has the projects first a
 
 ## The editor
 
-- **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click the deepest.
+- **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click (Ctrl-click on Windows) the deepest.
 - **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
 - **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
@@ -26,7 +26,7 @@ A project is one game. **Files**, the first tab (⌘O), has the projects first a
 - **Windows that start closed:** select one, or anything in it, and it shows on the canvas while you work on it. So does a window your agent is working on. The file does not change: the blue eye in the list says it still starts hidden. Press Esc to stop looking at it.
 - **Input:** the list next to the device says what the player uses, as `UserInputService.PreferredInput` has it: Touch on phones and tablets, Gamepad on a console, Keyboard & mouse on computers, or another choice. Touch draws Roblox's thumbstick and jump button where a phone or tablet has them; in Play they take touches as they do in Roblox. With Gamepad, Play goes from button to button with a gamepad, or with the arrow keys, Return (A), Backspace (B) and `\` (View). A style query can go by PreferredInput, for key hints or bigger buttons.
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
-- **Components:** ⌥⌘K turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
+- **Components:** ⌥⌘K (Ctrl+Alt+K on Windows) turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
 - **Images:** drop PNG, JPEG or SVG files on the canvas, paste, import or generate them. They land where you drop them; one dropped on another image takes its place, unless that is a 9-slice, a pattern or a background. Dragging one out of the Images window works the same way. An SVG becomes a PNG, since Roblox has no SVG: up to 1024 px, sharp at four times its own size, and with `currentColor` as white so that `ImageColor3` tints it. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Without an API key, an export or a send to Studio can go on without them: they stay empty. Roblox images can't be changed, so new art gets a new id.

@@ -86,22 +86,35 @@ There is no pen tool. Draw icons where you like and bring them in: drop an SVG o
 <img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
 
 - **Draw.** Pick a frame, text, button, image, text box or scrolling frame, and drag it out.
-- **Move and resize.** Things snap to each other, with guides. Hold ⇧ to keep proportions, ⌥ to resize from the middle, or ⌘ to turn snapping off.
-- **Select.** Click for the outermost element, double-click to go one level in, ⌘-click for the deepest one, or drag around several.
+- **Move and resize.** Things snap to each other, with guides. Hold Shift to keep proportions, ⌥ (Alt on Windows) to resize from the middle, or ⌘ (Ctrl) to turn snapping off.
+- **Select.** Click for the outermost element, double-click to go one level in, ⌘-click (Ctrl-click) for the deepest one, or drag around several.
 - **Edit text in place.** Double-click it and type.
 - **Drop images in.** PNG, JPEG or SVG lands where you drop it. Drop one on another image to swap it.
-- **Pan and zoom.** Scroll to pan; pinch or ⌘-scroll to zoom. Every open file has its own tab and keeps its zoom.
+- **Pan and zoom.** Scroll to pan; pinch or ⌘-scroll (Ctrl-scroll) to zoom. Every open file has its own tab and keeps its zoom.
 
-| Tool | Key | Action | Key |
-|---|---|---|---|
-| Select | `V` | Duplicate | `⌘D` |
-| Frame | `F` | Put in a frame | `⌘G` |
-| Text | `T` | Make a component | `⌥⌘K` |
-| Button | `B` | Forward, back | `]` `[` |
-| Image | `I` | Nudge, by 10 | arrows, `⇧` arrows |
-| Play | `P` | Zoom to fit, 100% | `⌘0` `⌘1` |
+| Tool | Key |
+|---|---|
+| Select | `V` |
+| Frame | `F` |
+| Text | `T` |
+| Button | `B` |
+| Image | `I` |
+| Text box | `N` |
+| Scrolling frame | `S` |
+| Play | `P` |
 
-On Windows, use Ctrl for ⌘ and Alt for ⌥.
+| Action | Mac | Windows |
+|---|---|---|
+| Undo, redo | `⌘Z` `⇧⌘Z` | `Ctrl+Z` `Ctrl+Y` |
+| Copy, paste | `⌘C` `⌘V` | `Ctrl+C` `Ctrl+V` |
+| Duplicate | `⌘D` | `Ctrl+D` |
+| Put in a frame | `⌘G` | `Ctrl+G` |
+| Make a component | `⌥⌘K` | `Ctrl+Alt+K` |
+| Forward, back | `]` `[` | `]` `[` |
+| To front, to back | `⌘]` `⌘[` | `Ctrl+]` `Ctrl+[` |
+| Nudge, by 10 | arrows, `⇧` arrows | arrows, `Shift` arrows |
+| Zoom to fit, 100% | `⌘0` `⌘1` | `Ctrl+0` `Ctrl+1` |
+| Files | `⌘O` | `Ctrl+O` |
 
 ### Layout
 
