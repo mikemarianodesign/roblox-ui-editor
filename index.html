@@ -34,7 +34,7 @@
     <select id="state" aria-label="State" title="Button state to show and edit"><option value="">Default</option><option value="Hover">:Hover</option><option value="Press">:Press</option><option value="Selected">:Selected</option><option value="NonInteractable">:NonInteractable</option></select>
     <span id="variantabout"></span>
   </div>
-  <div id="playbar" role="toolbar" aria-label="Play"><b>Playing</b><span id="playabout"></span><button class="plain" id="restart" title="Restart" data-icon="restart_alt"></button><button id="stop" title="Stop Esc" data-icon="close">Stop</button></div>
+  <div id="playbar" role="toolbar" aria-label="Play"><b>Playing</b><span id="playabout"></span><button class="plain" id="restart" title="Restart" data-icon="restart_alt"></button></div>
   <div id="tools" role="toolbar" aria-label="Tools">
     <button class="plain" data-tool="" aria-pressed="true" title="Select V" data-icon="pointer"></button>
     <button class="plain" data-tool="Frame" title="Frame F" data-icon="crop_square"></button>
@@ -48,6 +48,7 @@
   <p id="toast" role="status" hidden></p><p id="busy" hidden><i></i><span></span></p>
 </main>
 <aside id="inspector" aria-label="Properties"></aside>
+<div id="grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Panel height"></div>
 <nav id="phonetabs"><button data-sheet="layers" data-icon="dashboard">Elements</button><button data-sheet="inspector" data-icon="palette">Properties</button></nav>
 <div id="boot"><i></i>Opening…</div>
 <script type="module" src="/src/web/main.ts"></script>

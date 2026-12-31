@@ -1,7 +1,7 @@
 // Agents, Roblox and image making. Keys go to the server and never come back.
 
 import { ago, attempt, button, $, el, toast } from './ui.ts'
-import { ask } from './state.ts'
+import { ask, keep, paintPlaying, PLAYING, saved } from './state.ts'
 import { loadImages } from './images.ts'
 
 export async function settings() {
@@ -18,7 +18,13 @@ export async function settings() {
   const show = (s: any) => {
     const group = el('input', { value: s.group, placeholder: 'Your own account', inputMode: 'numeric', ariaLabel: 'Group ID' }); group.onchange = () => save({ group: group.value })
     const by = el('select', { ariaLabel: 'Image generation' }, new Option('Whichever is set up', 'auto'), new Option('ChatGPT', 'chatgpt'), new Option('OpenAI API key', 'openai'), new Option('Off', 'off')); by.value = s.images; by.onchange = () => save({ images: by.value })
+    // Kept in this browser, as the open panels are.
+    const pick = el('input', { type: 'color', ariaLabel: 'Canvas color in Play' }), hex = el('input', { type: 'text', spellcheck: false, maxLength: 7, ariaLabel: 'Canvas color in Play, as hex' })
+    const shown = () => { pick.value = saved('playing', PLAYING); hex.value = pick.value.toUpperCase() }, use = (v: string) => { keep('playing', v); paintPlaying(); shown() }
+    pick.oninput = () => use(pick.value); hex.onfocus = () => hex.select(); shown()
+    hex.onchange = () => { let v = hex.value.trim().replace(/^#?/, '#'); if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + [...v.slice(1)].map(x => x + x).join(''); if (/^#[0-9a-f]{6}$/i.test(v)) use(v.toLowerCase()); else shown() }
     body.replaceChildren(
+      el('section', {}, el('h3', { textContent: 'Play' }), el('div', { className: 'stack' }, 'Canvas color while playing', el('div', { className: 'pair wide' }, el('div', { className: 'swatch' }, pick, hex), button('Reset', '', () => use(PLAYING))))),
       el('section', {}, el('h3', { textContent: 'Agents' }), check(s.agents, 'Let agents see and edit my files', 'agents'),
         ...(s.agents ? [line('Claude Code: run this in a terminal', `claude mcp add --transport http --scope user roblox-ui-web ${at}`), line('ChatGPT, through Codex: run this in a terminal', `codex mcp add roblox-ui-web --url ${at}`), line('Any other agent: add this as an HTTP MCP server', at),
           el('p', { className: 'note', textContent: s.agentAt ? `An agent was last here ${ago(s.agentAt)}.` : 'Start a new session after adding it. The ChatGPT website can’t reach tools on your computer; Codex can.' })] : [])),

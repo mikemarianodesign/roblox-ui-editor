@@ -7,7 +7,7 @@ import { isGui, type Node } from '../core/model.ts'
 import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
 import { shopScene } from '../../spike/scenes.ts'
-import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, redo, refresh, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
+import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
 import { bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
@@ -17,7 +17,7 @@ import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from '
 import { settings } from './settings.ts'
 import { approveSync, sync } from './sync.ts'
 import { LOCAL, resolved } from '../core/images.ts'
-import { keys } from './icons.ts'
+import { keys, setIcon } from './icons.ts'
 import { $, ago, ask as prompt, attempt, confirm, menu, toast } from './ui.ts'
 
 // MARK: files
@@ -76,12 +76,28 @@ const again = () => { stop(); play() }
 const ABOUT: Record<Input, string> = { Touch: 'Touch: no :Hover, drag to scroll', KeyboardAndMouse: 'Mouse', Gamepad: keys('Arrows select, ⏎ is A, ⌫ is B') }
 const PAD: Record<string, Parameters<typeof padKey>[0]> = { arrowup: 'Up', arrowdown: 'Down', arrowleft: 'Left', arrowright: 'Right', enter: 'A', ' ': 'A', backspace: 'B', '\\': 'View' }
 addEventListener('keyup', e => { const k = PAD[e.key.toLowerCase()]; if (k && playing()) padKey(k, false) })
+paintPlaying()
 const loose = (f: () => void) => (e: Event) => { (e.currentTarget as HTMLElement).blur(); f() }
-$('play').onclick = loose(() => playing() ? stop() : play()); $('stop').onclick = loose(stop); $('restart').onclick = loose(again)
-watch(() => { $('play').ariaPressed = String(playing()); if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
+$('play').onclick = loose(() => playing() ? stop() : play()); $('restart').onclick = loose(again)
+watch(() => { const b = $('play'), on = playing(), say = on ? 'Stop' : 'Play'; if (b.lastChild!.textContent !== say) { b.lastChild!.textContent = say; setIcon(b, on ? 'stop' : 'play_arrow'); b.title = b.ariaLabel = on ? 'Stop Esc' : 'Play: use the UI here P' }
+  if (playing()) $('playabout').textContent = JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
-for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => { const on = document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!; document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
+const showSheet = (on: string) => { document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
+for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => showSheet(document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!)
+// The panel's top edge sets its height, in hundredths of the window. Dragged to the bottom, it closes.
+{
+  const grip = $('grip'), LOW = 20, HIGH = 68
+  const size = (n: number) => { const v = Math.min(Math.max(n, LOW), HIGH); document.body.style.setProperty('--sheet', `${v}dvh`); grip.ariaValueNow = String(Math.round(v)); return v }
+  grip.ariaValueMin = String(LOW); grip.ariaValueMax = String(HIGH)
+  let height = size(Number(saved('sheet', '44')) || 44), from: { y: number; h: number; to: number } | null = null
+  const done = (v: number) => { height = size(v); keep('sheet', String(height)); zoomTo('fit') }
+  grip.onpointerdown = e => { if (e.button) return; grip.setPointerCapture(e.pointerId); from = { y: e.clientY, h: height, to: height } }
+  grip.onpointermove = e => { if (from) size(from.to = from.h + (from.y - e.clientY) / innerHeight * 100) }
+  grip.onpointerup = () => { const f = from; from = null; if (!f) return; if (f.to < LOW - 8) { size(height); showSheet('') } else if (f.to !== f.h) done(f.to) }
+  grip.onpointercancel = () => { from = null; size(height) }
+  grip.onkeydown = e => { const by = e.key === 'ArrowUp' ? 4 : e.key === 'ArrowDown' ? -4 : 0; if (by) { e.preventDefault(); e.stopPropagation(); done(height + by) } }
+}
 
 export function elementMenu(under: HTMLElement) {
   const s = single(), screen = s?.class === 'ScreenGui', any = app.selected.size > 0

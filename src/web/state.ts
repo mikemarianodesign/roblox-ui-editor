@@ -13,6 +13,9 @@ import { toast } from './ui.ts'
 
 interface Snapshot { name: string; doc: Doc; rev: number; canUndo: boolean; canRedo: boolean }
 export const saved = (k: string, or: string) => localStorage.getItem(`rbxui.${k}`) ?? or
+/** What the canvas behind the device turns to in Play. */
+export const PLAYING = '#24365f'
+export const paintPlaying = () => document.documentElement.style.setProperty('--playing', saved('playing', PLAYING))
 export const keep = (k: string, v: string) => localStorage.setItem(`rbxui.${k}`, v)
 
 export const app = {
