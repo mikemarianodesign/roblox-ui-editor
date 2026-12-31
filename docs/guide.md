@@ -56,6 +56,28 @@ This needs the place open in Studio on the same computer. Saving by place ID onl
 
 If no open place is found, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
 
+## Teams
+
+Files are text, in a normal folder, so a team can share them with Git. Each person runs the editor on their own computer.
+
+1. Put the folder in a **private** repository: it holds the ids of your place and of your uploaded images. Your API keys are not in it. To keep it inside your game's repository, start the editor with `RBXUI_FILES` set to a folder there.
+2. Leave these out, in `.gitignore`:
+
+   ```
+   Trash/
+   Exports/
+   *.tmp
+   ```
+
+3. Keep `Images`, `Sync.json`, `Sent` and `project.json` in. With `Sync.json` and `Sent`, a teammate's editor knows what was last sent to Studio, and lists what was changed there since. Commit after the first *Send to Studio*, and after *Bring in*.
+4. Pull before you start, and commit and push when you are done.
+
+You can pull while the editor is open. It opens a changed file again and says so; undo starts over from there, so that it can't take back a teammate's work. A change of yours that was not saved yet is kept as a file ending in “(mine)”.
+
+Git merges changes to different elements by itself. When two people changed the same property there is a merge conflict: the editor shows the file as it was and writes nothing to it until you solve that in Git.
+
+**Designers and engineers.** The designer sends the screens to Studio. The engineer can rename, move and wrap elements there, and add scripts. The designer opens **Sync**, brings that in, commits, and goes on from it. The place has to be open in Studio on the designer's computer, for example through Team Create.
+
 ## Agents
 
 Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. Each agent works in one project at a time: a file name without a project means that one, and it cannot change files of another project until it opens one of them. After the editor restarts, an agent has to name its file once if there are several projects. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.

@@ -2,11 +2,12 @@
 // A project is a folder in it, one level deep, for one game: its files, and its own images and Roblox place. A file in one is
 // named "Project/File"; a file with no project is just "File".
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply, blank, parse, type Doc, type Edit } from '../core/edits.ts'
 import { joined, leafOf, projectOf } from '../core/names.ts'
+import { conflicted, stamp, trouble } from './disk.ts'
 import { home } from './home.ts'
 
 export const EXT = '.rbxui.json'
@@ -16,12 +17,12 @@ export interface Listed { name: string; project: string | null; changed: number 
 /** Where names changed, from and to: a file's, or with a slash at the end a project's. */
 export interface Moved { from: string; to: string }
 export interface Snapshot { name: string; doc: Doc; rev: number; canUndo: boolean; canRedo: boolean }
-interface Open { doc: Doc; rev: number; undo: Doc[]; redo: Doc[]; timer?: NodeJS.Timeout; dirty: boolean }
+interface Open { doc: Doc; rev: number; undo: Doc[]; redo: Doc[]; timer?: NodeJS.Timeout; dirty: boolean; /** The file on disk as it was last read or written. */ stamp: string; /** How often it was read again because something else wrote it. */ turn: number; /** Why it cannot be read now. */ bad?: string }
 
 export class Store {
   readonly folder: string
   private open = new Map<string, Open>()
-  private listeners = new Set<(e: { type: 'doc'; doc: Snapshot } | { type: 'files' } | { type: 'moved'; moved: Moved } | { type: 'gone'; name: string }) => void>()
+  private listeners = new Set<(e: { type: 'doc'; doc: Snapshot } | { type: 'files' } | { type: 'moved'; moved: Moved } | { type: 'gone'; name: string } | { type: 'said'; name: string; text: string } | { type: 'disk' }) => void>()
   constructor(folder = process.env.RBXUI_FILES ?? home(join(homedir(), 'Documents'), 'Roblox UI Editor', 'Roblox UI Web')) { this.folder = folder; mkdirSync(folder, { recursive: true }) }
 
   listen(f: Parameters<typeof this.listeners.add>[0]) { this.listeners.add(f); return () => { this.listeners.delete(f) } }
@@ -65,10 +66,35 @@ export class Store {
     renameSync(this.folderOf(name), to); for (const f of gone) { this.open.delete(f.name); this.tell({ type: 'gone', name: f.name }) }; this.tell({ type: 'files' })
   }
   private at(name: string): Open {
-    const have = this.open.get(name); if (have) return have
+    const have = this.open.get(name); if (have) { this.check(name, have); return have }
     const path = this.path(name); if (!this.has(name)) throw new Error(`There is no file called ${name}`)
-    const o: Open = { doc: parse(JSON.parse(readFileSync(path, 'utf8'))), rev: 1, undo: [], redo: [], dirty: false }
+    const text = readFileSync(path, 'utf8'); if (conflicted(text)) throw new Error(trouble(`“${leafOf(name)}”`, text))
+    const o: Open = { doc: parse(JSON.parse(text)), rev: 1, undo: [], redo: [], dirty: false, stamp: stamp(path), turn: 0 }
     this.open.set(name, o); return o
+  }
+  /** Something else may have written the file, such as Git. Then that is what the file is: writing over it would undo a teammate's work. */
+  private check(name: string, o: Open, settled = false) {
+    const path = this.path(name), now = stamp(path); if (now === o.stamp) return
+    // While Git writes a file it can be away for a moment.
+    if (!now) { if (o.dirty || !settled) return; this.open.delete(name); this.tell({ type: 'gone', name }); this.tell({ type: 'files' }); return }
+    let text = '', doc: Doc; try { text = readFileSync(path, 'utf8'); doc = parse(JSON.parse(text)) } catch { o.bad = trouble(`“${leafOf(name)}”`, text); return }
+    o.stamp = now; delete o.bad; if (JSON.stringify(doc) === JSON.stringify(o.doc)) return
+    const mine = o.dirty ? this.aside(name, o) : undefined
+    // Steps from before would take back what came in, too.
+    o.doc = doc; o.undo = []; o.redo = []; o.rev++; o.turn++
+    this.tell({ type: 'doc', doc: { name, doc, rev: o.rev, canUndo: false, canRedo: false } })
+    this.tell({ type: 'said', name, text: `“${leafOf(name)}” was changed on disk, so it was opened again${mine ? `. Your last change is in “${leafOf(mine)}”` : ''}` })
+  }
+  /** What was not written yet, as a file of its own. */
+  private aside(name: string, o: Open): string { clearTimeout(o.timer); o.dirty = false; const to = this.free(`${name} (mine)`); this.write(to, o.doc); this.tell({ type: 'files' }); return to }
+  private open_(name: string): Open { const o = this.at(name); if (o.bad) throw new Error(o.bad); return o }
+  /** Looks as soon as something changes in the folder. Without this it is seen when the file is next used. */
+  watch() {
+    let timer: NodeJS.Timeout | undefined, had = ''; const names = () => this.list().map(f => f.name).sort().join('\n'), look = () => {
+      for (const [name, o] of [...this.open]) { const was = o.bad; this.check(name, o, true); if (o.bad && !was) this.tell({ type: 'said', name, text: o.bad }) }
+      const now = names(); if (now !== had) { had = now; this.tell({ type: 'files' }) }; this.tell({ type: 'disk' })
+    }
+    try { had = names(); const w = watch(this.folder, { recursive: true }, () => { clearTimeout(timer); timer = setTimeout(() => { try { look() } catch { /* a folder was on its way out; the next change tells */ } }, 200) }); w.on('error', () => w.close()); w.unref() } catch { /* not on every system */ }
   }
   read(name: string): Snapshot { const o = this.at(name); return { name, doc: o.doc, rev: o.rev, canUndo: o.undo.length > 0, canRedo: o.redo.length > 0 } }
 
@@ -79,22 +105,28 @@ export class Store {
   }
   edit(name: string, edits: Edit[]): Snapshot {
     if (!Array.isArray(edits) || !edits.length) throw new Error('No edits were given')
-    const o = this.at(name), next = apply(o.doc, edits)
+    const o = this.open_(name), next = apply(o.doc, edits)
     o.undo.push(o.doc); if (o.undo.length > 200) o.undo.shift(); o.redo = []
     return this.changed(name, o, next)
   }
-  undo(name: string): Snapshot { const o = this.at(name), d = o.undo.pop(); if (!d) return this.read(name); o.redo.push(o.doc); return this.changed(name, o, d) }
-  redo(name: string): Snapshot { const o = this.at(name), d = o.redo.pop(); if (!d) return this.read(name); o.undo.push(o.doc); return this.changed(name, o, d) }
+  undo(name: string): Snapshot { const o = this.open_(name), d = o.undo.pop(); if (!d) return this.read(name); o.redo.push(o.doc); return this.changed(name, o, d) }
+  redo(name: string): Snapshot { const o = this.open_(name), d = o.redo.pop(); if (!d) return this.read(name); o.undo.push(o.doc); return this.changed(name, o, d) }
 
   /** Is this what the file is now, or was on the way here? Undone steps are not. */
   went(name: string, doc: Doc): boolean { const o = this.at(name); return o.doc === doc || o.undo.includes(doc) }
   /** So many steps back that the first are forgotten. */
   forgets(name: string): boolean { return this.at(name).undo.length >= 200 }
+  /** Another number once it was read again from disk, with no steps back. */
+  turn(name: string): number { return this.at(name).turn }
 
   private write(name: string, doc: Doc) { const p = this.path(name), t = `${p}.${process.pid}.tmp`; writeFileSync(t, JSON.stringify(doc, null, 1)); renameSync(t, p) }
-  private save(name: string) { const o = this.open.get(name); if (!o?.dirty) return; clearTimeout(o.timer); this.write(name, o.doc); o.dirty = false }
+  private save(name: string) {
+    const o = this.open.get(name); if (!o?.dirty) return; clearTimeout(o.timer); this.check(name, o); if (!o.dirty) return
+    if (o.bad) { this.aside(name, o); return }
+    this.write(name, o.doc); o.dirty = false; o.stamp = stamp(this.path(name))
+  }
   /** Whatever has not been written yet. */
-  flush() { for (const name of this.open.keys()) this.save(name) }
+  flush() { for (const name of [...this.open.keys()]) this.save(name) }
 
   private free(name: string) { let n = name, i = 2; while (existsSync(this.path(n))) n = `${name} ${i++}`; return n }
   create(name = 'Untitled', doc: Doc = blank()): Snapshot { const p = projectOf(name), n = this.free(joined(p === null ? null : this.known(p), leafOf(name).trim() || 'Untitled')); this.write(n, parse(structuredClone(doc))); this.tell({ type: 'files' }); return this.read(n) }
@@ -111,7 +143,7 @@ export class Store {
     return project === projectOf(name) ? this.read(name) : this.carry(name, this.free(joined(project, leafOf(name))))
   }
   private carry(name: string, to: string): Snapshot {
-    this.at(name); this.save(name); renameSync(this.path(name), this.path(to)); const o = this.open.get(name)!; this.open.delete(name); this.open.set(to, o)
+    this.open_(name); this.save(name); renameSync(this.path(name), this.path(to)); const o = this.open.get(name)!; o.stamp = stamp(this.path(to)); this.open.delete(name); this.open.set(to, o)
     this.tell({ type: 'moved', moved: { from: name, to } }); this.tell({ type: 'files' }); return this.read(to)
   }
   /** Into a Trash folder beside the files, so nothing is lost by a slip. */

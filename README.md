@@ -239,6 +239,10 @@ Changed something in Studio? **Sync** lists it, and brings in what you check: pr
 
 You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
+## Work as a team
+
+Files are text, in a normal folder, so you can share them through a private Git repository. Pull while the editor is open and it shows what came in. [How to set it up](docs/guide.md#teams)
+
 ## Edit from your phone
 
 ![On a phone, a window is renamed, recolored and played](docs/phone.webp)

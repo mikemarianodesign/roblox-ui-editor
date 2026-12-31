@@ -23,7 +23,8 @@ import { tools } from './tools.ts'
 const PORT = Number(process.env.RBXUI_PORT ?? 47620), root = fileURLToPath(new URL('../..', import.meta.url))
 const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs(), fonts = new Fonts(content)
 const projects = new Projects(store, settings, project => page.tell({ type: 'images', project })), desk = new Desk(store, page), small = new Map<string, { changed: number; jpeg: Buffer }>()
-store.listen(e => { if (e.type === 'moved') { page.moved(e.moved); desk.moved(e.moved) } if (e.type === 'gone') { if (page.showing === e.name) page.showing = ''; if (page.choice === e.name) page.choice = '' } page.tell(e) })
+store.listen(e => { if (e.type === 'said') return page.say(e.text, e.name); if (e.type === 'disk') return projects.stale(); if (e.type === 'moved') { page.moved(e.moved); desk.moved(e.moved) } if (e.type === 'gone') { if (page.showing === e.name) page.showing = ''; if (page.choice === e.name) page.choice = '' } page.tell(e) })
+store.watch()
 let agentAt = 0, agentName = ''
 
 /** What the settings show. A key is never sent back, only what it is. */

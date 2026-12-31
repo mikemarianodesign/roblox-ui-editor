@@ -4,21 +4,33 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Owner, Picture, Uploaded } from '../core/images.ts'
+import { stamp, trouble } from './disk.ts'
 import { bleed, decode, encode, measure, slices } from './png.ts'
 
 export class Library {
   folder: string
-  private all: Picture[] = []
+  private have: Picture[] = []
+  private seen = ''
+  private bad?: string
   private tell: () => void
   constructor(folder: string, tell: () => void) {
     this.folder = join(folder, 'Images'); this.tell = tell
-    if (existsSync(this.index)) {
-      const raw = JSON.parse(readFileSync(this.index, 'utf8')); if (!Array.isArray(raw)) throw new Error(`${this.index} is not a list of images`)
-      this.all = raw.filter((p: any) => /^[a-z0-9]{12}$/.test(p?.id) && /^(png|jpg)$/.test(p.ext) && typeof p.name === 'string').map((p: any) => ({ ...p, uploads: p.uploads ?? {} }))
-    }
+    void this.all; if (this.bad) throw new Error(this.bad)
   }
+  /** Read again when something else wrote it, such as Git. */
+  private get all(): Picture[] {
+    const now = stamp(this.index); if (now === this.seen) return this.have; let text = ''
+    try {
+      text = now ? readFileSync(this.index, 'utf8') : '[]'; const raw = JSON.parse(text); if (!Array.isArray(raw)) throw new Error('Not a list')
+      this.have = raw.filter((p: any) => /^[a-z0-9]{12}$/.test(p?.id) && /^(png|jpg)$/.test(p.ext) && typeof p.name === 'string').map((p: any) => ({ ...p, uploads: p.uploads ?? {} })); this.seen = now; delete this.bad
+    } catch { this.bad = trouble('The list of images, images.json,', text) }
+    return this.have
+  }
+  private set all(v: Picture[]) { this.have = v }
+  /** Whether it was read again just now. */
+  stale(): boolean { const was = this.seen; void this.all; return this.seen !== was }
   private get index() { return join(this.folder, 'images.json') }
-  private save() { mkdirSync(this.folder, { recursive: true }); writeFileSync(this.index + '.tmp', JSON.stringify(this.all, null, 1)); renameSync(this.index + '.tmp', this.index); this.tell() }
+  private save() { if (this.bad) throw new Error(this.bad); mkdirSync(this.folder, { recursive: true }); writeFileSync(this.index + '.tmp', JSON.stringify(this.have, null, 1)); renameSync(this.index + '.tmp', this.index); this.seen = stamp(this.index); this.tell() }
 
   list(): Picture[] { return [...this.all].sort((a, b) => b.added - a.added) }
   get(id: string): Picture { const p = this.all.find(x => x.id === id); if (!p) throw new Error(`There is no image ${id}`); return p }

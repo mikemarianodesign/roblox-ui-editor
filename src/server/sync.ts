@@ -13,6 +13,7 @@ import { compile } from '../core/sheet.ts'
 import { based, changes, merged, readScript, standing, tidy, type Change, type Found, type Read, type Sent as Was } from '../core/studio.ts'
 import { placeScript, savedScript, type Done, type Trouble } from '../core/sync.ts'
 import { findPlace, keyInfo, NEEDS, pack, run, Unsure, type Place } from './roblox.ts'
+import { stamp, trouble } from './disk.ts'
 import { Helper, type Open, type Studios } from './studio.ts'
 import { leafOf } from '../core/names.ts'
 import type { Work } from './work.ts'
@@ -29,14 +30,22 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0
 
 export class Sync {
   private work: Work
-  private all: Record<string, Link> = {}
+  private have: Record<string, Link> = {}
+  private seen = ''
+  private bad?: string
   private going = new Set<string>()
   /** What was brought in from Studio, and what each send was before and after that: undoing it in the file makes it a change in Studio again. */
-  private took: { key: string; before: Doc; after: Doc; on: boolean; sent: { id: string; was: string; now: string }[] }[] = []
+  private took: { key: string; turn: number; before: Doc; after: Doc; on: boolean; sent: { id: string; was: string; now: string }[] }[] = []
   private studios_: Studios
   constructor(work: Work, studios: Studios = new Helper()) {
     this.work = work; this.studios_ = studios
-    if (existsSync(this.path)) { const raw = JSON.parse(readFileSync(this.path, 'utf8')); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${this.path} is not what it should be`); this.all = raw }
+    void this.all; if (this.bad) throw new Error(this.bad)
+  }
+  /** Read again when something else wrote it, such as Git. */
+  private get all(): Record<string, Link> {
+    const now = stamp(this.path); if (now === this.seen) return this.have; let text = ''
+    try { text = now ? readFileSync(this.path, 'utf8') : '{}'; const raw = JSON.parse(text); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Not a list'); this.have = raw; this.seen = now; delete this.bad } catch { this.bad = trouble('Sync.json', text) }
+    return this.have
   }
   private get path() { return join(this.work.folder, 'Sync.json') }
   // A project has one place, for all of its files. Each still keeps what it sent there, and a file in no project has a place of its own.
@@ -53,7 +62,7 @@ export class Sync {
   /** What a file sent, to take along to another project. */
   take(name: string): { link?: Link; sent: { id: string; text: string }[] } { const link = this.all[leafOf(name)]; if (!link) return { sent: [] }; const dir = this.kept(link.key); return { link, sent: existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).map(id => ({ id, text: readFileSync(join(dir, id), 'utf8') })) : [] } }
   give(name: string, t: ReturnType<Sync['take']>) { if (!t.link) return; this.all[leafOf(name)] = t.link; this.save(); const dir = this.kept(t.link.key); if (t.sent.length) mkdirSync(dir, { recursive: true }); for (const s of t.sent) writeFileSync(join(dir, s.id), s.text) }
-  private save() { writeFileSync(this.path + '.tmp', JSON.stringify(this.all, null, 1)); renameSync(this.path + '.tmp', this.path) }
+  private save() { if (this.bad) throw new Error(this.bad); writeFileSync(this.path + '.tmp', JSON.stringify(this.have, null, 1)); renameSync(this.path + '.tmp', this.path); this.seen = stamp(this.path) }
   private link(name: string): Link { return this.all[leafOf(name)] ??= { key: randomBytes(6).toString('hex') } }
   renamed(from: string, to: string) { from = leafOf(from); to = leafOf(to); if (from !== to && this.all[from]) { this.all[to] = this.all[from]!; delete this.all[from]; this.save() } }
   /** A new file of the same name is another file. */
@@ -113,7 +122,7 @@ export class Sync {
 
   /** After an undo or a redo in the file. */
   followed(name: string) {
-    const key = this.all[leafOf(name)]?.key, mine = this.took.filter(t => t.key === key), store = this.work.store, put = (t: typeof mine[number], on: boolean) => { t.on = on; for (const s of t.sent) { const path = join(this.kept(t.key), `${s.id}.json`); if (existsSync(path)) { writeFileSync(path + '.tmp', on ? s.now : s.was); renameSync(path + '.tmp', path) } } }
+    const key = this.all[leafOf(name)]?.key, mine = this.took.filter(t => t.key === key && t.turn === this.work.store.turn(name)), store = this.work.store, put = (t: typeof mine[number], on: boolean) => { t.on = on; for (const s of t.sent) { const path = join(this.kept(t.key), `${s.id}.json`); if (existsSync(path)) { writeFileSync(path + '.tmp', on ? s.now : s.was); renameSync(path + '.tmp', path) } } }
     const holds = (t: typeof mine[number]) => store.went(name, t.after) || t.on && store.forgets(name) && !store.went(name, t.before)
     for (const t of [...mine].reverse()) if (t.on && !holds(t)) put(t, false)
     for (const t of mine) if (!t.on && holds(t)) put(t, true)
@@ -121,6 +130,7 @@ export class Sync {
 
   studios(): Promise<Open[]> { return this.studios_.list() }
   private async studio(id?: string): Promise<Open> {
+    void this.all; if (this.bad) throw new Error(this.bad)
     const all = await this.studios_.list(); if (!all.length) throw new Error('No place is open in Studio')
     const s = id ? all.find(x => x.id === id || x.name === id) : all.length === 1 ? all[0] : undefined
     if (!s) throw new Error(id ? 'That Studio is not open any more' : `Several places are open in Studio: ${all.map(x => x.name).join(', ')}. Say which.`)
@@ -159,7 +169,7 @@ export class Sync {
       for (const f of done) for (const t of f.take) t()
       const ids = await this.work.ids()
       for (const [id, w] of c.were) { for (const f of done) try { w.doc = apply(w.doc, resolvedEdits(f.edits, ids)) } catch { /* that part was not in what was sent */ } if (id !== 'last') this.keep(c.link.key, w, id) }
-      if (after !== c.cur) { this.took.push({ key: c.link.key, before: c.cur, after, on: true, sent: [...c.were].filter(([id]) => id !== 'last').map(([id, w]) => ({ id, was: before.get(id)!, now: JSON.stringify(w) })) }); if (this.took.length > 20) this.took.shift() }
+      if (after !== c.cur) { this.took.push({ key: c.link.key, turn: this.work.store.turn(name), before: c.cur, after, on: true, sent: [...c.were].filter(([id]) => id !== 'last').map(([id, w]) => ({ id, was: before.get(id)!, now: JSON.stringify(w) })) }); if (this.took.length > 20) this.took.shift() }
       return { brought: done.map(shown), left: left.map(shown) }
     })
   }
