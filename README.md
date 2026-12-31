@@ -51,6 +51,18 @@ You can also export a `.rbxmx`, a `.rbxlx` or Luau.
 
 ![Play mode, with the settings window open](docs/play.jpg)
 
+## Edit from your phone
+
+The editor also works on a phone, through [Tailscale](https://tailscale.com), a private network between your own devices. Install it on your computer and your phone, sign in to the same account on both, then run this on the computer:
+
+```bash
+tailscale serve --bg --https=47620 47620
+```
+
+It prints an address with `.ts.net` in it. Open that on your phone. On a Mac, if the command is not found, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in place of `tailscale`. Your computer has to be on, with the editor running. Only devices on your Tailscale network can open it, and anyone on that network can edit your files.
+
+To turn it off, run `tailscale serve --https=47620 off`.
+
 ## Your files and keys
 
 It runs on your computer. Files are saved as you work, in `Documents/Roblox UI Editor`. Fonts and pictures that Studio does not have on disk are fetched from Roblox by their asset id.

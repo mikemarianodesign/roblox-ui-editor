@@ -86,8 +86,14 @@ export const picture = (v: string) => images.get(v)
 // MARK: drawing
 
 function fit() { const v = view(), r = stage.getBoundingClientRect(), z = Math.min((r.width - 64) / v.w, (r.height - 170) / v.h, 2); camera.z = Math.max(0.05, z); camera.x = (r.width - v.w * camera.z) / 2; camera.y = (r.height - 20 - v.h * camera.z) / 2; camera.fitted = true }
-export function zoomTo(z: number | 'fit', at?: P) {
+export function zoomTo(z: number | 'fit' | 'selection', at?: P) {
   if (z === 'fit') { fit(); return refresh() }
+  if (z === 'selection') { // what is being worked on, clear of the bars above and below the canvas
+    place(); const all = play ? [] : [...app.selected].flatMap(id => boxOf(id) ?? []); if (!all.length) { fit(); return refresh() }
+    const x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y)), b = { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y }
+    const r = stage.getBoundingClientRect(), top = 56, room = Math.max(40, r.height - top - 84), k = Math.max(0.05, Math.min((r.width - 48) / Math.max(1, b.w), room / Math.max(1, b.h), 1))
+    camera.z = k; camera.x = r.width / 2 - (b.x + b.w / 2) * k; camera.y = top + room / 2 - (b.y + b.h / 2) * k; camera.fitted = false; return refresh()
+  }
   z = Math.max(0.05, Math.min(16, z)); const r = stage.getBoundingClientRect(), p = at ?? { x: r.width / 2, y: r.height / 2 }, k = z / camera.z
   camera.x = p.x - (p.x - camera.x) * k; camera.y = p.y - (p.y - camera.y) * k; camera.z = z; camera.fitted = false; refresh()
 }

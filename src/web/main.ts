@@ -83,7 +83,7 @@ watch(() => { const b = $('play'), on = playing(), say = on ? 'Stop' : 'Play'; i
   if (playing()) $('playabout').textContent = view().input === 'Gamepad' && JSON.stringify([app.doc.screens, app.doc.components]).includes('"shortcut"') ? HAS_KEYS : JSON.stringify([app.doc.screens, app.doc.components]).includes('"does"') ? ABOUT[view().input] : view().input === 'KeyboardAndMouse' ? 'No element has an interaction yet' : ABOUT[view().input] })
 $('undo').onclick = undo; $('redo').onclick = redo
 $('addscreen').onclick = addScreen
-const showSheet = (on: string) => { document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo('fit') }
+const showSheet = (on: string) => { document.body.dataset.sheet = on; for (const x of document.querySelectorAll<HTMLElement>('#phonetabs button')) x.ariaPressed = String(x.dataset.sheet === on); zoomTo(on ? 'selection' : 'fit') }
 for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.onclick = () => showSheet(document.body.dataset.sheet === b.dataset.sheet ? '' : b.dataset.sheet!)
 // The panel's top edge sets its height, in hundredths of the window. Dragged to the bottom, it closes.
 {
@@ -91,7 +91,7 @@ for (const b of document.querySelectorAll<HTMLElement>('#phonetabs button')) b.o
   const size = (n: number) => { const v = Math.min(Math.max(n, LOW), HIGH); document.body.style.setProperty('--sheet', `${v}dvh`); grip.ariaValueNow = String(Math.round(v)); return v }
   grip.ariaValueMin = String(LOW); grip.ariaValueMax = String(HIGH)
   let height = size(Number(saved('sheet', '44')) || 44), from: { y: number; h: number; to: number } | null = null
-  const done = (v: number) => { height = size(v); keep('sheet', String(height)); zoomTo('fit') }
+  const done = (v: number) => { height = size(v); keep('sheet', String(height)); zoomTo('selection') }
   grip.onpointerdown = e => { if (e.button) return; grip.setPointerCapture(e.pointerId); from = { y: e.clientY, h: height, to: height } }
   grip.onpointermove = e => { if (from) size(from.to = from.h + (from.y - e.clientY) / innerHeight * 100) }
   grip.onpointerup = () => { const f = from; from = null; if (!f) return; if (f.to < LOW - 8) { size(height); showSheet('') } else if (f.to !== f.h) done(f.to) }

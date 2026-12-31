@@ -112,7 +112,7 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
   } catch (e) { send({ error: (e as Error).message }, 400) }
 }
 
-const vite = await createServer({ root, configFile: false, logLevel: 'warn', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, fs: { allow: [join(root, 'src'), join(root, 'spike'), join(root, 'node_modules'), join(root, 'index.html')] } } })
+const vite = await createServer({ root, configFile: false, logLevel: 'warn', appType: 'custom', server: { middlewareMode: true, allowedHosts: ['.ts.net'], hmr: false, ws: false, fs: { allow: [join(root, 'src'), join(root, 'spike'), join(root, 'node_modules'), join(root, 'index.html')] } } })
 const server = http((req, res) => {
   const no = refusal(req, PORT); if (no) return void res.writeHead(403).end(no)
   const url = new URL(req.url ?? '/', 'http://x')
