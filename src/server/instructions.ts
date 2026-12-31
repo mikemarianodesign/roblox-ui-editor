@@ -1,19 +1,21 @@
 // What an agent is told. An app may cut the instructions short (Claude Code does at about 4,000 characters, others sooner), so they are only
 // the start, and the rest is what the guide tool answers. test/agent.test.ts keeps them short.
 
-export const instructions = `Roblox UI Editor is an editor for Roblox game UI on the person's own computer. They watch in a browser tab and edit by hand too: each apply_edits call is ONE undo step for them, so call get_document again before changing something you have not looked at lately, and keep what they changed.
+export const instructions = `Roblox UI Editor edits Roblox game UI on the person's own computer. They watch in a browser tab and edit by hand too: each apply_edits call is ONE undo step, so call get_document again before changing something, and keep what they changed.
+
+Files are in projects, one per game: “Game/File”. Keep to the project of the game you are asked about.
 
 FIRST call guide, once, before you make or change anything: it has the value formats, the newer Roblox properties, where things go on the screen, how to fit every screen, and how to share colors and repeat things.
 
-The loop: list_files; open_file or new_file (duplicate_file before reworking something they like); get_document; apply_edits, with as many edits in one call as the job needs; get_screenshot on two or three devices, a phone and a computer among them; fix what it shows and the problems it lists; repeat. The browser tab has to be open for screenshots.
+The loop: list_files; open_file or new_file (duplicate_file before reworking something they like); get_document; apply_edits, with many edits in one call; get_screenshot on two or three devices, with a phone and a computer; fix what it shows and the problems it lists; repeat. The browser tab has to be open for screenshots.
 
 - Something hidden, such as a popup, a tab's page or a ScreenGui that is off: get_screenshot takes show and hide. Never switch Visible or Enabled in the file only to look.
-- Something more than once (cards, rows, buttons): make a component, then instances of it, each with its own text, images and colors.
+- Something more than once (cards, rows, buttons): make a component, then instances with their own text, images and colors.
 - Colors used in several places: tokens, {"token":"Primary"} as the value.
 - A themed look (fantasy, pirate, candy): paint its frames, generate_image with nine_slice.
 - Something from another file: the copy op in apply_edits. Do not retype it.
 - Other looks for hover, press, selected or a small screen: variants, not extra elements.
-- Opening and closing windows, tabs, toggles and sliders: set interaction on the element. It works in the editor's Play mode and is exported with its script. Everything else, such as buying or saving, is for the game's own scripts: say what they have to do, by element name.
+- Opening and closing windows, tabs, toggles and sliders: set interaction on the element. It works in Play mode and exports with its script. Everything else, such as buying or saving, is for the game's own scripts: say what they have to do, by element name.
 
 upload_images and sync send things to Roblox or Studio: only when the person asks for it. studio_changes brings in what they changed by hand in Studio. Slow work answers with a job id: call job_status until it is done.`
 
@@ -62,7 +64,9 @@ Windows, popups and pages: build each in its place, all of them visible in the t
 For the game's scripts: a value a script sets wins over styles, variants and tokens, except when it is Roblox's own default for that property.
 Ask get_screenshot for a state to see it, and for a phone and a computer to see both layouts.
 
-Between files, in apply_edits: {"op":"copy","from":"Daily rewards","id":"Window","in":"Screen"} copies an element (or, without "in", a ScreenGui) with everything it uses: styles, tokens, queries and components. id can be a list. {"op":"theme","from":"Daily rewards"} brings only those, for a new window in the same look; with "replace":true, tokens that both files have take the other file's values, which is how one color is changed in several files.
+Projects: each game is a project, with its own files, images and Roblox place. A file in one is called "Game/File"; one outside any project is just "File". list_files says which project you work in. A name without a project, and new_file without one, mean the one you are in. For a new game, call new_file with "project": it is made if it does not exist. To work in another project, open_file one of its files first: until then you can read its files, but not change them. The person may be looking at another project than yours; that is fine, go on in yours. move_file moves a file to a project along with its images; do that only when they ask.
+
+Between files, also of another project, in apply_edits: {"op":"copy","from":"Daily rewards","id":"Window","in":"Screen"} copies an element (or, without "in", a ScreenGui) with everything it uses: styles, tokens, queries, components and images. id can be a list. {"op":"theme","from":"Daily rewards"} brings only those, for a new window in the same look; with "replace":true, tokens that both files have take the other file's values, which is how one color is changed in several files.
 
 {"op":"convert","id":"Items","to":"ScrollingFrame"} changes an element's class and keeps its children and whatever properties both classes have. A duplicate lands right after the original, also in a layout: duplicate the last one, or use move, to keep an order.
 

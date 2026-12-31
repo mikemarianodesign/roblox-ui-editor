@@ -7,7 +7,7 @@ import type { Owner, Picture, Uploaded } from '../core/images.ts'
 import { bleed, decode, encode, measure, slices } from './png.ts'
 
 export class Library {
-  readonly folder: string
+  folder: string
   private all: Picture[] = []
   private tell: () => void
   constructor(folder: string, tell: () => void) {
@@ -26,6 +26,8 @@ export class Library {
   path(id: string) { const p = this.get(id); return join(this.folder, `${p.id}.${p.ext}`) }
   read(id: string) { return readFileSync(this.path(id)) }
 
+  /** One from another project, with what is known of it: Roblox has it already if it had it there. */
+  adopt(p: Picture, file: Buffer) { if (this.has(p.id)) return; mkdirSync(this.folder, { recursive: true }); writeFileSync(join(this.folder, `${p.id}.${p.ext}`), file); this.all = [...this.all.filter(x => x.id !== p.id), { ...structuredClone(p), added: Date.now() }]; this.save() }
   /** The same image twice is one picture: its id comes from what is in it. */
   add(name: string, file: Buffer, prompt?: string): Picture {
     if (file.length > 20e6) throw new Error('Roblox takes images up to 20 MB')

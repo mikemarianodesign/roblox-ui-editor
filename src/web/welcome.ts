@@ -10,7 +10,7 @@ export interface Start { studio: boolean; system: string; agents: boolean; agent
 export const about = () => ask<Start>('start')
 
 /** Agents give the name of their program. */
-const called = (s: string) => /claude/i.test(s) ? 'Claude' : /codex|openai|chatgpt/i.test(s) ? 'Codex' : s || 'An agent'
+export const called = (s: string) => /claude/i.test(s) ? 'Claude' : /codex|openai|chatgpt/i.test(s) ? 'Codex' : s || 'An agent'
 const INSTALL = 'https://create.roblox.com/docs/studio/setup'
 
 function studioLine(s: Start) {

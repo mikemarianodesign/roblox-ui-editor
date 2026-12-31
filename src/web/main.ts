@@ -8,28 +8,33 @@ import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
 import { EXAMPLES } from '../core/examples.ts'
 import { STARTERS } from '../core/starters.ts'
-import { above, app, ask, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
+import { above, app, ask, closed, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, home, make, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
 import { bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, snapshot, start as play, stop, toolNow, useTool, zoomTo } from './view.ts'
 import { rename } from './layers.ts'
 import { loadFonts } from './inspector.ts'
-import { approve, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
+import { approveOf, assetOf, bring, images, loadImages, ready as onRoblox } from './images.ts'
 import { setHelp, settings } from './settings.ts'
 import { approveSync, sync } from './sync.ts'
 import { beginSteps, showSteps, tick } from './steps.ts'
-import { about, agentHere, agents, welcome } from './welcome.ts'
+import { about, agentHere, agents, called, welcome } from './welcome.ts'
 import { LOCAL, resolved } from '../core/images.ts'
 import { keys, setIcon } from './icons.ts'
-import { $, ago, ask as prompt, attempt, button, confirm, menu, toast } from './ui.ts'
+import { joined, leafOf, projectOf } from '../core/names.ts'
+import { filesChanged, moveMenu, newFileProject, removeFile, showFiles, startFiles } from './files.ts'
+import { $, ask as prompt, attempt, button, el, menu, toast } from './ui.ts'
 
 // MARK: files
 
 const files = $<HTMLSelectElement>('files')
-let listed: { name: string; changed: number }[] = [], folder = ''
+let listed: { name: string; project: string | null; changed: number }[] = [], folder = ''
 async function list() { const r = await ask('files'); listed = r.files; folder = r.folder; show() }
+/** The files that are in no project, then each project with its own. */
 function show() {
-  files.replaceChildren(...listed.map(f => new Option(f.name, f.name))); files.value = app.name; files.title = `Files are in ${folder}`
+  const groups = new Map<string, HTMLOptGroupElement>(), of = (p: string) => { let g = groups.get(p); if (!g) groups.set(p, g = el('optgroup', { label: p })); return g }
+  for (const f of listed) if (f.project !== null) of(f.project).append(new Option(leafOf(f.name), f.name))
+  files.replaceChildren(...listed.filter(f => f.project === null).map(f => new Option(f.name, f.name)), ...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => g)); files.value = app.name; $('project').textContent = projectOf(app.name) ?? ''; $('project').hidden = projectOf(app.name) === null; files.title = `${projectOf(app.name) === null ? '' : `In the project ${projectOf(app.name)}. `}Files are in ${folder}`
   $<HTMLButtonElement>('undo').disabled = !app.canUndo; $<HTMLButtonElement>('redo').disabled = !app.canRedo
 }
 watch(() => {
@@ -40,27 +45,32 @@ watch(() => {
   $('units').textContent = app.units === 'scale' ? 'Scale' : 'Offset'
 })
 files.onchange = () => attempt(() => open(files.value))
-const start = async (name: string, doc?: object) => { await settled(); await opened(ask('create', { name, doc })); zoomTo('fit') }
-const example = async (name: string) => { await settled(); const made = ask('example', { name }); await made; await loadImages(); await opened(made); zoomTo('fit') }
-$('new').onclick = () => menu($('new'), [
+const start = async (name: string, doc?: object) => { await settled(); await opened(ask('create', { name: joined(newFileProject(), name), doc })); $<HTMLDialogElement>('browser').close(); zoomTo('fit') }
+const example = async (name: string) => { await settled(); const made = ask('example', { name, project: newFileProject() }); await made; await opened(made); await loadImages(); $<HTMLDialogElement>('browser').close(); zoomTo('fit') }
+const newFile = (under: HTMLElement) => menu(under, [
   ['note_add', 'Empty file', () => attempt(() => start('Untitled'))],
   null,
   ...EXAMPLES.map(x => ['category', `Example: ${x.name}`, () => attempt(() => example(x.name))] as [string, string, () => void]),
   null,
   ...STARTERS.map(x => ['category', `Plain, no images: ${x.name}`, () => attempt(() => start(x.name, x.doc()))] as [string, string, () => void]),
 ])
-$('filemenu').onclick = () => menu($('filemenu'), [
+$('new').onclick = () => newFile($('new'))
+startFiles({ newFile, open: async name => { await settled(); await open(name); zoomTo('fit') } })
+$('filemenu').onclick = () => app.name && menu($('filemenu'), [
   // These have no room of their own on a small screen.
   ...(matchMedia('(max-width: 760px)').matches ? [['image', 'Images…', () => images()], ['sync', 'Sync to Roblox…', () => void sync()], ['settings', 'Settings…', () => void settings()], null] as Parameters<typeof menu>[1] : []),
-  ['edit', 'Rename…', async () => { const to = await prompt('Rename file', app.name, 'Rename'); if (to && to !== app.name) await attempt(async () => { await settled(); await opened(ask('rename', { name: app.name, to })) }) }],
+  ['edit', 'Rename…', async () => { const was = leafOf(app.name), to = await prompt('Rename file', was, 'Rename'); if (to && to !== was) await attempt(async () => { await settled(); await opened(ask('rename', { name: app.name, to })) }) }],
+  ['folder_open', 'Move to project…', () => attempt(async () => { await settled(); await moveMenu(app.name, $('filemenu')) })],
   ['content_copy', 'Duplicate', () => attempt(async () => { await settled(); await opened(ask('duplicate', { name: app.name })) })],
   null,
-  ['delete', 'Move to Trash', async () => {
-    const f = listed.find(x => x.name === app.name)
-    if (!await confirm(`Move “${app.name}” to Trash?`, `Changed ${f ? ago(f.changed) : 'lately'}. It goes in the Trash folder next to your files, so you can still get it back.`, 'Move to Trash')) return
-    await attempt(async () => { await settled(); await ask('trash', { name: app.name }); await list(); const next = listed[0]; await (next ? open(next.name) : start('Untitled')) })
-  }, true],
+  ['delete', 'Move to Trash', () => attempt(async () => { await settled(); await removeFile(app.name) }), true],
 ])
+/** The open file went to the Trash, here or somewhere else. */
+async function gone(name: string) {
+  if (name !== app.name) return
+  await list(); const next = listed.find(f => f.project === projectOf(name)); if (next && !$<HTMLDialogElement>('browser').open) return open(next.name)
+  closed(); show(); showFiles(projectOf(name))
+}
 
 setHelp(() => [button('Welcome screen', '', () => void welcome(start, example)), button('First steps', '', () => showSteps(true))])
 
@@ -131,11 +141,11 @@ $('export').onclick = () => {
   const some = roots(), what = some.length === app.doc.screens.length ? some.length === 1 ? 'the screen' : `all ${some.length} screens` : some.length === 1 ? `“${some[0]!.name}”` : `${some.length} screens`
   if (!some.length) return toast('There is no screen to export')
   menu($('export'), [
-    ['download', `Roblox model of ${what} (.rbxmx)`, () => out(some, r => { save(`${app.name}.rbxmx`, toRbxmx(r)); toast('In Studio, right-click StarterGui and choose Insert from File') })],
-    ['download', `Place to open in Studio (.rbxlx)`, () => out(some, r => { save(`${app.name}.rbxlx`, toRbxlx(r)); toast('Open it in Studio: the screens are in StarterGui') })],
+    ['download', `Roblox model of ${what} (.rbxmx)`, () => out(some, r => { save(`${leafOf(app.name)}.rbxmx`, toRbxmx(r)); toast('In Studio, right-click StarterGui and choose Insert from File') })],
+    ['download', `Place to open in Studio (.rbxlx)`, () => out(some, r => { save(`${leafOf(app.name)}.rbxlx`, toRbxlx(r)); toast('Open it in Studio: the screens are in StarterGui') })],
     ...(some.length === 1 ? [['content_copy', 'Copy as Luau', () => out(some, async r => { await navigator.clipboard.writeText(toLuau(r)); toast('Copied. Paste it in a ModuleScript; it returns the ScreenGui') })] as [string, string, () => void]] : []),
     null,
-    ['image', 'Image of this preview (.png)', () => attempt(async () => save(`${app.name}.png`, await snapshot()))],
+    ['image', 'Image of this preview (.png)', () => attempt(async () => save(`${leafOf(app.name)}.png`, await snapshot()))],
   ])
 }
 
@@ -188,7 +198,7 @@ const jobs = new Map<string, AbortController>()
 /** What the server asks this tab to do for an agent. */
 async function work(m: any): Promise<unknown> {
   if (m.kind === 'shot') { const r = []; for (const d of m.devices) r.push(await shoot(m.doc, DEVICE[d.id]!, d.upright, m.element, m.guides, m.component, m.state ? { state: m.state, on: m.element && !m.component ? new Set([m.element]) : null } : undefined, m.press ?? [], m.input ?? null)); return r }
-  if (m.kind === 'approve') { await loadImages(); const c = new AbortController(); jobs.set(m.id, c); try { return await approve(m.ids, 'Your agent wants to upload to Roblox', c.signal) } finally { jobs.delete(m.id) } }
+  if (m.kind === 'approve') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveOf(m.ids, m.project ?? null, c.signal) } finally { jobs.delete(m.id) } }
   if (m.kind === 'approvesync') { const c = new AbortController(); jobs.set(m.id, c); try { return await approveSync(m, c.signal) } finally { jobs.delete(m.id) } }
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)
 }
@@ -197,24 +207,29 @@ setOnOther(m => {
   else if (m.type === 'drop') jobs.get(m.id)?.abort()
   else if (m.type === 'say') toast(m.text)
   else if (m.type === 'agent') { tick('agent'); agentHere(m.name) }
+  else if (m.type === 'gone') void attempt(() => gone(m.name))
+  // Another project: they are told, and stay where they are.
+  else if (m.type === 'elsewhere') toast(`${m.who ? called(m.who) : 'Your agent'} opened ${leafOf(m.name)} in ${projectOf(m.name) ?? 'your files'}`, false, ['Go there', () => void attempt(async () => { await list(); await settled(); await open(m.name); $<HTMLDialogElement>('browser').close(); zoomTo('fit') })])
+  else if (m.type === 'images' && (m.project ?? null) !== projectOf(app.name)) return
   else if (m.type === 'images') void loadImages().then(refresh, () => {})
-  else if (m.type === 'open' && m.name !== app.name) void attempt(async () => { await list(); await open(m.name); zoomTo('fit'); for (const d of document.querySelectorAll<HTMLDialogElement>('dialog:is(.welcome, .agents)')) d.close() })
+  else if (m.type === 'open' && m.name !== app.name) void attempt(async () => { await list(); await open(m.name, 'followed'); $<HTMLDialogElement>('browser').close(); zoomTo('fit'); for (const d of document.querySelectorAll<HTMLDialogElement>('dialog:is(.welcome, .agents)')) d.close() })
 })
 
 // MARK: begin
 
-setOnFiles(() => void list().catch(() => {}))
+setOnFiles(() => { void list().catch(() => {}); filesChanged() })
 beginSteps({
   change: () => toast('Click something on the canvas, then drag it or change it under Properties'),
   play: () => { if (!playing()) play() }, agent: agents, studio: () => void sync(),
 })
 async function begin() {
-  await list(); connect(); void loadImages().then(refresh, () => {})
+  await list(); connect()
   const here = await about(); if (here.agentAt) tick('agent')
   // The page still works without Studio's fonts, but says why its text is missing.
   await Promise.all([ready().catch(e => { if (here.studio) toast(`Text can't be shown: ${e.message}`, true) }), loadFonts()])
   const want = new URLSearchParams(location.search).get('file') ?? localStorage.getItem('rbxui.file'), have = listed.find(f => f.name === want) ?? listed[0]
   if (have) await open(have.name).catch(async e => { toast(e.message); const other = listed.find(f => f !== have); await (other ? open(other.name) : start('Untitled')) })
+  if (new URLSearchParams(location.search).has('files') && have) showFiles()
   $('boot').remove(); zoomTo('fit')
   // Someone new. An agent may have made a file meanwhile.
   if (!have) { await welcome(start, example); if (!app.name) await start('Untitled'); showSteps(true) }

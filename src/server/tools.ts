@@ -19,8 +19,9 @@ import { grouped } from '../core/review.ts'
 import { GUIDE, instructions, type Topic } from './instructions.ts'
 import { SHAPES, type Shape } from './maker.ts'
 import type { Jobs, Page } from './page.ts'
-import type { Sync } from './sync.ts'
-import type { Work } from './work.ts'
+import { joined, leafOf, projectOf } from '../core/names.ts'
+import type { Desk, Seat } from './desk.ts'
+import type { Projects } from './projects.ts'
 
 /** Paths by what they end in, as a list has the same hidden thing in every row. */
 const few = (paths: string[]) => { const by = new Map<string, string[]>(); for (const p of paths) { const k = p.split('/').at(-1)!; by.set(k, [...(by.get(k) ?? []), p]) } const all = [...by].map(([k, v]) => v.length > 2 ? `${k} in ${v.length} places, such as ${v[0]}` : v.join(', ')); return `${all.slice(0, 12).join('; ')}${all.length > 12 ? `; and ${all.length - 12} more` : ''}` }
@@ -29,32 +30,39 @@ const image = (b: Buffer | string, ext = 'png') => ({ type: 'image' as const, da
 /** Shorter than any agent's own limit on a call. */
 const PATIENCE = 40
 
-export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (name: string, to: string) => { name: string }, fonts: () => Family[]): McpServer {
-  const { store, library, settings } = work
+export function tools(projects: Projects, desk: Desk, seat: Seat, page: Page, jobs: Jobs, fonts: () => Family[]): McpServer {
+  const { store, settings } = projects
   const mcp = new McpServer({ name: 'roblox-ui-editor', version: '0.1.0' }, { instructions })
   const tool = (name: string, description: string, inputSchema: any, run: (a: any) => unknown, hints: object = {}) => mcp.registerTool(name, { description, inputSchema, annotations: { openWorldHint: false, ...hints } }, async (a: any) => {
     try { const r = await run(a); return { content: (Array.isArray(r) ? r : [text(r)]) as any } } catch (e) { return { isError: true, content: [text((e as Error).message)] } }
   })
   const LOOK = { readOnlyHint: true }
-  const FILE = z.string().optional().describe('Its name. Default: the file open in the browser.')
-  const at = (name?: string) => { const n = name ?? (page.showing || store.list()[0]?.name); if (!n) throw new Error('There are no files yet: use new_file'); return store.read(n) }
+  const FILE = z.string().optional().describe('Its name; "Project/File" for one in a project. Default: the file you opened, or the one the person has opened since.')
+  // Taken once for each call: what goes on for a while stays with the project it began in.
+  const at = (name?: string, look = false) => { const n = desk.file(seat, name, look); return { ...store.read(n), ...projects.of(n) } }
+  const mine = () => projects.get(seat.project !== undefined ? seat.project : projectOf(at(undefined, true).name)), known = () => { try { return mine() } catch (e) { if (seat.lost) throw e; return projects.get(null) } }
+  const show = (name: string) => { desk.sit(seat, name); return page.open(name, seat.name) ? '' : ' The person has another project open; the browser offered them to go to this one. Go on here.' }
   const about = (p: Picture) => ({ image: LOCAL + p.id, name: p.name, size: `${p.w} × ${p.h}`, ...(p.slice ? { nine_slice: (({ Image: _, ...s }) => s)(shown(p)) } : {}), ...(p.prompt ? { prompt: p.prompt.slice(0, 120) } : {}), roblox: Object.entries(p.uploads).map(([owner, u]) => ({ owner, asset: `rbxassetid://${u.id}`, ...(u.state ? { moderation: u.state } : {}) })) })
   const slow = async (work: Promise<any[]>, what: string) => { const id = jobs.start(work); return finished(id, await jobs.wait(id, PATIENCE), what) }
   const finished = (id: string, end: { value?: unknown; error?: string } | null, what: string) => { if (!end) return [text(`${what} Not done yet: call job_status with ${id}.`)]; if (end.error) throw new Error(end.error); return end.value as any[] }
 
   const TOPICS = Object.keys(GUIDE) as [Topic, ...Topic[]]
   tool('guide', 'How to build here. Call it once, without a topic, before you make or change anything: value formats, newer Roblox properties, where things go on the screen, fitting every screen, popups, tokens, styles, variants, components, interactions, copying between files, images and sending to Roblox.', { topic: z.enum(TOPICS).optional() }, a => a.topic ? GUIDE[a.topic as Topic] : TOPICS.map(t => `# ${t}\n${GUIDE[t]}`).join('\n\n'), LOOK)
-  tool('list_files', 'The person\'s files, the newest first, and which one they have open.', {}, () => ({ open: page.showing || null, files: store.list().map(f => f.name) }), LOOK)
-  tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(80), empty: z.boolean().optional() }, a => { const s = store.create(a.name, a.empty ? { version: 1, screens: [] } : blank()); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Made “${s.name}”.\n${outline(s.doc.screens)}` })
-  const ONE = { file: z.string().optional().describe('Its name.'), name: z.string().optional().describe('The same as file.') }, named = (a: { file?: string; name?: string }) => a.file ?? a.name
-  tool('open_file', 'Show a file in the browser. The other tools then use it by default.', ONE, a => { const n = named(a); if (!n) throw new Error('Say which file. list_files has them.'); const s = store.read(n); page.showing = s.name; page.tell({ type: 'open', name: s.name }); return `Opened “${s.name}”.\n${describe(s.doc, 3)}` })
-  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have. To keep a copy of the old one and go on in the original, give stay.', { file: FILE, name: z.string().optional().describe('The same as file.'), to: z.string().max(80).optional().describe('What to call the copy.'), stay: z.boolean().optional().describe('Keep the original open.') }, a => {
-    const was = page.showing, from = at(named(a)).name, s = store.duplicate(from, a.to), open = a.stay ? was || from : s.name; page.showing = open; page.tell({ type: 'open', name: open }); return `Made “${s.name}”. “${open}” is open.`
+  tool('list_files', 'The person\'s projects and files, the newest first, which one is open (what the other tools use by default), which one the person sees, and which project you work in. A project is one game: its files, images and Roblox place. A file in one is named "Project/File". You stay in one project until you open_file or new_file in another.', {}, () => ({ open: (() => { try { return desk.file({ ...seat }) } catch { return null } })(), ...(page.showing ? { the_person_sees: page.showing } : {}), ...(seat.project !== undefined ? { you_work_in: seat.project ?? 'no project' } : {}), projects: store.projects().map(name => ({ name, place: projects.get(name).sync.home?.name ?? null })), files: store.list().map(f => f.name) }), LOOK)
+  tool('new_file', 'Make a file and show it in the browser. It starts with one empty ScreenGui, unless empty is true.', { name: z.string().max(100), project: z.string().max(80).nullable().optional().describe('The project to make it in, made if it is not there yet; null for none. Default: the one you work in.'), empty: z.boolean().optional() }, a => {
+    const [p, n] = a.name.includes('/') ? [projectOf(a.name), leafOf(a.name)] : [a.project !== undefined ? a.project || null : seat.project !== undefined ? seat.project : page.showing ? projectOf(page.showing) : null, a.name]
+    const s = store.create(joined(p === null ? null : store.project(p), n), a.empty ? { version: 1, screens: [] } : blank()); return `Made “${s.name}”.${show(s.name)}\n${outline(s.doc.screens)}`
   })
-  tool('rename_file', 'Give a file another name.', { file: FILE, name: z.string().min(1).max(80) }, a => { const from = at(a.file).name, open = page.showing === from, s = rename(from, a.name); if (open) page.tell({ type: 'open', name: s.name }); return `“${from}” is now “${s.name}”.` })
+  const ONE = { file: z.string().optional().describe('Its name.'), name: z.string().optional().describe('The same as file.') }, named = (a: { file?: string; name?: string }) => a.file ?? a.name
+  tool('open_file', 'Show a file in the browser. The other tools then use it by default, and you work in its project from then on.', ONE, a => { const n = named(a); if (!n) throw new Error('Say which file. list_files has them.'); const s = store.read(desk.file(seat, n, true)); return `Opened “${s.name}”.${show(s.name)}\n${describe(s.doc, 3)}` })
+  tool('duplicate_file', 'Copy a file and show the copy, to try something without touching what they have. To keep a copy of the old one and go on in the original, give stay.', { file: FILE, name: z.string().optional().describe('The same as file.'), to: z.string().max(80).optional().describe('What to call the copy.'), stay: z.boolean().optional().describe('Keep the original open.') }, a => {
+    const from = at(named(a)).name, s = store.duplicate(from, a.to === undefined ? undefined : joined(projectOf(from), a.to)), open = a.stay ? from : s.name; return `Made “${s.name}”. “${open}” is open.${show(open)}`
+  })
+  tool('rename_file', 'Give a file another name.', { file: FILE, name: z.string().min(1).max(80) }, a => { const from = at(a.file).name; return `“${from}” is now “${projects.rename(from, a.name).name}”.` })
+  tool('move_file', 'Move a file into a project, or out of one. The images it uses come along.', { file: FILE, project: z.string().max(80).nullable().describe('Made if it is not there yet; null for none.') }, a => { const from = at(a.file).name, s = projects.move(from, a.project ? store.project(a.project) : null); if (seat.file === s.name) seat.project = projectOf(s.name); return `“${from}” is now “${s.name}”.` })
 
   tool('get_document', 'A file: its tokens, queries, styles and components, then its screens, one line for each instance: class, name, #id and what is set. What is in an instance of a component is listed with the component.', { file: FILE, element: z.string().optional().describe('Only this one and what is in it.'), depth: z.number().int().min(0).max(50).optional() },
-    a => { const s = at(a.file), one = a.element ? find(s.doc, a.element) : null; return `“${s.name}”\n${one ? outline([one], a.depth, s.doc) : describe(s.doc, a.depth)}` }, LOOK)
+    a => { const s = at(a.file, true), one = a.element ? find(s.doc, a.element) : null; return `“${s.name}”\n${one ? outline([one], a.depth, s.doc) : describe(s.doc, a.depth)}` }, LOOK)
   tool('get_properties', 'What a class supports: each property with its kind and Roblox\'s default. Without a class, the classes there are.', { class: z.string().optional() }, a => {
     if (!a.class) return { classes: Object.keys(CLASSES) }
     if (!Object.hasOwn(CLASSES, a.class)) throw new Error(`${a.class} is not supported. These are: ${Object.keys(CLASSES).join(', ')}`)
@@ -90,35 +98,37 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
       z.object({ op: z.literal('query'), name: z.string(), MinSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when the ScreenGui is at least this [width, height]; 0 for either.'), MaxSize: z.tuple([z.number(), z.number()]).nullable().optional().describe('Holds when it is smaller than this [width, height]; 0 for no limit.'), PreferredInput: z.enum(Object.keys(ENUMS.PreferredInput!) as [string, ...string[]]).nullable().optional().describe('Holds while the player uses this. It can go with a size.'), rename: z.string().optional(), remove: z.boolean().optional() }).strict(),
     ])).min(1).max(500),
   }, a => {
-    const s = at(a.file), r = edits(s.doc, a.edits as Said[], file => store.read(file).doc)
+    const s = at(a.file), { library } = s, r = edits(s.doc, a.edits as Said[], file => store.read(desk.file(seat, file, true)).doc)
+    // What was copied from another project, or brought in before there was this one, has its images there.
+    projects.bring(used(r.doc), library)
     for (const id of used(r.doc)) if (!library.has(id)) throw new Error(`There is no image ${LOCAL}${id}. list_images has them. Nothing was changed.`)
     const families = new Set(fonts().map(f => f.family)); if (families.size) for (const [, f] of JSON.stringify(r.edits).matchAll(/"family":"([^"]*)"/g)) if (!f!.includes('://') && !families.has(f!)) throw new Error(`There is no font ${f}. list_fonts has them. Nothing was changed.`)
     const mid = centered(s.doc, r.edits); if (mid.skipped.length) r.notes.push(`Not given a center AnchorPoint, because its size depends on the screen or its content: ${mid.skipped.join(', ')}. Set AnchorPoint [0.5,0.5] and a Position that suits it.`); if (r.edits.length) { store.edit(s.name, mid.edits); store.flush() }
     const had = shadowed(s.doc), same = [...shadowed(r.doc)].filter(([id]) => !had.has(id)).map(([, x]) => x); if (same.length) r.notes.push(`Scripts cannot reach ${same.slice(0, 8).join(', ')}${same.length > 8 ? ` and ${same.length - 8} more` : ''} that way, because the parent has a property of that name: call it something else, such as Label or Icon.`)
-    if (a.note && page.showing === s.name) page.say(a.note)
+    if (a.note) page.say(a.note, s.name)
     return `Done in “${s.name}”.${r.made.length ? ` Added: ${r.made.map(m => `${m.name} #${m.id}`).join(', ')}.` : ''}${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`
   })
 
   tool('get_screenshot', `What a file looks like on one or more devices, with a list of what is wrong there: text that does not fit, things cut off or under a notch, text too small to read, buttons too small to tap. show and hide are for this picture only: use them for popups, tabs and screens that are off. Devices: ${DEVICES.map(d => `${d.id} (${d.name}, ${d.w} × ${d.h})`).join(', ')}.`, {
     file: FILE, devices: z.array(z.string()).min(1).max(5).optional().describe('Default: iphone_16_pro and hd_1080. Add :portrait to hold a phone or tablet upright.'), element: z.string().optional().describe('Only this one, close up, also if it is hidden. A component by its name or id is shown on its own.'), show: z.array(z.string()).optional().describe('Show these as if they were on, with what they are in.'), hide: z.array(z.string()).optional().describe('Leave these out, such as the page another tab has.'), screen: z.string().optional().describe('Only this ScreenGui, also if it is off.'), press: z.array(z.string()).min(1).max(20).optional().describe('Press these buttons first, in order, as a player would: ["HUD/ShopButton","EggsTab"]. It fails if one does not show or does nothing. A gamepad button, such as "ButtonY", presses what has it as its shortcut; ButtonB closes the popup in front.'), state: z.enum(STATES).optional().describe('Show the buttons in this state, or only the element if one is given.'), input: z.enum(INPUTS).optional().describe('What the player uses. Default: Touch on phones and tablets, Gamepad on a console, KeyboardAndMouse on computers. Touch has Roblox\'s thumbstick and jump button, and the check says what is under them. Gamepad outlines what is selected after the presses, and the check says what cannot be reached.'), guides: z.boolean().optional().describe('Draw the safe area, Roblox\'s own buttons and its touch controls. Default true, except close up.'),
   }, async a => {
-    const s = at(a.file), devices = (a.devices ?? ['iphone_16_pro', 'hd_1080']).map((d: string) => { const [id, up] = d.split(':'); const v = DEVICE[id!]; if (!v) throw new Error(`There is no device ${id}. These are: ${DEVICES.map(x => x.id).join(', ')}`); if (up && !v.port) throw new Error(`${v.name} is not held upright`); return { id: v.id, upright: !!up } })
+    const s = at(a.file, true), devices = (a.devices ?? ['iphone_16_pro', 'hd_1080']).map((d: string) => { const [id, up] = d.split(':'); const v = DEVICE[id!]; if (!v) throw new Error(`There is no device ${id}. These are: ${DEVICES.map(x => x.id).join(', ')}`); if (up && !v.port) throw new Error(`${v.name} is not held upright`); return { id: v.id, upright: !!up } })
     const el = a.element ? find(s.doc, a.element).id! : null, component = el && s.doc.components?.find(c => [c, ...inside(c)].some(x => x.id === el.split('/')[0]))?.id
     if (el && s.doc.styles?.some(x => x.id === el)) throw new Error('A style has no looks of its own: take an element that has it')
     const only = a.screen ? find(s.doc, a.screen) : null; if (only && only.class !== 'ScreenGui') throw new Error(`${a.screen} is not a ScreenGui`)
     if (a.press && el) throw new Error('press is for the whole screen: leave out element')
     const own = el && !component ? el : null, doc = revealed(s.doc, [...(a.show ?? []), ...(only ? [only.id!] : []), ...(own ? [own] : [])], a.hide ?? [], only?.id ?? own ?? undefined), gone = el ? [] : hidden(doc)
-    const shots = await page.ask<{ png: string; problems: string[]; note: string; more?: string[]; tip?: string | null }[]>('shot', { doc, devices, element: el, component: component ?? null, press: a.press ? a.press.map((p: string) => (SHORTCUTS as readonly string[]).includes(p) ? p : find(s.doc, p).id!) : null, state: a.state ?? null, input: a.input ?? null, guides: a.guides ?? !a.element }, 45)
+    const shots = await page.ask<{ png: string; problems: string[]; note: string; more?: string[]; tip?: string | null }[]>('shot', { doc, devices, element: el, component: component ?? null, press: a.press ? a.press.map((p: string) => (SHORTCUTS as readonly string[]).includes(p) ? p : find(s.doc, p).id!) : null, state: a.state ?? null, input: a.input ?? null, guides: a.guides ?? !a.element }, 45, s.project)
     for (const x of shots) x.problems = grouped(x.problems)
     return [...(gone.length && !a.press ? [text(`Hidden here: ${few(gone)}. Use show to see them.`)] : []), ...shots.flatMap((x, i) => [text(`${DEVICE[devices[i]!.id]!.name}${devices[i]!.upright ? ', upright' : ''}: ${x.note}${x.problems.length ? `\nProblems:\n- ${x.problems.slice(0, 30).join('\n- ')}${x.problems.length > 30 ? `\n(and ${x.problems.length - 30} more)` : ''}` : '\nNo problems found.'}${x.more?.length ? `\nHas to be scrolled for the rest: ${x.more.slice(0, 8).join(', ')}.` : ''}${x.tip ? `\n${x.tip}` : ''}`), image(x.png)]), ...(!el && devices.some((d: { id: string }) => DEVICE[d.id]!.kind === 'Phone') && !devices.some((d: { upright: boolean }) => d.upright) ? [text('A phone held upright (iphone_16_pro:portrait) is not in this picture. Many players hold it that way, so look at it too before you are done.')] : [])]
   }, LOOK)
 
-  tool('list_images', 'The person\'s own images, and the asset id of each one that is on Roblox.', {}, () => ({ images: library.list().map(about) }), LOOK)
+  tool('list_images', 'The person\'s own images in the project you work in, and the asset id of each one that is on Roblox.', {}, () => ({ images: mine().library.list().map(about) }), LOOK)
   tool('import_image', 'Bring in a PNG or JPEG from this computer, by its whole path or as base64 data. It answers with a reference to use as an Image.', { path: z.string().optional(), data: z.string().optional().describe('base64'), name: z.string().max(50).optional(), nine_slice: z.boolean().optional().describe('It is a frame to 9-slice: finds its SliceCenter.') }, a => {
     if (!a.path === !a.data) throw new Error('Give a path or data, one of them')
     let file: Buffer
     if (a.path) { const p = a.path.replace(/^~(?=\/)/, homedir()); if (!isAbsolute(p)) throw new Error('Give the whole path'); if (statSync(p).size > 20e6) throw new Error('Roblox takes images up to 20 MB'); file = readFileSync(p) } else file = Buffer.from(a.data.replace(/^data:[^,]*,/, ''), 'base64')
-    const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
+    const { library } = known(), p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
     return [text({ ...about(library.get(p.id)), note: note || undefined }), image(library.read(p.id), p.ext)]
   })
   tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT or OpenAI account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {
@@ -129,9 +139,9 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
     like: z.array(z.string()).max(3).optional().describe('References (local://…) of images to match the style of.'), text: z.boolean().optional().describe('Allow lettering, for a logo.'), draft: z.boolean().optional().describe('Quicker and cheaper; only with an OpenAI key.'),
     use_in: z.string().optional().describe('An ImageLabel or ImageButton in the open file to put it in when it is done.'),
   }, a => {
-    const clear = a.transparent ?? true, like = (a.like ?? []).map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id })
+    const { library, work } = known(), clear = a.transparent ?? true, like = (a.like ?? []).map((v: string) => { const id = localId(v); if (id) projects.bring([id], library); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id })
     const into = a.use_in ? (() => { const s = at(), n = find(s.doc, a.use_in); if (!('Image' in CLASSES[n.class]!)) throw new Error(`${a.use_in} is a ${n.class}, which shows no image`); return { file: s.name, id: n.id! } })() : null
-    page.say(`Generating an image: ${a.name}`)
+    page.say(`Generating an image: ${a.name}`, into?.file ?? seat.file ?? page.showing)
     return slow(work.make(a.name, { prompt: a.prompt, shape: a.shape, clear, slice: a.nine_slice, size: a.size ?? (clear || a.nine_slice ? 512 : 1024), text: a.text, like, draft: a.draft }).then(r => {
       let put = ''; if (into) try { store.edit(into.file, [{ op: 'set', id: into.id, props: shown(r.picture) }]); put = ` It is in ${a.use_in}.` } catch (e) { put = ` It could not be put in ${a.use_in}: ${(e as Error).message}.` }
       return [text({ ...about(r.picture), note: `${r.note ?? ''}${put}`.trim() || undefined }), image(library.read(r.picture.id), r.picture.ext)]
@@ -139,38 +149,38 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
   }, { openWorldHint: true })
 
   tool('upload_images', 'Put images on Roblox, so an export can use them. By default, those the open file uses that are not there yet. The person is asked in the browser first, unless they turned that off.', { file: FILE, images: z.array(z.string()).max(50).optional().describe('References (local://…).') }, async a => {
-    const all = a.images ? a.images.map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id }) : work.used(at(a.file).name)
+    const s = at(a.file), { library, work } = s, all = a.images ? a.images.map((v: string) => { const id = localId(v); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id }) : work.used(s.name)
     const ids = await work.missing(all); if (!ids.length) return all.length ? 'Roblox already has all of them.' : 'The file uses no images of the person\'s own.'
     const { keyInfo } = await import('./roblox.ts'), info = await keyInfo(settings); if (!info.ready) throw new Error(info.note)
     return slow((async () => {
-      if (!settings.now.uploads && await page.ask('approve', { ids, owner: info.owner, minutes: 15 }, 900) !== true) throw new Error('The person said no to uploading. Nothing was uploaded; do not ask again unless they bring it up.')
+      if (!settings.now.uploads && await page.ask('approve', { ids, owner: info.owner, project: s.project, minutes: 15 }, 900, s.project) !== true) throw new Error('The person said no to uploading. Nothing was uploaded; do not ask again unless they bring it up.')
       const r = await work.upload(ids); return [text(r.map(x => x.asset ? `${x.name}: rbxassetid://${x.asset}` : `${x.name}: failed. ${x.error}`).join('\n'))]
     })(), settings.now.uploads ? 'Uploading.' : 'The person is being asked in the browser.')
   }, { openWorldHint: true, destructiveHint: false })
 
   tool('export', 'Write a file for Roblox Studio in the Exports folder: rbxmx (a model, to insert in StarterGui), rbxlx (a place to open) or luau (a ModuleScript that returns the ScreenGui). Images must be on Roblox first: see upload_images.', { file: FILE, format: z.enum(['rbxmx', 'rbxlx', 'luau']).optional(), screen: z.string().optional().describe('Only this ScreenGui.'), without_images: z.boolean().optional().describe('Export even if some images are not on Roblox; they are left empty.') }, async a => {
-    const s = at(a.file), roots = a.screen ? [find(s.doc, a.screen)] : s.doc.screens, format = a.format ?? 'rbxmx'
+    const s = at(a.file), { library, work } = s, roots = a.screen ? [find(s.doc, a.screen)] : s.doc.screens, format = a.format ?? 'rbxmx'
     if (!roots.length) throw new Error('There is no screen to export'); if (roots.some(r => r.class !== 'ScreenGui')) throw new Error(`${a.screen} is not a ScreenGui`)
     if (format === 'luau' && roots.length > 1) throw new Error('Luau is one screen at a time: give screen')
     const r = resolved(slim(s.doc, roots), await work.ids())
     if (r.without.length && !a.without_images) throw new Error(`${r.without.length} images are not on Roblox yet: ${r.without.map(id => library.has(id) ? library.get(id).name : id).join(', ')}. Use upload_images first, or without_images to leave them out.`)
-    const dir = join(store.folder, 'Exports'), path = join(dir, `${s.name}${a.screen ? ` ${roots[0]!.name!.replace(/[/\\:*?"<>|\0]/g, ' ')}` : ''}.${format}`); mkdirSync(dir, { recursive: true })
+    const dir = join(work.folder, 'Exports'), path = join(dir, `${leafOf(s.name)}${a.screen ? ` ${roots[0]!.name!.replace(/[/\\:*?"<>|\0]/g, ' ')}` : ''}.${format}`); mkdirSync(dir, { recursive: true })
     writeFileSync(path, format === 'rbxmx' ? toRbxmx(r.doc) : format === 'rbxlx' ? toRbxlx(r.doc) : toLuau(r.doc))
     return `Wrote ${path}.${format === 'rbxmx' ? ' In Studio, right-click StarterGui and choose Insert from File.' : ''}${r.without.length ? ` ${r.without.length} images were left out.` : ''}${roots.some(x => x.props?.Enabled === false) ? ` These start with Enabled off: ${roots.filter(x => x.props?.Enabled === false).map(x => x.name).join(', ')}.` : ''}${format !== 'luau' && s.doc.tokens?.length ? ' Each ScreenGui has a StyleSheet called Styles; the tokens are its attributes, so a color can be changed there too. Change it here as well, or the next export undoes it.' : ''}`
   })
   const STUDIO = z.string().optional().describe('The name of the open place, if several are open in Studio.')
   tool('studio_changes', 'What was changed by hand in the place that is open in Studio, since the file was last sent there. With bring, takes changes into the file, as one undo step: "all" (without those that were also changed here), or keys from this list.', { file: FILE, studio: STUDIO, bring: z.union([z.literal('all'), z.array(z.string()).min(1)]).optional() }, async a => {
-    const s = at(a.file); if (a.bring) return await sync.bring(s.name, a.bring, a.studio)
+    const s = at(a.file), { sync } = s; if (a.bring) return await sync.bring(s.name, a.bring, a.studio)
     const l = await sync.look(s.name, a.studio), lost = l.screens.filter(x => x.unknown).map(x => x.name)
     return { studio: l.studio.name, not_there_yet: l.screens.filter(x => !x.there).map(x => x.name), ...(lost.length ? { cannot_tell_for: lost } : {}), up_to_date: l.same, changes: l.changes }
   }, { openWorldHint: false })
-  tool('sync', 'Send a file to Studio or to Roblox. to studio: puts its screens in the place that is open in Studio on this computer, as one undo step there; nothing is saved. It stops if something was changed by hand there: see studio_changes. The others need no Studio. to place: saves its screens in StarterGui of the place the person chose for the file, keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images; or, only to studio, without_images leaves them empty. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['studio', 'place', 'packages']), studio: STUDIO, without_images: z.boolean().optional().describe('Only with to studio: send it even if some images are not on Roblox; they are left empty.') }, async a => {
-    const s = at(a.file), st = await sync.state(s.name), free = settings.now.syncs
+  tool('sync', 'Send a file to Studio or to Roblox. to studio: puts its screens in the place that is open in Studio on this computer, as one undo step there; nothing is saved. It stops if something was changed by hand there: see studio_changes. The others need no Studio. to place: saves its screens in StarterGui of the place the person chose for the project (or for the file, if it is in none), keeping scripts, attributes and tags that were added to them in Studio. It does not publish: only the person can. to packages: makes or updates a package of each screen. Images must be on Roblox first: see upload_images; or, only to studio, without_images leaves them empty. The person is asked in the browser first, unless they turned that off.', { file: FILE, to: z.enum(['studio', 'place', 'packages']), studio: STUDIO, without_images: z.boolean().optional().describe('Only with to studio: send it even if some images are not on Roblox; they are left empty.') }, async a => {
+    const s = at(a.file), { sync, work } = s, st = await sync.state(s.name), free = settings.now.syncs
     if (a.without_images && a.to !== 'studio') throw new Error('without_images is only for to studio. Use upload_images first.')
     if (a.to === 'studio') {
       const gaps = await work.missing(work.used(s.name)); if (gaps.length && !a.without_images) throw new Error(`${gaps.length} images are not on Roblox yet. Use upload_images first, or without_images to leave them empty.`)
       const all = await sync.studios(), one = a.studio ? all.find(x => x.name === a.studio || x.id === a.studio) : all.length === 1 ? all[0] : undefined; if (!one) throw new Error(all.length ? `Say which place: ${all.map(x => x.name).join(', ')}` : 'No place is open in Studio. Ask the person to open it.')
-      const ask = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: 'studio', where: one.name, trouble, minutes: 15 }, 900) !== true) throw new Error('The person said no. Nothing was sent; do not ask again unless they bring it up.') }
+      const ask = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: 'studio', where: one.name, trouble, minutes: 15 }, 900, s.project) !== true) throw new Error('The person said no. Nothing was sent; do not ask again unless they bring it up.') }
       return slow((async () => {
         let r = await sync.send(s.name, false, one.id, a.without_images)
         if ('trouble' in r) { if (r.trouble.changes.length) throw new Error(`Changed by hand in Studio since the last send. Nothing was sent. Look at them with studio_changes, bring in what the person wants to keep, then sync again. What cannot be brought in has to be sent over by the person, under Sync:\n- ${r.trouble.changes.slice(0, 20).map(c => `${c.who}: ${c.what}${c.no ? ' (cannot be brought in)' : ''}`).join('\n- ')}`); await ask(r.trouble); r = await sync.send(s.name, true, one.id, a.without_images) }
@@ -178,10 +188,10 @@ export function tools(work: Work, sync: Sync, page: Page, jobs: Jobs, rename: (n
         const d = r.done; return [text({ sent_to: one.name, added: d.added, updated: d.updated, kept_from_studio: d.kept, ...(d.left.length ? { still_there_but_not_in_the_file: d.left } : {}), ...(gaps.length ? { images_left_empty: gaps.length } : {}), note: 'The place is not saved. One undo in Studio takes it back.' })]
       })(), 'Sending to Studio.')
     }
-    if (a.to === 'place' && !st.place) throw new Error(`No place is chosen for “${s.name}”. Ask the person to choose one: Sync, at the top of the editor.`)
+    if (a.to === 'place' && !st.place) throw new Error(`No place is chosen for ${s.project === null ? `“${s.name}”` : `the project “${s.project}”`}. Ask the person to choose one: Sync, at the top of the editor.`)
     const { keyInfo } = await import('./roblox.ts'), info = await keyInfo(settings); if (!info.name) throw new Error(info.note)
     const missing = await work.missing(work.used(s.name)); if (missing.length) throw new Error(`${missing.length} images are not on Roblox yet. Use upload_images first.`)
-    const where = a.to === 'place' ? st.place!.name : st.packages.length === 1 ? 'a package' : `${st.packages.length} packages`, may = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: a.to, where, trouble, minutes: 15 }, 900) !== true) throw new Error('The person said no to syncing. Nothing was sent; do not ask again unless they bring it up.') }
+    const where = a.to === 'place' ? st.place!.name : st.packages.length === 1 ? 'a package' : `${st.packages.length} packages`, may = async (trouble?: object) => { if (await page.ask('approvesync', { file: s.name, to: a.to, where, trouble, minutes: 15 }, 900, s.project) !== true) throw new Error('The person said no to syncing. Nothing was sent; do not ask again unless they bring it up.') }
     return slow((async () => {
       if (!free) await may()
       if (a.to === 'packages') return [text((await sync.packages(s.name)).map(x => x.error ? `${x.name}: failed. ${x.error}` : `${x.name}: package ${x.id}, version ${x.version}${x.same ? ', nothing new' : x.made ? ', new' : ''}`).join('\n'))]

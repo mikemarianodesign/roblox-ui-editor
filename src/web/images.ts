@@ -1,6 +1,7 @@
 // The person's own pictures: choosing, bringing in, making and uploading them.
 
 import { localId, LOCAL, shown, used, type Picture } from '../core/images.ts'
+import { projectOf } from '../core/names.ts'
 import { iconButton } from './icons.ts'
 import { ask, app, commit, single } from './state.ts'
 import { settings } from './settings.ts'
@@ -8,12 +9,16 @@ import { $, ask as prompt, attempt, button, confirm, el, menu, toast } from './u
 
 export let library: Picture[] = [], owner: string | null = null
 const watchers = new Set<() => void>()
-export async function loadImages() { const r = await ask('images'); library = r.images; owner = r.owner; for (const f of watchers) f() }
+/** Those of the project whose file is open. */
+export async function loadImages() { const p = projectOf(app.name), r = await ask(p === null ? 'images' : `images?project=${encodeURIComponent(p)}`); if (projectOf(app.name) !== p) return; library = r.images; owner = r.owner; for (const f of watchers) f() }
 export const imageOf = (v: string) => { const id = localId(v); return id ? library.find(p => p.id === id) : undefined }
 /** Roblox's id for an image, for whoever uploads belong to now. Without a key, any upload will do. */
 export const assetOf = (id: string): string | undefined => { const u = library.find(p => p.id === id)?.uploads; return u && (owner ? u[owner] : Object.values(u).at(-1))?.id }
 const state = (p: Picture) => { const u = owner ? p.uploads[owner] : Object.values(p.uploads).at(-1); return !u ? { say: 'Not on Roblox', cls: '' } : /reject/i.test(u.state ?? '') ? { say: 'Rejected by moderation', cls: 'bad' } : /approved/i.test(u.state ?? '') ? { say: 'On Roblox', cls: 'good' } : { say: 'On Roblox, in review', cls: 'good' } }
 const src = (p: Picture) => `/api/picture?id=${p.id}`
+
+/** An agent asks for its own project, which may not be the one that is open here. */
+export async function approveOf(ids: string[], project: string | null, drop: AbortSignal) { const r = await ask(project === null ? 'images' : `images?project=${encodeURIComponent(project)}`); owner = r.owner; return approve(ids, `Your agent wants to upload to Roblox${project === null ? '' : `, for ${project}`}`, drop, r.images) }
 
 export async function bring(files: Iterable<File>): Promise<Picture[]> {
   const out: Picture[] = []
@@ -34,9 +39,9 @@ export async function upload(ids: string[]): Promise<boolean> {
 }
 const whose = () => owner?.startsWith('group:') ? `group ${owner.slice(6)}` : 'your Roblox account'
 /** Before anything of theirs leaves this computer. */
-export function approve(ids: string[], title: string, drop?: AbortSignal): Promise<boolean> {
+export function approve(ids: string[], title: string, drop?: AbortSignal, from = library): Promise<boolean> {
   return new Promise(resolve => {
-    const d = el('dialog', { className: 'pictures' }), ps = ids.map(id => library.find(p => p.id === id)).filter(p => !!p); let yes = false
+    const d = el('dialog', { className: 'pictures' }), ps = ids.map(id => from.find(p => p.id === id)).filter(p => !!p); let yes = false
     d.append(el('h2', { textContent: title }), el('div', { className: 'grid small' }, ...ps.map(p => el('figure', {}, el('img', { src: src(p), alt: '' }), el('figcaption', { textContent: p.name })))),
       el('p', { textContent: `${ps.length === 1 ? 'It goes' : 'They go'} to ${whose()}, where Roblox moderates ${ps.length === 1 ? 'it' : 'them'}. An upload can’t be undone here.` }),
       el('menu', {}, button('Not now', '', () => d.close()), el('button', { type: 'button', className: 'primary', textContent: ps.length === 1 ? 'Upload image' : `Upload ${ps.length} images`, onclick: () => { yes = true; d.close() } })))

@@ -69,6 +69,12 @@ Elements are on the left, the canvas is in the middle, and properties are on the
 
 <img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
 
+### Projects
+
+![The Files page: two projects with previews of their files, and the files outside any project](docs/projects.jpg)
+
+Make a project for each game. It has its own files, its own images and its own Roblox place, and they all open at the same address. The button at the top left shows them all: drag a file onto a project to move it. Two games can be open in two browser tabs, with an agent at work in each. An agent only changes files of the project it works in.
+
 ### Components, styles and tokens
 
 ![The Styles panel with the tokens Cyan and Orange, and the style queries Narrow and Big](docs/styles.jpg)
@@ -95,7 +101,7 @@ claude mcp add --transport http --scope user roblox-ui-editor http://localhost:4
 codex mcp add roblox-ui-editor --url http://localhost:47620/mcp
 ```
 
-Then ask for something:
+Do this once: it works for all your projects. Then ask for something, and name the game if you have more than one:
 
 > In Roblox UI Editor, open "Pets" and add a Shop button that opens a window with six items to buy. Match the colors that are there, and check it on a phone and on a computer.
 
@@ -169,7 +175,7 @@ To turn it off, run `tailscale serve --https=47620 off`.
 
 ## Your files and keys
 
-It runs on your computer. Files are saved as you work, in `Documents/Roblox UI Editor`. Fonts and pictures that Studio does not have on disk are fetched from Roblox by their asset id.
+It runs on your computer. Files are saved as you work, in `Documents/Roblox UI Editor`, with a folder for each project. Fonts and pictures that Studio does not have on disk are fetched from Roblox by their asset id.
 
 An Open Cloud API key is only needed to upload images or to save to a place without Studio. Paste it in Settings. It is kept in a file on your computer, and never sent to the page or to an agent.
 

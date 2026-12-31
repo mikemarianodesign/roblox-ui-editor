@@ -8,6 +8,7 @@ import { definition, expand } from '../core/components.ts'
 import { chosenIn, workedOn } from '../core/live.ts'
 import { fixed, isButton, isContainer, whenKey, type Layer, type Node, type State, type Value } from '../core/model.ts'
 import { centered } from '../core/anchor.ts'
+import { leafOf, projectOf } from '../core/names.ts'
 import { matching, resolve, settledStyle, staged, stylesOf, variants, type Look } from '../core/resolve.ts'
 import { toast } from './ui.ts'
 
@@ -124,7 +125,8 @@ function take(s: Snapshot) { app.name = s.name; app.canUndo = s.canUndo; app.can
 
 export async function ask<T = any>(what: string, body?: object): Promise<T> {
   let r: Response
-  try { r = await fetch(`/api/${what}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) } catch { throw new Error('The editor is not running any more. Start it again with npm start.') }
+  // Images and the like are of the project whose file is open, unless it says another.
+  try { r = await fetch(`/api/${what}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: projectOf(app.name), ...body }) } : {}) } catch { throw new Error('The editor is not running any more. Start it again with npm start.') }
   const v = await r.json(); if (!r.ok) throw new Error(v.error ?? 'That did not work'); return v
 }
 /** One at a time, in order. What the server says is only shown once nothing newer is on its way to it. */
@@ -157,13 +159,26 @@ export function rewind() { if (app.doc !== base) show(base) }
 export const undo = () => { rewind(); void send('undo', {}) }, redo = () => { rewind(); void send('redo', {}) }
 
 const leave = () => { app.selected.clear(); app.peek.clear(); app.component = app.query = app.state = null }
-export async function open(name: string) {
+type How = 'chose' | 'followed' | 'again'
+/** This tab, to the server. */
+const tab = crypto.randomUUID()
+const tell = (how: How) => { if (app.name) void ask('showing', { name: app.name, tab, how }).catch(() => {}) }
+export async function open(name: string, how: How = 'chose') {
   await line
-  const s = await ask<Snapshot>(`file?name=${encodeURIComponent(name)}`)
-  leave(); take(s); remember()
+  await opened(ask<Snapshot>(`file?name=${encodeURIComponent(name)}`), how)
 }
-export async function opened(p: Promise<Snapshot>) { const s = await p; leave(); take(s); remember() }
-function remember() { void ask('showing', { name: app.name }).catch(() => {}); keep('file', app.name); history.replaceState(null, '', `?file=${encodeURIComponent(app.name)}`); document.title = `${app.name} · Roblox UI Editor` }
+export async function opened(p: Promise<Snapshot>, how: How = 'chose') { const s = await p, was = app.name; leave(); take(s); remember(); tell(how); if (!was || projectOf(was) !== projectOf(s.name)) onOther({ type: 'images', project: projectOf(s.name) }) }
+/** The open file is gone: nothing is open. */
+export function closed() { leave(); app.name = ''; app.canUndo = app.canRedo = false; base = { version: 1, screens: [] }; show(base); remember() }
+function remember() {
+  keep('file', app.name); const p = projectOf(app.name)
+  history.replaceState(null, '', app.name ? `?file=${encodeURIComponent(app.name).replace('%2F', '/')}` : location.pathname); document.title = `${app.name ? `${leafOf(app.name)} · ${p === null ? '' : `${p} · `}` : ''}Roblox UI Editor`
+}
+/** The file is called something else now, or is in another project. */
+function renamed({ from, to }: { from: string; to: string }) {
+  const now = app.name === from ? to : from.endsWith('/') && app.name.startsWith(from) ? to + app.name.slice(from.length) : ''; if (!now || now === app.name) return
+  const p = projectOf(app.name); app.name = now; remember(); refresh(); if (projectOf(now) !== p) onOther({ type: 'images', project: projectOf(now) })
+}
 
 export let onFiles = () => {}
 export const setOnFiles = (f: () => void) => { onFiles = f }
@@ -171,13 +186,14 @@ export const setOnFiles = (f: () => void) => { onFiles = f }
 export let onOther: (m: any) => void = () => {}
 export const setOnOther = (f: (m: any) => void) => { onOther = f }
 export function connect() {
-  const s = new EventSource(matchMedia('(max-width: 760px)').matches ? '/api/events?phone' : '/api/events')
+  const s = new EventSource(`/api/events?tab=${tab}${matchMedia('(max-width: 760px)').matches ? '&phone' : ''}`)
   let lost = false
   s.onerror = () => { lost = true }
-  s.onopen = () => { if (lost) { lost = false; onFiles(); onOther({ type: 'images' }); if (app.name) void ask('showing', { name: app.name }).catch(() => {}); if (app.name && !waiting) void ask<Snapshot>(`file?name=${encodeURIComponent(app.name)}`).then(take, () => {}) } }
+  s.onopen = () => { if (lost) { lost = false; onFiles(); onOther({ type: 'images', project: projectOf(app.name) }); tell('again'); if (app.name && !waiting) void ask<Snapshot>(`file?name=${encodeURIComponent(app.name)}`).then(take, () => {}) } }
   s.onmessage = e => {
     const m = JSON.parse(e.data)
     if (m.type === 'files') onFiles()
+    else if (m.type === 'moved') renamed(m.moved)
     else if (m.type !== 'doc') onOther(m)
     // Not over what is being dragged here: that ends in an answer from the server anyway.
     else if (m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) {

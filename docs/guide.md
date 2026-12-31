@@ -2,6 +2,16 @@
 
 Everything the editor does. To start it, see the [README](../README.md).
 
+## Projects
+
+A project is one game. The button at the top left opens **Files**, with the projects first and the files outside any project after them. The file menu has all of them too, by project.
+
+- **Its own:** files, images, a Roblox place, and what was sent there. On disk it is a folder in your files folder.
+- **Moving:** drag a file onto a project, or use **Move to project…** in its menu. The images it uses are copied along. Undo still works after it. A file that moves takes on the place of the project.
+- **Copying:** paste, or ask an agent to copy, from one project to another; the images come along.
+- **Tabs:** every file has its own address, so two projects can be open side by side. When an agent opens a file of a project that no tab shows, the tab stays where it is and offers **Go there**.
+- **Trash:** files and projects go to `Trash` in your files folder. Drag them back in Finder or File Explorer to restore them.
+
 ## The editor
 
 - **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click the deepest.
@@ -30,13 +40,13 @@ Everything the editor does. To start it, see the [README](../README.md).
 
 A sync makes the screen anew, so properties changed in Studio go back to what the file says. What you add there stays: scripts, sounds, extra elements, attributes and tags, also when the element they are on was renamed or moved in the editor. It stops and asks before anything would be lost, before it replaces a screen that did not come from the file, and when Roblox has an older place than the last sync left. An object value that points at an element has to be set again.
 
-The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. Where a file goes is kept in `Sync.json` next to your files, so a duplicate starts with no place and no packages.
+The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. All files of a project go to the same place, kept in its `project.json`; a file outside any project has a place of its own. The rest is kept in `Sync.json` next to your files, so a duplicate starts with no packages.
 
 If no open place is found, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
 
 ## Agents
 
-Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
+Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. Each agent works in one project at a time: a file name without a project means that one, and it cannot change files of another project until it opens one of them. After the editor restarts, an agent has to name its file once if there are several projects. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
 
 ```bash
 claude mcp add --transport http --scope user roblox-ui-editor http://localhost:47620/mcp

@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <div class="file"><select id="files" aria-label="File"></select><button class="plain" id="filemenu" title="This file" data-icon="more_vert"></button><button class="plain" id="new" title="New file" data-icon="note_add"></button></div>
+  <div class="file"><button class="plain" id="browse" title="Files and projects" data-icon="grid_view"><span id="project" hidden></span></button><select id="files" aria-label="File"></select><button class="plain" id="filemenu" title="This file" data-icon="more_vert"></button><button class="plain" id="new" title="New file" data-icon="note_add"></button></div>
   <span class="rule"></span>
   <button class="plain" id="undo" title="Undo ⌘Z" data-icon="undo"></button><button class="plain" id="redo" title="Redo ⇧⌘Z" data-icon="redo"></button>
   <span class="grow"></span>
@@ -50,6 +50,17 @@
 <aside id="inspector" aria-label="Properties"></aside>
 <div id="grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Panel height"></div>
 <nav id="phonetabs"><button data-sheet="layers" data-icon="dashboard">Elements</button><button data-sheet="inspector" data-icon="palette">Properties</button></nav>
+<dialog id="browser" aria-labelledby="browsetitle">
+  <header>
+    <h1 id="browsetitle" tabindex="-1">Files</h1>
+    <span class="grow"></span>
+    <div class="box find" data-icon="search"><input id="findfile" type="search" placeholder="Find" aria-label="Find a file" autocomplete="off" spellcheck="false"></div>
+    <button id="newproject" data-icon="folder_open">New project</button>
+    <button class="primary" id="newfile" data-icon="add">New file</button>
+    <button class="plain" id="closefiles" title="Back to the editor Esc" data-icon="close"></button>
+  </header>
+  <div id="filegrid"></div>
+</dialog>
 <div id="boot"><i></i>Opening…</div>
 <script type="module" src="/src/web/main.ts"></script>
 </body>

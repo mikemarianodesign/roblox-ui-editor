@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import type { Doc } from '../core/edits.ts'
 import { EXAMPLES } from '../core/examples.ts'
 import { LOCAL, used } from '../core/images.ts'
+import { joined } from '../core/names.ts'
 import type { Library } from './library.ts'
 import type { Snapshot, Store } from './store.ts'
 
@@ -16,11 +17,11 @@ export const preview = (name: string) => readFileSync(join(FOLDER, `${known(name
 export const pictures = (): { id: string; name: string; ext: string }[] => JSON.parse(readFileSync(join(FOLDER, 'Images', 'images.json'), 'utf8'))
 
 /** A copy of an example among the person's files, with its images among theirs. */
-export function start(name: string, store: Store, library: Library): Snapshot {
+export function start(name: string, store: Store, library: Library, project: string | null = null): Snapshot {
   let text = JSON.stringify(doc(name))
   for (const id of used(JSON.parse(text))) {
     const p = pictures().find(x => x.id === id); if (!p || !existsSync(join(FOLDER, 'Images', `${id}.${p.ext}`))) throw new Error(`The example is missing an image: ${id}`)
     const own = library.add(p.name, readFileSync(join(FOLDER, 'Images', `${id}.${p.ext}`))).id; if (own !== id) text = text.replaceAll(LOCAL + id, LOCAL + own)
   }
-  return store.create(name, JSON.parse(text))
+  return store.create(joined(project, name), JSON.parse(text))
 }

@@ -8,7 +8,7 @@ import { get, isButton, isGui, isImage, isText, SHORTCUTS, type FontFace, type N
 import { inputOf, modals, overControls, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
 import { review, scrolls, topbar } from '../core/review.ts'
-import type { Device } from '../core/devices.ts'
+import { DEVICE, type Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
 import { fontsOf } from '../core/rich.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
@@ -572,6 +572,15 @@ export function thumb(doc: Doc, id: string, w: number, h: number): HTMLCanvasEle
 export async function snapshot(scale = 2): Promise<Blob> {
   const v = view(), c = document.createElement('canvas'); c.width = v.w * scale; c.height = v.h * scale; const x = c.getContext('2d')!; x.scale(scale, scale); draw(x, roots, images)
   return new Promise(ok => c.toBlob(b => ok(b!), 'image/png'))
+}
+
+/** A file as a small picture. If hardly anything shows, a screen that starts closed is what it is about. */
+export async function cover(doc: Doc): Promise<string> {
+  const d = DEVICE.iphone_16_pro!, v = { w: d.w, h: d.h, insets: d.land, input: inputOf(d.kind) }, count = (n: Node): number => 1 + (n.children ?? []).reduce((a, c) => a + (isGui(c) ? count(c) : 0), 0)
+  const on = doc.screens.filter(s => s.props?.Enabled !== false).reduce((a, s) => a + count(s), 0), off = doc.screens.filter(s => s.props?.Enabled === false).sort((a, b) => count(b) - count(a))[0], open = off && count(off) > on ? off.id : null
+  const list = resolve(open ? { ...doc, screens: doc.screens.map(s => s.id === open ? { ...s, props: { ...s.props, Enabled: true }, children: s.children?.map(c => c.motion && c.props?.Visible === false ? { ...c, props: { ...c.props, Visible: true } } : c) } : s) } : doc, v)
+  await Promise.race([Promise.all([loadArt(), loadFont(FONT), ...list.flatMap(needed)]), new Promise(ok => setTimeout(ok, 8000))])
+  const z = 480 / v.w, c = document.createElement('canvas'); c.width = 480; c.height = Math.round(v.h * z); const x = c.getContext('2d')!; x.scale(z, z); world(x, v); draw(x, laid(list, v).roots, images); return c.toDataURL('image/jpeg', 0.82).split(',')[1]!
 }
 
 /** For an agent: a file on a device, or one element close up, and what is wrong there. */

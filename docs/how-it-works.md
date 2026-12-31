@@ -7,7 +7,7 @@ For people who change the code. What Roblox's docs do not say was measured in St
 - `src/core/model.ts`: classes and properties · `layout.ts`: where things land · `export.ts`: .rbxmx, .rbxlx, Luau
 - `src/core/components.ts`: instances and overrides · `resolve.ts`: the file as it comes out on one screen in one state · `sheet.ts`: the same as a StyleSheet
 - `src/core/agent.ts`: what an agent says, made into edits · `review.ts`: the list of problems
-- `src/server/`: files, images, Roblox, syncing (`sync.ts`, with its script in `src/core/sync.ts`), and the agent tools (`tools.ts`, `instructions.ts`)
+- `src/server/`: files, images, Roblox, syncing (`sync.ts`, with its script in `src/core/sync.ts`), projects (`projects.ts`, and `desk.ts`: which project each agent works in), and the agent tools (`tools.ts`, `instructions.ts`)
 - `src/render/`: draws a screen on a canvas, with the fonts in the Studio installed on this computer
 - `spike/scenes.ts`: the test screens
 - `examples`: the designs on the welcome screen, with their images (`scripts/showcase.ts` and `scripts/examples.ts` made them) · `src/core/starters.ts`: the plain ones, without images · `src/server/find.ts`: where Studio is

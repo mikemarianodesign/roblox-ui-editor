@@ -11,20 +11,19 @@ import { preview, start as example } from './examples.ts'
 import { Fonts } from './fonts.ts'
 import { refusal } from './guard.ts'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { Library } from './library.ts'
 import { makerStatus, stopAll } from './maker.ts'
 import { Jobs, Page } from './page.ts'
 import { keyInfo } from './roblox.ts'
 import { Settings } from './settings.ts'
 import { Store } from './store.ts'
-import { Sync } from './sync.ts'
+import { Desk } from './desk.ts'
+import { Projects } from './projects.ts'
 import { tools } from './tools.ts'
-import { Work } from './work.ts'
 
 const PORT = Number(process.env.RBXUI_PORT ?? 47620), root = fileURLToPath(new URL('../..', import.meta.url))
 const store = new Store(), settings = new Settings(), page = new Page(`http://localhost:${PORT}`), jobs = new Jobs(), fonts = new Fonts(content)
-const library = new Library(store.folder, () => page.tell({ type: 'images' })), work = new Work(store, library, settings), sync = new Sync(work)
-store.listen(e => page.tell(e))
+const projects = new Projects(store, settings, project => page.tell({ type: 'images', project })), desk = new Desk(store, page), small = new Map<string, { changed: number; jpeg: Buffer }>()
+store.listen(e => { if (e.type === 'moved') { page.moved(e.moved); desk.moved(e.moved) } if (e.type === 'gone') { if (page.showing === e.name) page.showing = ''; if (page.choice === e.name) page.choice = '' } page.tell(e) })
 let agentAt = 0, agentName = ''
 
 /** What the settings show. A key is never sent back, only what it is. */
@@ -32,7 +31,12 @@ async function choices(again = false) {
   const { openaiKey, robloxKey, robloxKeyFile, ...rest } = settings.now, [roblox, maker] = await Promise.all([keyInfo(settings, again), makerStatus(settings, again)])
   return { ...rest, has: { roblox: !!(robloxKey || robloxKeyFile), openai: !!openaiKey }, keyFile: robloxKeyFile, roblox, maker, agentAt }
 }
-async function library_() { void work.recheck().catch(() => {}); const k = await keyInfo(settings); return { images: library.list(), owner: k.owner ?? null } }
+async function library_(project: string | null) { const { work, library } = projects.get(project); void work.recheck().catch(() => {}); const k = await keyInfo(settings); return { images: library.list(), owner: k.owner ?? null } }
+/** The Files page: projects, files, whether each has its small picture, and which agents are where. */
+function browse() {
+  const files = store.list(), busy = desk.busy()
+  return { folder: store.folder, files: files.map(f => ({ ...f, thumbnail: small.get(f.name)?.changed === f.changed ? f.changed : null })), projects: store.projects().map(name => { const mine = files.filter(f => f.project === name); return { name, files: mine.length, changed: mine[0]?.changed ?? null, place: projects.get(name).sync.home?.name ?? null, agents: busy.filter(b => b.project === name).map(b => b.name) } }) }
+}
 
 const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf' }
 function studioFile(url: string, res: ServerResponse) {
@@ -64,29 +68,40 @@ const body = (req: IncomingMessage) => new Promise<any>((ok, no) => {
   req.on('data', (d: Buffer) => { n += d.length; if (n > 30e6) { no(new Error('That is too much at once')); req.destroy() } else b.push(d) })
   req.on('end', () => { try { ok(JSON.parse(Buffer.concat(b).toString() || '{}')) } catch { no(new Error('Not JSON')) } }); req.on('error', no)
 })
-/** Another name for a file, wherever it is known by the old one. */
-function renamed(name: string, to: string) { const s = store.rename(name, to); sync.renamed(name, s.name); if (page.showing === name) page.showing = s.name; return s }
+/** The space a page's request is for. */
+const at = (b: any) => projects.get(typeof b.project === 'string' ? b.project : null), of = (b: any) => projects.of(String(b.name))
 const does: Record<string, (b: any) => unknown> = {
-  edit: b => store.edit(b.name, b.edits), undo: b => store.undo(b.name), redo: b => store.redo(b.name),
-  create: b => store.create(b.name, b.doc), example: b => example(String(b.name), store, library), duplicate: b => store.duplicate(b.name), rename: b => renamed(b.name, b.to), trash: b => { store.trash(b.name); sync.gone(b.name); return {} },
-  showing: b => { store.read(b.name); page.showing = b.name; return {} }, answer: b => page.answer(b),
+  edit: b => {
+    const r = store.edit(b.name, b.edits)
+    // Pasted from another project: its images come along.
+    const ids = [...new Set([...JSON.stringify(b.edits).matchAll(/local:\/\/([a-z0-9]{12})/g)].map(m => m[1]!))]; if (ids.length) projects.bring(ids, of(b).library)
+    return r
+  }, undo: b => store.undo(b.name), redo: b => store.redo(b.name),
+  create: b => store.create(b.name, b.doc), example: b => example(String(b.name), store, at(b).library, at(b).project), duplicate: b => store.duplicate(b.name), rename: b => projects.rename(b.name, String(b.to)), trash: b => { projects.trash(b.name); return {} },
+  move: b => projects.move(b.name, typeof b.to === 'string' ? b.to : null),
+  newproject: b => ({ name: store.newProject(String(b.name)) }), renameproject: b => ({ name: projects.renameProject(b.name, String(b.to)) }), trashproject: b => { projects.trashProject(b.name); return {} },
+  thumbnail: b => { const f = store.list().find(f => f.name === b.name); if (!f) throw new Error('There is no such file'); if (small.size > 500) small.clear(); small.set(f.name, { changed: Number(b.changed), jpeg: Buffer.from(String(b.data ?? ''), 'base64') }); return {} },
+  showing: b => { store.read(b.name); page.shows(String(b.tab ?? ''), b.name, ['followed', 'again'].includes(b.how) ? b.how : 'chose'); return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },
-  import: b => library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { library.rename(b.id, String(b.name)); return {} }, trashimage: b => { library.remove(b.id); return {} },
-  make: b => work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, slice: !!b.slice, shape: b.shape, size: b.clear || b.slice ? 512 : 1024 }), slice: b => library.slice(String(b.id)), upload: b => work.upload(b.ids),
-  syncto: b => sync.choose(b.name, String(b.place ?? '')), syncplace: b => sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => sync.packages(b.name, b.screens),
-  studios: async () => ({ studios: await sync.studios() }), studiolook: b => sync.look(b.name, b.studio), studiobring: b => sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => sync.send(b.name, b.anyway === true, b.studio, b.without === true),
+  import: b => at(b).library.add(String(b.name ?? ''), Buffer.from(String(b.data ?? ''), 'base64')), renameimage: b => { at(b).library.rename(b.id, String(b.name)); return {} }, trashimage: b => { at(b).library.remove(b.id); return {} },
+  make: b => at(b).work.make(String(b.name), { prompt: String(b.prompt), clear: !!b.clear, slice: !!b.slice, shape: b.shape, size: b.clear || b.slice ? 512 : 1024 }), slice: b => at(b).library.slice(String(b.id)), upload: b => at(b).work.upload(b.ids),
+  syncto: b => of(b).sync.choose(b.name, String(b.place ?? '')), syncplace: b => of(b).sync.place(b.name, { publish: b.publish === true, anyway: b.anyway === true }), syncpackages: b => of(b).sync.packages(b.name, b.screens),
+  studios: async () => ({ studios: await projects.get(null).sync.studios() }), studiolook: b => of(b).sync.look(b.name, b.studio), studiobring: b => of(b).sync.bring(b.name, b.keys === 'all' ? 'all' : (b.keys as unknown[]).map(String), b.studio), studiosend: b => of(b).sync.send(b.name, b.anyway === true, b.studio, b.without === true),
 }
-/** Agents. Each request stands alone: the files are what is remembered. */
+/** Agents. Each request stands alone: the files are what is remembered, and which project each agent works in. */
 async function agents(req: IncomingMessage, res: ServerResponse) {
   const no = (code: number, message: string) => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }))
   if (req.method !== 'POST') return no(405, 'POST only')
   if (!settings.now.agents) return no(403, 'Agents are turned off in Roblox UI Editor, under Settings')
   let asked: any; try { asked = await body(req) } catch (e) { return no(400, (e as Error).message) }
+  if (Array.isArray(asked) && asked.filter(m => m?.method === 'tools/call').length > 1) return no(400, 'One tool call at a time')
   // Its name comes with the first message of a session.
   const hello = (Array.isArray(asked) ? asked : [asked]).find(m => m?.method === 'initialize'), was = agentAt; agentAt = Date.now()
   if (hello) agentName = String(hello.params?.clientInfo?.title ?? hello.params?.clientInfo?.name ?? '').slice(0, 60)
   if (hello || agentAt - was > 60_000) page.tell({ type: 'agent', name: agentName })
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(work, sync, page, jobs, renamed, () => fonts.list())
+  // The id is only to know it by: the transport itself keeps nothing between requests.
+  const given = req.headers['mcp-session-id'], id = hello ? desk.greet(agentName) : typeof given === 'string' ? given : undefined; if (hello) res.setHeader('mcp-session-id', id!)
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }), mcp = tools(projects, desk, desk.seat(id), page, jobs, () => fonts.list())
   res.on('close', () => { void transport.close(); void mcp.close() })
   try { await mcp.connect(transport as any); await transport.handleRequest(req, res, asked) } catch (e) { if (!res.headersSent) no(500, (e as Error).message) }
 }
@@ -99,14 +114,16 @@ async function api(what: string, q: URLSearchParams, req: IncomingMessage, res: 
       if (what === 'fonts') return send(fonts.list())
       if (what === 'font') { const f = await fonts.asset(q.get('id') ?? ''); return void res.writeHead(200, { 'content-type': f.type, 'cache-control': 'max-age=86400' }).end(f.data) }
       if (what === 'image') { const id = q.get('id') ?? ''; if (!/^\d{1,20}$/.test(id)) throw new Error('Not an asset id'); return void res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600' }).end(await picture(id)) }
-      if (what === 'images') return send(await library_())
-      if (what === 'sync') return send(await sync.state(q.get('name') ?? ''))
+      if (what === 'images') return send(await library_(q.get('project')))
+      if (what === 'browse') return send(browse())
+      if (what === 'thumbnail') { const t = small.get(q.get('name') ?? ''); if (!t) throw new Error('None yet'); return void res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }).end(t.jpeg) }
+      if (what === 'sync') return send(await projects.of(q.get('name') ?? '').sync.state(q.get('name') ?? ''))
       if (what === 'settings') return send(await choices())
       if (what === 'start') return send({ studio: !!content(), system: process.platform, agents: settings.now.agents, agentAt, agentName })
-      if (what === 'picture') { const id = q.get('id') ?? '', p = library.get(id); return void res.writeHead(200, { 'content-type': p.ext === 'png' ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' }).end(library.read(id)) }
+      if (what === 'picture') { const id = q.get('id') ?? '', { p, from } = projects.picture(id); return void res.writeHead(200, { 'content-type': p.ext === 'png' ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' }).end(from.read(id)) }
       if (what === 'preview') return void res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' }).end(preview(q.get('name') ?? ''))
       if (what === 'events') {
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hello\n\n'); page.join(res, q.has('phone'))
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(': hello\n\n'); page.join(res, q.has('phone'), q.get('tab') ?? '')
         const beat = setInterval(() => res.write(': beat\n\n'), 25000); return void res.on('close', () => clearInterval(beat))
       }
     } else if (req.method === 'POST' && Object.hasOwn(does, what)) return send(await does[what]!(await body(req)))

@@ -10,9 +10,13 @@ import type { Store } from './store.ts'
 
 export class Work {
   readonly store: Store; readonly library: Library; readonly settings: Settings
+  /** Its project; null for the files that are in none. */
+  project: string | null
   private going = new Map<string, Promise<string>>()
   private checked = 0
-  constructor(store: Store, library: Library, settings: Settings) { this.store = store; this.library = library; this.settings = settings }
+  constructor(store: Store, library: Library, settings: Settings, project: string | null = null) { this.project = project; this.store = store; this.library = library; this.settings = settings }
+
+  get folder() { return this.store.folderOf(this.project) }
 
   async make(name: string, a: Omit<Asked, 'like'> & { like?: string[] }): Promise<{ picture: Picture; by: string; note?: string }> {
     const like = (a.like ?? []).map(id => this.library.path(id))

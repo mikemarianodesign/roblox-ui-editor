@@ -8,6 +8,7 @@ import type { LiveAnswer, Look, State } from '../server/sync.ts'
 import type { Open } from '../server/studio.ts'
 import { ready } from './images.ts'
 import { settings } from './settings.ts'
+import { projectOf } from '../core/names.ts'
 import { app, ask, settled } from './state.ts'
 import { tick } from './steps.ts'
 import { $, ago, attempt, button, el, toast } from './ui.ts'
@@ -44,7 +45,7 @@ export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'package
 
 export async function sync() {
   if (document.querySelector('dialog.sync')) return
-  const d = el('dialog', { className: 'sync' }), live = el('section'), body = el('div'), file = app.name; let busy = false
+  const d = el('dialog', { className: 'sync' }), live = el('section'), body = el('div'), file = app.name, seen = `rbxui.studio.${projectOf(file) ?? file}`; let busy = false
   const run = (say: string, f: () => Promise<unknown>) => attempt(async () => {
     if (busy) return; busy = true; toast(say, true); for (const b of d.querySelectorAll<HTMLButtonElement>('section button')) b.disabled = true
     try { await f() } finally { busy = false; if (d.isConnected) { for (const b of live.querySelectorAll('button')) b.disabled = b.dataset.off === 'yes'; await load() } }
@@ -70,13 +71,13 @@ export async function sync() {
   let studios: Open[] = [], studio = '', look: Look | null = null
   const here = () => studios.find(s => s.id === studio)
   const check = () => live.isConnected ? run('Checking Studio…', async () => { look = null; await find(); if (here() && !here()!.playing) look = await ask<Look>('studiolook', { name: file, studio }); $('toast').hidden = true; paint() }) : undefined
-  const find = async () => { studios = (await ask<{ studios: Open[] }>('studios', {})).studios; if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(`rbxui.studio.${file}`)) ?? studios[0])?.id ?? '' }
+  const find = async () => { studios = (await ask<{ studios: Open[] }>('studios', {})).studios; if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(seen)) ?? studios[0])?.id ?? '' }
   const send = () => attempt(async () => {
     await settled(); const images = await ready(app.doc, true); if (!images) return
     const name = here()!.name; let trouble = null as (Trouble & { changes: Change[]; unknown: string[] }) | null
     const go = (anyway: boolean) => run('Sending to Studio…', async () => {
       const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio, without: images === 'without' }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
-      trouble = null; tick('studio'); localStorage.setItem(`rbxui.studio.${file}`, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
+      trouble = null; tick('studio'); localStorage.setItem(seen, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
       // Not read again: that would put a step of its own before this one in Studio's undo.
       look = { studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }; paint()
     })
@@ -111,7 +112,7 @@ export async function sync() {
     const act = (text: string, go: () => void, primary = false, off = false) => { const b = button(text, '', go); if (primary) b.className = 'primary'; b.disabled = off; return b }
     const sent = s.packages.filter(x => x.id), changed = s.packages.filter(x => !x.same)
     body.replaceChildren(
-      el('section', {}, el('h3', { textContent: 'Place on Roblox' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place on Roblox. Studio is not needed. Scripts, attributes and tags you add to them in Studio are kept.' }),
+      el('section', {}, el('h3', { textContent: 'Place on Roblox' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place on Roblox. Studio is not needed. Scripts, attributes and tags you add to them in Studio are kept.' }), ...(s.project === null ? [] : [el('p', { className: 'note', textContent: `All files in ${s.project} go to this place.` })]),
         el('label', { className: 'stack' }, 'Place ID', which),
         ...(p ? [el('p', { className: p.same ? 'note good' : 'note', textContent: `“${p.name}”. ${!p.at ? 'Not synced yet.' : p.same ? `Up to date, ${p.published ? 'published' : 'saved'} ${ago(p.at)}.` : `Changed since the last sync, ${ago(p.at)}.`}` })] : []),
         ...(need ? [el('p', { className: 'note', textContent: need }), button('Settings…', 'settings', () => { d.close(); void settings() })] : p ? [el('div', { className: 'bar' }, act('Save to place', () => void place(false, p.name), true), act('Publish…', () => void place(true, p.name))), el('small', { textContent: 'Saving is not live: players see it once the place is published. Close the place in Studio first, since an open Team Create session blocks the save.' })] : [])),

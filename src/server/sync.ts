@@ -13,11 +13,12 @@ import { based, changes, merged, readScript, standing, tidy, type Change, type F
 import { placeScript, savedScript, type Done, type Trouble } from '../core/sync.ts'
 import { findPlace, keyInfo, NEEDS, pack, run, Unsure, type Place } from './roblox.ts'
 import { Helper, type Open, type Studios } from './studio.ts'
+import { leafOf } from '../core/names.ts'
 import type { Work } from './work.ts'
 
 interface Sent { at: number; hash: string }
 interface Link { key: string; place?: Place & { rev: number; last?: Sent & { published: boolean; version: number } }; /** By owner and screen. */ packages?: Record<string, Sent & { id: string; version: string }> }
-export interface State { place: (Place & { at?: number; published?: boolean; same: boolean }) | null; packages: { screen: string; name: string; id?: string; version?: string; at?: number; same: boolean }[] }
+export interface State { /** The project whose place it is: all of its files go there. */ project: string | null; place: (Place & { at?: number; published?: boolean; same: boolean }) | null; packages: { screen: string; name: string; id?: string; version?: string; at?: number; same: boolean }[] }
 export type Answer = { done: Done & { ok: true } } | { trouble: Trouble }
 /** What is in an open Studio, next to the file. */
 export interface Look { studio: Open; screens: { screen: string; name: string; there: boolean; /** Sent before what was sent was kept, so changes made there cannot be told. */ unknown: boolean }[]; /** Nothing to send. */ same: boolean; changes: Change[] }
@@ -34,12 +35,21 @@ export class Sync {
     this.work = work; this.studios_ = studios
     if (existsSync(this.path)) { const raw = JSON.parse(readFileSync(this.path, 'utf8')); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${this.path} is not what it should be`); this.all = raw }
   }
-  private get path() { return join(this.work.store.folder, 'Sync.json') }
+  private get path() { return join(this.work.folder, 'Sync.json') }
+  // A project has one place, for all of its files. Each still keeps what it sent there, and a file in no project has a place of its own.
+  private get shared() { return join(this.work.folder, 'project.json') }
+  get home(): Place | undefined { if (this.work.project === null) return; try { const p = JSON.parse(readFileSync(this.shared, 'utf8')).place; return /^\d+$/.test(p?.place) && /^\d+$/.test(p.universe) ? { place: p.place, universe: p.universe, name: String(p.name) } : undefined } catch { return } }
+  private settle(p: Place | undefined) { writeFileSync(this.shared + '.tmp', JSON.stringify(p ? { place: { place: p.place, universe: p.universe, name: p.name } } : {}, null, 1)); renameSync(this.shared + '.tmp', this.shared) }
+  /** Where a file goes, with what it sent there. */
+  private goes(name: string): Link['place'] { const own = this.all[leafOf(name)]?.place; if (this.work.project === null) return own; const p = this.home; return !p ? undefined : own?.place === p.place ? Object.assign(own, p) : { ...p, rev: 0 } }
+  /** What a file sent, to take along to another project. */
+  take(name: string): { link?: Link; sent: { id: string; text: string }[] } { const link = this.all[leafOf(name)]; if (!link) return { sent: [] }; const dir = this.kept(link.key); return { link, sent: existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).map(id => ({ id, text: readFileSync(join(dir, id), 'utf8') })) : [] } }
+  give(name: string, t: ReturnType<Sync['take']>) { if (!t.link) return; this.all[leafOf(name)] = t.link; this.save(); const dir = this.kept(t.link.key); if (t.sent.length) mkdirSync(dir, { recursive: true }); for (const s of t.sent) writeFileSync(join(dir, s.id), s.text) }
   private save() { writeFileSync(this.path + '.tmp', JSON.stringify(this.all, null, 1)); renameSync(this.path + '.tmp', this.path) }
-  private link(name: string): Link { return this.all[name] ??= { key: randomBytes(6).toString('hex') } }
-  renamed(from: string, to: string) { if (from !== to && this.all[from]) { this.all[to] = this.all[from]!; delete this.all[from]; this.save() } }
+  private link(name: string): Link { return this.all[leafOf(name)] ??= { key: randomBytes(6).toString('hex') } }
+  renamed(from: string, to: string) { from = leafOf(from); to = leafOf(to); if (from !== to && this.all[from]) { this.all[to] = this.all[from]!; delete this.all[from]; this.save() } }
   /** A new file of the same name is another file. */
-  gone(name: string) { if (this.all[name]) { delete this.all[name]; this.save() } }
+  gone(name: string) { name = leafOf(name); if (this.all[name]) { delete this.all[name]; this.save() } }
 
   /** What would go out now, with Roblox's ids for the images. */
   private async out(name: string): Promise<{ doc: Doc; without: string[] }> { const { doc } = this.work.store.read(name); return resolved(slim(doc, doc.screens), await this.work.ids()) }
@@ -49,8 +59,8 @@ export class Sync {
     return r.doc
   }
   async state(name: string): Promise<State> {
-    const l = this.all[name], { doc, without } = await this.out(name), owner = (await keyInfo(this.work.settings)).owner, p = l?.place
-    return {
+    const l = this.all[leafOf(name)], { doc, without } = await this.out(name), owner = (await keyInfo(this.work.settings)).owner, p = this.goes(name)
+    return { project: this.work.project,
       place: p ? { place: p.place, universe: p.universe, name: p.name, at: p.last?.at, published: p.last?.published, same: !without.length && p.last?.hash === whole(doc) } : null,
       packages: doc.screens.map(s => { const k = l?.packages?.[`${owner} ${s.id}`]; return { screen: s.id!, name: s.name ?? 'ScreenGui', ...(k ? { id: k.id, version: k.version, at: k.at } : {}), same: !without.length && !!k && k.hash === hash(toRbxmx(slim(doc, [s]))) } }),
     }
@@ -58,16 +68,19 @@ export class Sync {
 
   async choose(name: string, said: string): Promise<State> {
     this.work.store.read(name)
+    if (this.work.project !== null) { this.settle(said.trim() ? await findPlace(said, this.work.settings) : undefined); return this.state(name) }
     if (!said.trim()) { const l = this.link(name); delete l.place; this.save(); return this.state(name) }
     const p = await findPlace(said, this.work.settings), l = this.link(name)
     if (l.place?.place !== p.place) l.place = { ...p, rev: 0 }; else Object.assign(l.place, p)
     this.save(); return this.state(name)
   }
-  private async alone<T>(name: string, f: () => Promise<T>): Promise<T> { if (this.going.has(name)) throw new Error('This file is syncing already'); this.going.add(name); try { return await f() } finally { this.going.delete(name) } }
+  busy(name?: string) { return name === undefined ? this.going.size > 0 : this.going.has(name) }
+  private async alone<T>(name: string, f: () => Promise<T>): Promise<T> { if (this.going.has(name)) throw new Error(name.endsWith('/') ? 'Another file is syncing to this place. Try again when it is done.' : 'This file is syncing already'); this.going.add(name); try { return await f() } finally { this.going.delete(name) } }
 
   place(name: string, o: { publish: boolean; anyway: boolean }): Promise<Answer> {
-    return this.alone(name, async () => {
-      const l = this.all[name], p = l?.place; if (!p) throw new Error('Choose a place for this file first')
+    const go = () => this.alone(name, async () => {
+      const p = this.goes(name); if (!p) throw new Error(`Choose a place for this ${this.work.project === null ? 'file' : 'project'} first`)
+      const l = this.link(name); l.place = p
       const info = await keyInfo(this.work.settings); if (info.name && !info.places) throw new Error(`“${info.name}” may not change places. Give it ${NEEDS}, in the Creator Dashboard.`)
       const doc = await this.ready(name), sent = this.keep(l.key, { doc, base: {} }), r = await run(this.work.settings, p, placeScript({ doc, key: l.key, rev: p.rev + 1, last: p.rev, sent, ...o })).catch(e => { if (e instanceof Unsure) return this.saved(p, l.key, e); throw e }) as (Done & { unsure?: boolean }) | undefined
       if (typeof r?.ok !== 'boolean') throw new Error('Roblox did not say what came of it. Look at the place before trying again.')
@@ -76,10 +89,12 @@ export class Sync {
       if (r.unsure && o.publish) throw new Error('The screens are saved in the place, but Roblox did not say whether it was published. Publish again to be sure.')
       return { done: { ...r, added: list(r.added), updated: list(r.updated), left: list(r.left) } }
     })
+    // One at a time into the one place of a project: each save starts from the last.
+    return this.work.project === null ? go() : this.alone(`${this.work.project}/`, go)
   }
   // MARK: an open Studio
 
-  private kept(key: string) { return join(this.work.store.folder, 'Sent', key) }
+  private kept(key: string) { return join(this.work.folder, 'Sent', key) }
   /** What goes out is kept, to see later what was changed in Studio since. The last forty of a file are enough. */
   private keep(key: string, was: Was, id = randomBytes(5).toString('hex')): string {
     const dir = this.kept(key), path = join(dir, `${id}.json`); mkdirSync(dir, { recursive: true }); writeFileSync(path + '.tmp', JSON.stringify(was)); renameSync(path + '.tmp', path)

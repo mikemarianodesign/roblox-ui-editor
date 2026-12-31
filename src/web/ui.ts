@@ -17,12 +17,13 @@ export function button(text: string, name: string, run: () => void): HTMLButtonE
 export const topmost = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)
 
 let toastTimer = 0
-export function toast(text: string, stay = false) {
+export function toast(text: string, stay = false, act?: [string, () => void]) {
   const t = $('toast'), home = topmost() ?? $('stage')
   if (t.parentElement !== home) home.append(t)
   t.textContent = text; t.hidden = false
+  if (act) t.append(button(act[0], '', () => { t.hidden = true; act[1]() }))
   clearTimeout(toastTimer)
-  if (!stay) toastTimer = window.setTimeout(() => { t.hidden = true }, 4000)
+  if (!stay) toastTimer = window.setTimeout(() => { t.hidden = true }, act ? 12_000 : 4000)
 }
 /**
  * What is still on its way (fonts, a video's first frames), shown on the canvas while it is. Only after a
