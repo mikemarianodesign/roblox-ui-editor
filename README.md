@@ -73,7 +73,7 @@ Elements are on the left, the canvas is in the middle, and properties are on the
 
 ![The Files page: two projects with previews of their files, and the files outside any project](docs/projects.jpg)
 
-Make a project for each game. It has its own files, its own images and its own Roblox place, and they all open at the same address. The button at the top left shows them all: drag a file onto a project to move it. Two games can be open in two browser tabs, with an agent at work in each. An agent only changes files of the project it works in.
+Make a project for each game. It has its own files, its own images and its own Roblox place, and they all open at the same address. **Files**, the first tab, shows them all: drag a file onto a project to move it, and choose a cover for each project. Open files get a tab each, from any project. Two games can also be open in two browser tabs, with an agent at work in each. An agent only changes files of the project it works in.
 
 ### Components, styles and tokens
 

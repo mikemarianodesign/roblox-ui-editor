@@ -193,7 +193,7 @@ export function connect() {
   s.onmessage = e => {
     const m = JSON.parse(e.data)
     if (m.type === 'files') onFiles()
-    else if (m.type === 'moved') renamed(m.moved)
+  else if (m.type === 'moved') { onOther(m); renamed(m.moved) }
     else if (m.type !== 'doc') onOther(m)
     // Not over what is being dragged here: that ends in an answer from the server anyway.
     else if (m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) {

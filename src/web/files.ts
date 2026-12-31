@@ -3,14 +3,17 @@
 
 import { leafOf, projectOf } from '../core/names.ts'
 import type { Doc } from '../core/edits.ts'
+import type { Picture } from '../core/images.ts'
 import { icon, iconButton } from './icons.ts'
 import { app, ask as api } from './state.ts'
-import { $, ago, ask, attempt, confirm, el, menu, putToastBack, toast } from './ui.ts'
+import { bring } from './images.ts'
+import { $, ago, ask, attempt, button, confirm, el, menu, putToastBack, toast, topmost } from './ui.ts'
 import { cover } from './view.ts'
 import { called } from './welcome.ts'
+import { draw as drawTabs } from './tabs.ts'
 
 interface File { name: string; project: string | null; changed: number; thumbnail: number | null }
-interface Project { name: string; files: number; changed: number | null; place: string | null; agents: string[] }
+interface Project { name: string; files: number; changed: number | null; place: string | null; agents: string[]; cover: { file: string } | { image: string; w: number; h: number } | null }
 
 const screen = $<HTMLDialogElement>('browser'), grid = $('filegrid'), find = $<HTMLInputElement>('findfile'), DRAG = 'application/x-rbxui-file'
 let files: File[] = [], projects: Project[] = []
@@ -25,15 +28,17 @@ export function startFiles(d: typeof does) {
   $('browse').onclick = () => showFiles(); $('closefiles').onclick = () => screen.close()
   $('newfile').onclick = () => does.newFile($('newfile')); $('newproject').onclick = () => attempt(async () => { const p = await newProject('Create'); if (p !== null) go(p) })
   // With no file there is nothing to go back to. A browser may close it all the same, at a second Escape.
-  screen.onclose = () => { putToastBack(screen); if (!app.name) showFiles(here) }
-  screen.oncancel = e => { if (e.target === screen && !app.name) e.preventDefault() }
+  screen.onclose = () => { putToastBack(screen); behind(false); if (!app.name) showFiles(here) }
+  // It is under the tabs, which go on working, so it is not a modal, and Escape is ours to do.
+  addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || !screen.open || !app.name || topmost() !== screen || document.querySelector('.menu')) return; if (document.activeElement === find && find.value) return; e.preventDefault(); screen.close() })
   find.oninput = draw
 }
+const behind = (off: boolean) => { for (const e of document.querySelectorAll<HTMLElement>('body > :is(header, aside, main, #grip, #phonetabs)')) e.inert = off }
 function go(to: string | null) { here = to; find.value = ''; draw(); $('browsetitle').focus() }
 async function newProject(yes: string): Promise<string | null> { const name = await ask('New project', '', yes); if (!name) return null; const r = await api<{ name: string }>('newproject', { name }); await refresh(); return r.name }
 
 export function showFiles(at: string | null = projectOf(app.name)) {
-  if (!screen.open) { find.value = ''; files = []; projects = []; here = at; grid.replaceChildren(); $('closefiles').hidden = !app.name; screen.showModal(); $('browsetitle').focus() }
+  if (!screen.open) { find.value = ''; files = []; projects = []; here = at; grid.replaceChildren(); $('closefiles').hidden = !app.name; screen.show(); behind(true); drawTabs(); $('browsetitle').focus() }
   void attempt(refresh)
 }
 let timer = 0
@@ -101,14 +106,37 @@ export async function removeFile(name: string) {
   if (await confirm(`Move “${leafOf(name)}” to Trash?`, `${f ? `Changed ${ago(f.changed)}. ` : ''}It goes in the Trash folder next to your files, so you can still get it back.`, 'Move to Trash')) await api('trash', { name })
 }
 
+/** An image as a cover. A wide one fills the card; an icon or a logo is shown whole. */
+const picture = (c: { image: string; w: number; h: number }) => el('img', { src: `/api/picture?id=${c.image}`, alt: '', draggable: false, className: c.w / c.h < 1.4 ? 'whole' : '' })
+
+/** Choose what a project is shown by: one of its files, one of its images, or its latest files again. */
+async function chooseCover(name: string) {
+  const [r] = await Promise.all([api<{ images: Picture[] }>(`images?project=${encodeURIComponent(name)}`), refresh()]), p = projects.find(p => p.name === name); if (!p) return
+  const d = el('dialog', { className: 'pictures covers' }), on = p.cover, file = el('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true })
+  const set = (what: { file?: string; image?: string }) => attempt(async () => { await api('cover', { name, ...what }); d.close(); await refresh() })
+  const one = (label: string, thumb: HTMLElement, now: boolean, what: { file?: string; image?: string }) => el('button', { type: 'button', className: now ? 'cover on' : 'cover', ariaPressed: String(now), onclick: () => void set(what) }, thumb, el('span', { textContent: label }))
+  const mine = files.filter(f => f.project === name), latest = mine.filter(f => f.thumbnail !== null).slice(0, 4)
+  file.onchange = () => { const f = file.files!; void attempt(async () => { const [i] = await bring(f, name); if (i) await set({ image: i.id }) }) }
+  d.append(el('h2', { textContent: `Cover for “${name}”` }),
+    el('div', { className: 'grid' },
+      one('Automatic', el('span', { className: 'fthumb folder' }, ...(latest.length ? latest.map(image) : [icon('folder_open')])), !on, {}),
+      ...mine.map(f => one(leafOf(f.name), el('span', { className: 'fthumb' }, f.thumbnail === null ? icon('screen') : image(f)), !!on && 'file' in on && on.file === f.name, { file: f.name })),
+      ...r.images.map(i => one(i.name, el('span', { className: 'fthumb' }, picture({ image: i.id, w: i.w, h: i.h })), !!on && 'image' in on && on.image === i.id, { image: i.id }))),
+    file, el('menu', {}, button('Add image…', 'add', () => file.click()), el('span', { className: 'grow' }), button('Cancel', '', () => d.close())))
+  d.onclose = () => { putToastBack(d); d.remove() }; document.body.append(d); d.showModal(); d.querySelector('.on')?.scrollIntoView({ block: 'nearest' })
+}
+
 function folder(p: Project): HTMLElement {
   // Up to four of what is in it, so a project is known by its work and not by an icon.
-  const inside = files.filter(f => f.project === p.name && f.thumbnail !== null).slice(0, 4), thumb = el('span', { className: 'fthumb folder' }, ...(inside.length ? inside.map(image) : [icon('folder_open')]))
+  // Or the one that was chosen for it.
+  const c_ = p.cover, inside = files.filter(f => f.project === p.name && f.thumbnail !== null && (!c_ || 'file' in c_ && c_.file === f.name)).slice(0, 4)
+  const thumb = el('span', { className: c_ ? 'fthumb' : 'fthumb folder' }, ...(c_ && 'image' in c_ ? [picture(c_)] : inside.length ? inside.map(image) : [icon('folder_open')]))
   if (p.agents.length) thumb.append(el('span', { className: 'fbadge agent', textContent: `${[...new Set(p.agents.map(called))].join(', ')} at work` }))
   const c = el('div', { className: 'fcard project' }, el('button', { className: 'open', type: 'button', onclick: () => go(p.name) }, thumb, el('b', { textContent: p.name }), el('small', { textContent: `${p.files} file${p.files === 1 ? '' : 's'}${p.changed ? `, changed ${ago(p.changed)}` : ''}` }))), more = iconButton('more_vert', `More for ${p.name}`)
   const options = () => menu(more, [
     ['folder_open', 'Open', () => go(p.name)],
     ['edit', 'Rename…', () => void attempt(async () => { const to = await ask('Rename project', p.name, 'Rename'); if (to && to !== p.name) { await api('renameproject', { name: p.name, to }); await refresh() } })],
+    ['image', 'Choose cover…', () => void attempt(() => chooseCover(p.name))],
     null,
     ['delete', 'Move to Trash', () => void attempt(async () => {
       if (!await confirm(`Move “${p.name}” to Trash?`, `${p.files ? `Its ${p.files === 1 ? 'file' : `${p.files} files`} and its images go with it. ` : ''}It goes in the Trash folder next to your files, so you can still get it back. What is on Roblox stays there.`, 'Move to Trash')) return
@@ -124,9 +152,10 @@ function make(f: File): HTMLElement {
   const go_ = el('a', { className: 'open', href: `/?file=${encodeURIComponent(f.name)}`, draggable: false, onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); open() } }, thumb, el('b', { textContent: leaf }), el('small', { textContent: `${f.project !== null && f.project !== here ? `${f.project}, ` : ''}changed ${ago(f.changed)}`.replace(/^c/, 'C') }))
   const more = iconButton('more_vert', `More for ${leaf}`), c = el('div', { className: f.name === app.name ? 'fcard current' : 'fcard' }, go_, more)
   const options = () => menu(more, [
-    ['folder_open', 'Open', open], ['zoom_out_map', 'Open in a new tab', () => window.open(go_.href, '_blank')],
+    ['folder_open', 'Open', open], ['zoom_out_map', 'Open in a new tab', () => window.open(go_.href, '_blank', 'noopener')],
     ['edit', 'Rename…', () => void attempt(async () => { const to = await ask('Rename file', leaf, 'Rename'); if (to && to !== leaf) { await api('rename', { name: f.name, to }); await refresh() } })],
     ['folder_open', 'Move to project…', () => void attempt(() => moveMenu(f.name, more))],
+    ...(f.project !== null ? [['image', 'Use as project cover', () => void attempt(async () => { await api('cover', { name: f.project, file: f.name }); await refresh(); toast(`${leaf} is now the cover of ${f.project}`) })] as [string, string, () => void]] : []),
     ['content_copy', 'Duplicate', () => void attempt(async () => { const r = await api<{ name: string }>('duplicate', { name: f.name }); await refresh(); toast(`Made ${leafOf(r.name)}`) })],
     null, ['delete', 'Move to Trash', () => void attempt(async () => { await removeFile(f.name); await refresh() }), true],
   ])

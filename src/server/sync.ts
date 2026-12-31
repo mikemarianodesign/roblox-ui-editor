@@ -1,6 +1,7 @@
 // Where each file goes on Roblox, and sending it there: into a place, or as packages. It is kept beside the files and not
 // in them, so a copy of a file does not write over what the first one made.
 
+import { about, keep } from './about.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -37,9 +38,8 @@ export class Sync {
   }
   private get path() { return join(this.work.folder, 'Sync.json') }
   // A project has one place, for all of its files. Each still keeps what it sent there, and a file in no project has a place of its own.
-  private get shared() { return join(this.work.folder, 'project.json') }
-  get home(): Place | undefined { if (this.work.project === null) return; try { const p = JSON.parse(readFileSync(this.shared, 'utf8')).place; return /^\d+$/.test(p?.place) && /^\d+$/.test(p.universe) ? { place: p.place, universe: p.universe, name: String(p.name) } : undefined } catch { return } }
-  private settle(p: Place | undefined) { writeFileSync(this.shared + '.tmp', JSON.stringify(p ? { place: { place: p.place, universe: p.universe, name: p.name } } : {}, null, 1)); renameSync(this.shared + '.tmp', this.shared) }
+  get home(): Place | undefined { if (this.work.project === null) return; const p = about(this.work.folder).place; return /^\d+$/.test(p?.place) && /^\d+$/.test(p.universe) ? { place: p.place, universe: p.universe, name: String(p.name) } : undefined }
+  private settle(p: Place | undefined) { keep(this.work.folder, { place: p && { place: p.place, universe: p.universe, name: p.name } }) }
   /** Where a file goes, with what it sent there. */
   private goes(name: string): Link['place'] { const own = this.all[leafOf(name)]?.place; if (this.work.project === null) return own; const p = this.home; return !p ? undefined : own?.place === p.place ? Object.assign(own, p) : { ...p, rev: 0 } }
   /** What a file sent, to take along to another project. */

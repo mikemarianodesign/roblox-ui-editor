@@ -35,7 +35,7 @@ async function library_(project: string | null) { const { work, library } = proj
 /** The Files page: projects, files, whether each has its small picture, and which agents are where. */
 function browse() {
   const files = store.list(), busy = desk.busy()
-  return { folder: store.folder, files: files.map(f => ({ ...f, thumbnail: small.get(f.name)?.changed === f.changed ? f.changed : null })), projects: store.projects().map(name => { const mine = files.filter(f => f.project === name); return { name, files: mine.length, changed: mine[0]?.changed ?? null, place: projects.get(name).sync.home?.name ?? null, agents: busy.filter(b => b.project === name).map(b => b.name) } }) }
+  return { folder: store.folder, files: files.map(f => ({ ...f, thumbnail: small.get(f.name)?.changed === f.changed ? f.changed : null })), projects: store.projects().map(name => { const mine = files.filter(f => f.project === name); return { name, files: mine.length, changed: mine[0]?.changed ?? null, place: projects.get(name).sync.home?.name ?? null, cover: projects.cover(name), agents: busy.filter(b => b.project === name).map(b => b.name) } }) }
 }
 
 const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf' }
@@ -80,6 +80,7 @@ const does: Record<string, (b: any) => unknown> = {
   create: b => store.create(b.name, b.doc), example: b => example(String(b.name), store, at(b).library, at(b).project), duplicate: b => store.duplicate(b.name), rename: b => projects.rename(b.name, String(b.to)), trash: b => { projects.trash(b.name); return {} },
   move: b => projects.move(b.name, typeof b.to === 'string' ? b.to : null),
   newproject: b => ({ name: store.newProject(String(b.name)) }), renameproject: b => ({ name: projects.renameProject(b.name, String(b.to)) }), trashproject: b => { projects.trashProject(b.name); return {} },
+  cover: b => { projects.setCover(String(b.name), b); page.tell({ type: 'files' }); return {} },
   thumbnail: b => { const f = store.list().find(f => f.name === b.name); if (!f) throw new Error('There is no such file'); if (small.size > 500) small.clear(); small.set(f.name, { changed: Number(b.changed), jpeg: Buffer.from(String(b.data ?? ''), 'base64') }); return {} },
   showing: b => { store.read(b.name); page.shows(String(b.tab ?? ''), b.name, ['followed', 'again'].includes(b.how) ? b.how : 'chose'); return {} }, answer: b => page.answer(b),
   settings: async b => { settings.set(b); return choices(true) },

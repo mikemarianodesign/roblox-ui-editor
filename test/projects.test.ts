@@ -59,6 +59,14 @@ test('agents stay in their projects', { timeout: 60_000 }, async t => {
   assert.equal((await post('syncto', { name: 'Station/HUD', place: '123' })).place.name, 'Hat Game'); const st = await get('sync?name=Station/Map'); assert.equal(st.place.place, '123'); assert.equal(st.project, 'Station'); assert.equal((await get('sync?name=Hat%20Game/HUD')).place, null)
   assert.ok('done' in await post('syncplace', { name: 'Station/Map' })); assert.equal((await get('sync?name=Station/Map')).place.same, true); assert.equal((await get('sync?name=Station/HUD')).place.same, false)
 
+  // A cover: a file or an image of the project. It follows a rename, and neither it nor the place takes the other away.
+  const cover = async () => (await get('browse')).projects.find((x: any) => x.name === 'Station').cover, badge = ref.slice(8)
+  assert.equal(await cover(), null); await post('cover', { name: 'Station', image: badge }); assert.deepEqual(await cover(), { image: badge, w: S, h: S }); await post('cover', { name: 'Station', file: 'Station/Map' }); await post('rename', { name: 'Station/Map', to: 'Chart' }); assert.deepEqual(await cover(), { file: 'Station/Chart' })
+  assert.equal((await get('sync?name=Station/HUD')).place.place, '123'); await post('syncto', { name: 'Station/HUD', place: '123' }); assert.deepEqual(await cover(), { file: 'Station/Chart' })
+  for (const bad of [{ file: 'Hat Game/HUD' }, { file: 'Station/Nope' }, { image: 'aaaaaaaaaaaa' }]) await assert.rejects(post('cover', { name: 'Station', ...bad })); assert.deepEqual(await cover(), { file: 'Station/Chart' })
+  await post('duplicate', { name: 'Station/Chart' }); const extra = (await get('browse')).files.map((f: any) => f.name).find((n: string) => /^Station\/Chart ./.test(n)); await post('cover', { name: 'Station', file: extra }); await post('trash', { name: extra }); assert.equal(await cover(), null); await post('cover', { name: 'Station', file: 'Station/Chart' }); await post('cover', { name: 'Station' }); assert.equal(await cover(), null)
+  await post('rename', { name: 'Station/Chart', to: 'Map' })
+
   // Another name for the project, with an agent in it.
   await post('renameproject', { name: 'Station', to: 'Deep Station' }); assert.match(await one('apply_edits', label('After')), /Deep Station\/HUD/); assert.match(await one('list_images'), /Badge/); assert.equal((await get('sync?name=Deep%20Station/Map')).place.same, true); assert.ok(!existsSync(join(files, 'Station')))
   for (const bad of ['Images', '../x', 'a/b', '.x', 'deep station', '']) await assert.rejects(post('newproject', { name: bad })); await assert.rejects(post('edit', { name: '../files/HUD', edits: [] })); await assert.rejects(post('create', { name: 'Nowhere/HUD' }), /no project/); await assert.rejects(post('undo', { name: 'deep station/HUD' }), /no file|no project/i)
@@ -66,6 +74,6 @@ test('agents stay in their projects', { timeout: 60_000 }, async t => {
   // After a restart it is not guessed where an agent was.
   await halt(); p = await boot(); await assert.rejects(one('apply_edits', label('Lost')), /restarted.*Nothing was changed/); await one('open_file', { file: 'Deep Station/HUD' }); assert.match(await one('apply_edits', label('Found')), /Deep Station\/HUD/)
 
-  await post('trashproject', { name: 'Hat Game' }); assert.deepEqual(readdirSync(join(files, 'Trash')).sort(), ['Hat Game', 'Third']); assert.ok(existsSync(join(files, 'Trash', 'Hat Game', 'Images', 'images.json'))); await assert.rejects(two('open_file', { file: 'Hat Game/HUD' }), /no file/)
+  await post('trashproject', { name: 'Hat Game' }); assert.deepEqual(readdirSync(join(files, 'Trash')).sort(), ['Chart copy.rbxui.json', 'Hat Game', 'Third']); assert.ok(existsSync(join(files, 'Trash', 'Hat Game', 'Images', 'images.json'))); await assert.rejects(two('open_file', { file: 'Hat Game/HUD' }), /no file/)
   assert.deepEqual((await get('browse')).projects.map((x: any) => [x.name, x.files, x.place]), [['Deep Station', 2, 'Hat Game']]); assert.ok(!readFileSync(join(files, 'Deep Station', 'project.json'), 'utf8').includes('kkk'))
 })

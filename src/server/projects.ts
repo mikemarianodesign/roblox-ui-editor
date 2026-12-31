@@ -3,7 +3,8 @@
 import { join } from 'node:path'
 import type { Picture } from '../core/images.ts'
 import { used } from '../core/images.ts'
-import { projectOf } from '../core/names.ts'
+import { joined, leafOf, projectOf } from '../core/names.ts'
+import { about, keep } from './about.ts'
 import { Library } from './library.ts'
 import type { Settings } from './settings.ts'
 import type { Snapshot, Store } from './store.ts'
@@ -12,6 +13,9 @@ import { Helper } from './studio.ts'
 import { Work } from './work.ts'
 
 export interface Space { project: string | null; library: Library; work: Work; sync: Sync }
+
+/** What a project is shown by on the Files page: one of its files, or one of its images. */
+export type Cover = { file: string } | { image: string; w: number; h: number }
 
 export class Projects {
   readonly store: Store; readonly settings: Settings
@@ -37,12 +41,28 @@ export class Projects {
   /** Gives a project the images it lacks. Those that are nowhere are left out. */
   bring(ids: string[], to: Library) { for (const id of ids) if (!to.has(id)) try { const { p, from } = this.picture(id); to.adopt(p, from.read(id)) } catch { /* it was missing before too */ } }
 
-  rename(name: string, to: string): Snapshot { const s = this.store.rename(name, to); this.of(name).sync.renamed(name, s.name); return s }
-  trash(name: string) { this.store.trash(name); this.of(name).sync.gone(name) }
+  /** The one that was chosen, while it is there. Without one, the project is shown by its latest files. */
+  cover(project: string): Cover | null {
+    const c = about(this.store.folderOf(project)).cover, { library } = this.get(project)
+    if (typeof c?.file === 'string') { const file = joined(project, c.file); return this.store.has(file) ? { file } : null }
+    if (typeof c?.image === 'string' && library.has(c.image)) { const { w, h } = library.get(c.image); return { image: c.image, w, h } }
+    return null
+  }
+  setCover(project: string, c: { file?: unknown; image?: unknown }) {
+    this.store.known(project); let cover: object | undefined
+    if (typeof c.file === 'string') { if (projectOf(c.file) !== project || !this.store.has(c.file)) throw new Error(`There is no file called ${c.file} in ${project}`); cover = { file: leafOf(c.file) } }
+    else if (typeof c.image === 'string') { if (!this.get(project).library.has(c.image)) throw new Error(`There is no image ${c.image} in ${project}`); cover = { image: c.image } }
+    keep(this.store.folderOf(project), { cover })
+  }
+  /** A cover goes along with its file's new name. Once the file is gone, a new one of that name is another file. */
+  private covered(name: string, now?: string) { const project = projectOf(name); if (project === null) return; const dir = this.store.folderOf(project); if (about(dir).cover?.file === leafOf(name)) keep(dir, { cover: now && { file: leafOf(now) } }) }
+
+  rename(name: string, to: string): Snapshot { const s = this.store.rename(name, to); this.of(name).sync.renamed(name, s.name); this.covered(name, s.name); return s }
+  trash(name: string) { this.store.trash(name); this.covered(name); this.of(name).sync.gone(name) }
   move(name: string, project: string | null): Snapshot {
     if (project === projectOf(name)) return this.store.read(name)
     const from = this.of(name), to = this.get(project); if (from.sync.busy(name)) throw new Error('This file is syncing. Move it when that is done.'); this.bring(used(this.store.read(name).doc), to.library)
-    const sent = from.sync.take(name), s = this.store.move(name, project); to.sync.give(s.name, sent); from.sync.gone(name); return s
+    const sent = from.sync.take(name), s = this.store.move(name, project); to.sync.give(s.name, sent); from.sync.gone(name); this.covered(name); return s
   }
   renameProject(name: string, to: string): string {
     this.still(name); const had = this.all.get(name), now = this.store.renameProject(name, to)

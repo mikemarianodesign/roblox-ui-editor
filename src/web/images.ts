@@ -20,13 +20,14 @@ const src = (p: Picture) => `/api/picture?id=${p.id}`
 /** An agent asks for its own project, which may not be the one that is open here. */
 export async function approveOf(ids: string[], project: string | null, drop: AbortSignal) { const r = await ask(project === null ? 'images' : `images?project=${encodeURIComponent(project)}`); owner = r.owner; return approve(ids, `Your agent wants to upload to Roblox${project === null ? '' : `, for ${project}`}`, drop, r.images) }
 
-export async function bring(files: Iterable<File>): Promise<Picture[]> {
+/** Into the open file's project, or another. */
+export async function bring(files: Iterable<File>, project = projectOf(app.name)): Promise<Picture[]> {
   const out: Picture[] = []
   for (const f of files) {
     if (!/^image\//.test(f.type)) continue
     if (f.size > 20e6) { toast(`${f.name} is over 20 MB, which is the most Roblox takes`); continue }
     const data = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(',')[1] ?? ''); r.onerror = () => no(new Error(`${f.name} could not be read`)); r.readAsDataURL(f) })
-    await attempt(async () => { out.push(await ask<Picture>('import', { name: f.name.replace(/\.\w+$/, ''), data })) })
+    await attempt(async () => { out.push(await ask<Picture>('import', { name: f.name.replace(/\.\w+$/, ''), data, project })) })
   }
   await loadImages(); return out
 }
