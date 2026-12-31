@@ -156,6 +156,12 @@ Results, Dec 30 2026, with a key that has only assets read and write:
   - A save can go through and still end in "unknown exception". Sync then looks in the place for the version it sent.
   - About five scripts a minute.
 
+## Where things go
+
+The guide's `layout` topic tells agents where a HUD, the top bar, menus and windows go, with sizes. `get_screenshot` checks part of it: counters and bars under the thumbstick or jump button, what sticks out of a ScreenGui for the top bar, and small things that could go in an empty one. Tried on Dec 30 2026 with two fresh agents before and two after, asked for the same HUD: before, none used the top bar; after, both did, and one fixed an overflow the check found.
+
+Measured in a playtest: a ScreenGui with ScreenInsets TopbarSafeInsets is `GuiService.TopbarInset`, 164 px from the left and 58 high, and a StyleQuery in it goes by its own size, not by the screen's.
+
 ## Touch and gamepad, as measured
 
 In playtests in Studio, Dec 30 2026. `src/core/input.ts` has the numbers.

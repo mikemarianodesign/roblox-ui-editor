@@ -7,7 +7,7 @@ import { Player, shows } from '../core/live.ts'
 import { get, isButton, isGui, isImage, isText, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { inputOf, overControls, popups, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
-import { review, scrolls } from '../core/review.ts'
+import { review, scrolls, topbar } from '../core/review.ts'
 import type { Device } from '../core/devices.ts'
 import { draw, type Images } from '../render/draw.ts'
 import { fontsOf } from '../core/rich.ts'
@@ -584,7 +584,7 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
   if (guides) safe(x, z, v)
   const chosen_ = pad.at && held === 'Gamepad' ? seen.get(pad.at) : undefined; if (chosen_) ring(x, chosen_)
   const all = review(roots, { kind: d.kind, ...v, ...(component ? { input: undefined } : {}) }, v => { const i = images.get(v) as HTMLImageElement | undefined; return i && { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } }), within = element ? new Set((function ids(b: Box): string[] { return [b.node.id!, ...b.children.flatMap(ids)] })(seen.get(element)!.box)) : null
-  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}${roots.length ? `, a ScreenGui has ${[...new Set(roots.map(r => { const q = screenArea(get<string>(r.node, 'ScreenInsets'), v.w, v.h, v.insets); return `${Math.round(q.w)} × ${Math.round(q.h)}` }))].join(' or ')}` : ''}`, more: scrolls(element ? [seen.get(element)!.box] : roots) }
+  return { png: c.toDataURL('image/png').split(',')[1]!, problems: within ? all.filter(p => within.has(/#([\w/~-]+):/.exec(p)?.[1] ?? '')) : all, note: element ? `${Math.round(a.w - 24)} × ${Math.round(a.h - 24)} px on a screen of ${v.w} × ${v.h}` : `${v.w} × ${v.h}${roots.length ? `, a ScreenGui has ${[...new Set(roots.map(r => { const q = screenArea(get<string>(r.node, 'ScreenInsets'), v.w, v.h, v.insets); return `${Math.round(q.w)} × ${Math.round(q.h)}` }))].join(' or ')}` : ''}`, more: scrolls(element ? [seen.get(element)!.box] : roots), tip: element ? null : topbar(roots, { kind: d.kind, ...v }) }
 }
 
 watch(paint)

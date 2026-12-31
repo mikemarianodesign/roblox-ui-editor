@@ -4,7 +4,7 @@
 import type { Device } from './devices.ts'
 import { screenArea, type Area, type Box, type Insets } from './layout.ts'
 import { all } from './live.ts'
-import { get, isButton, type Node } from './model.ts'
+import { get, isButton, isImage, isText, type Node } from './model.ts'
 
 export const INPUTS = ['KeyboardAndMouse', 'Gamepad', 'Touch'] as const
 export type Input = typeof INPUTS[number]
@@ -92,8 +92,17 @@ export class Selection {
 export function reveal(list: Box, s: Area): [number, number] {
   const by = (a: number, z: number, b: number, y: number) => b < a ? b - a : b + y > a + z ? Math.min(b + y - a - z, b - a) : 0; return [by(list.x, list.w, s.x, s.w), by(list.y, list.h, s.y, s.h)]
 }
+/** What a player sees as things: a panel, a bar, an icon, some words. Not what is in one, nor the empty frames around them. `words` is where a text's letters are. */
+export function things(root: Box, clip: Area, words: (b: Box) => Area = b => b): { b: Box; a: Area }[] {
+  const out: { b: Box; a: Area }[] = [], walk = (b: Box, clip: Area) => {
+    const n = b.node, solid = n.class !== 'ScreenGui' && (get<number>(n, 'BackgroundTransparency') < 0.95 || isButton(n) || isImage(n) && !!get(n, 'Image')), said = isText(n) && !!b.text?.lines.some(l => l.text.trim())
+    const a = cross(solid ? b : said ? words(b) : b, clip); if ((solid || said) && a.w >= 1 && a.h >= 1) return void out.push({ b, a })
+    const c = n.class !== 'ScreenGui' && get(n, 'ClipsDescendants') ? cross(b, clip) : clip; b.children.forEach(x => walk(x, c))
+  }
+  walk(root, clip); return out
+}
 /** For the check: what a finger or a gamepad gets wrong with this screen. */
-export function trouble(roots: Box[], v: { w: number; h: number; insets: Insets }, input: Input): string[] {
+export function trouble(roots: Box[], v: { w: number; h: number; insets: Insets }, input: Input, words?: (b: Box) => Area): string[] {
   const out: string[] = [], name = (b: Box) => `${b.node.name ?? b.node.class} #${b.node.id}`
   const buttons: { b: Box; a: Area }[] = [], walk = (b: Box, clip: Area, list: boolean) => { const a = cross(b, clip); if (isButton(b.node) && !list && get(b.node, 'Interactable') !== false && a.w >= 1 && a.h >= 1) buttons.push({ b, a }); const c = b.node.class !== 'ScreenGui' && get(b.node, 'ClipsDescendants') ? a : clip; b.children.forEach(x => walk(x, c, list || b.node.class === 'ScrollingFrame')) }
   if (input === 'Touch') {
@@ -101,6 +110,8 @@ export function trouble(roots: Box[], v: { w: number; h: number; insets: Insets 
     // With a window over them, or one that fills the screen, no one is moving about.
     const covered = (a: Area) => { const hides = (b: Box): boolean => b.node.class !== 'ScreenGui' && get<number>(b.node, 'BackgroundTransparency') < 0.95 && cross(b, a).w >= a.w - 1 && cross(b, a).h >= a.h - 1 || b.children.some(hides); return top.some(hides) }
     for (const r of roots) walk(r, { x: 0, y: 0, w: v.w, h: v.h }, false)
+    // What is only looked at is no better there, unless a window brings it over them.
+    for (const r of roots) if (!overControls(r.node)) for (const t of things(r, { x: 0, y: 0, w: v.w, h: v.h }, words)) if (!buttons.some(x => x.b === t.b)) buttons.push(t)
     for (const { b, a } of buttons) {
       if (a.w > v.w * 0.7 && a.h > v.h * 0.7) continue
       const j = cross(a, c.jump), s = cross(a, c.ring); if (j.w > 4 && j.h > 4 && !covered(c.jump)) out.push(`${name(b)}: it is where the jump button is on a touch screen`)

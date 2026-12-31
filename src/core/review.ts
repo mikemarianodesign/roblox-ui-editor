@@ -1,9 +1,9 @@
 // What would go wrong with a screen on a device, from where everything landed.
 
-import { painted, TOPBAR, type Area, type Box } from './layout.ts'
+import { painted, screenArea, TOPBAR, type Area, type Box } from './layout.ts'
 import type { Device } from './devices.ts'
 import type { Insets } from './layout.ts'
-import { trouble, type Input } from './input.ts'
+import { overControls, things, trouble, type Input } from './input.ts'
 import { malformed } from './rich.ts'
 import { get, isImage, isText, prop } from './model.ts'
 
@@ -61,13 +61,21 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
     for (const c of painted(b)) walk(c, next, scrolled || n.class === 'ScrollingFrame', turned)
   }
   for (const r of roots) walk(r, { x: 0, y: 0, w: d.w, h: d.h }, false, false)
-  if (d.input) out.push(...trouble(roots, d, d.input))
+  // A ScreenGui for the top bar is only as high as that, and nothing stops what is in it from sticking out.
+  for (const r of roots) if (get(r.node, 'ScreenInsets') === 'TopbarSafeInsets') for (const { b, a } of things(r, { x: 0, y: 0, w: d.w, h: d.h }, area)) if (!inside(a, r)) say(b, `it sticks out of the top bar, which has ${Math.round(r.w)} × ${Math.round(r.h)} here: ${sides(a, r)}`)
+  if (d.input) out.push(...trouble(roots, d, d.input, area))
   return out
 }
 /** Not wrong, but easy to miss: what a list has further down. */
 export function scrolls(roots: Box[]): string[] {
   const walk = (b: Box): string[] => { const c = b.canvas, more = c ? ([[c.h - b.h - c.y, 'below'], [c.w - b.w - c.x, 'to the right']] as const).filter(([n]) => n > 1).map(([n, at]) => `${Math.round(n)} px ${at}`) : []; return [...(more.length ? [`${b.node.name ?? b.node.class} #${b.node.id}: ${more.join(' and ')}`] : []), ...b.children.flatMap(walk)] }
   return roots.flatMap(walk)
+}
+/** Small things right under a top bar with nothing in it, on a phone held sideways, where height is short. */
+export function topbar(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: number; insets: Insets }): string | null {
+  if (d.kind !== 'Phone' || d.h > d.w || roots.some(r => overControls(r.node)) || roots.some(r => get(r.node, 'ScreenInsets') === 'TopbarSafeInsets' && r.children.length)) return null
+  const free = screenArea('TopbarSafeInsets', d.w, d.h, d.insets), small = roots.flatMap(r => things(r, { x: 0, y: 0, w: d.w, h: d.h }, area)).filter(({ a }) => a.h <= 48 && a.w <= free.w * 0.4 && a.y >= free.y + free.h - 1 && a.y < free.y + free.h + 24)
+  return small.length ? `The top bar is free here, ${Math.round(free.w)} × ${free.h} beside Roblox's buttons. ${small.slice(0, 5).map(({ b }) => `${b.node.name ?? b.node.class} #${b.node.id}`).join(', ')} could go in it, in a ScreenGui with ScreenInsets TopbarSafeInsets (see guide, layout).` : null
 }
 /** The same thing said of many, said once. */
 export function grouped(problems: string[]): string[] {

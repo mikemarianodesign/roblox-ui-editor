@@ -10,6 +10,9 @@ import { layoutScreen, type Box } from '../src/core/layout.ts'
 import { get, type Node } from '../src/core/model.ts'
 import { resolve, type View } from '../src/core/resolve.ts'
 import { packed } from '../src/core/sheet.ts'
+import { GUIDE } from '../src/server/instructions.ts'
+import { DEVICES } from '../src/core/devices.ts'
+import { review, topbar } from '../src/core/review.ts'
 
 const none = { left: 0, top: 0, right: 0, bottom: 0 }, V: View = { w: 750, h: 400, insets: none }, measure = () => ({ width: 10, ascent: 8, descent: 2 }) as never
 const at = (cls: string, id: string, x: number, y: number, w: number, h: number, more: Partial<Node> = {}): Node => ({ class: cls, id, name: id, ...more, props: { Position: [0, x, 0, y], Size: [0, w, 0, h], ...(cls.startsWith('Text') ? { Text: '' } : {}), ...more.props } })
@@ -63,4 +66,22 @@ test('what is behind an open popup is not missed', () => {
 test('the script of a popup is told that it is one', () => {
   const d = parse({ version: 1, screens: [gui('Hud', [at('TextButton', 'Shop', 0, 0, 50, 50, { interaction: { does: 'Open', target: 'Win' } }), at('Frame', 'Win', 0, 0, 50, 50, { props: { Visible: false }, children: [at('TextButton', 'X', 0, 0, 20, 20, { interaction: { does: 'Close', target: 'Win' } })] })])] })
   assert.match(toLuau(d), /popup = true, closes = true/)
+})
+
+const phone = DEVICES.find(d => d.id === 'iphone_16_pro')!, held = { kind: phone.kind, w: phone.w, h: phone.h, insets: phone.land, input: 'Touch' as const }
+const on = (...n: Node[]) => n.map(s => layoutScreen(s, held.w, held.h, held.insets, measure)), look = (...n: Node[]) => review(on(...n), held, () => ({ w: 100, h: 100 }))
+test('counters and bars do not belong under the thumbs either', () => {
+  const hud = (y: number, props = {}) => gui('Hud', [at('Frame', 'Coins', 20, y, 100, 40, { children: [at('TextLabel', 'N', 0, 0, 100, 40, { props: { Text: '120' } })] })], { ScreenInsets: 'CoreUISafeInsets', ...props })
+  assert.match(look(hud(280)).join('|'), /^Coins #Coins: it is where the thumbstick is/); assert.deepEqual(look(hud(100)), [])
+  assert.deepEqual(look(hud(280, { DisplayOrder: 10 })), [], 'a window may lie over them')
+  assert.deepEqual(look(gui('Hud', [at('Frame', 'Group', 0, 200, 300, 144, { props: { BackgroundTransparency: 1 } })], { ScreenInsets: 'CoreUISafeInsets' })), [], 'an empty frame is not seen')
+})
+test('the top bar: what sticks out of it, and what could go in it', () => {
+  const top = (h: number) => gui('Top', [at('Frame', 'Pill', 10, 7, 120, h)], { ScreenInsets: 'TopbarSafeInsets' }), hud = gui('Hud', [at('Frame', 'Coins', 600, 8, 120, 40), at('Frame', 'Quest', 520, 60, 200, 90)], { ScreenInsets: 'CoreUISafeInsets' })
+  assert.deepEqual(look(top(44)), []); assert.match(look(top(80)).join('|'), /^Pill #Pill: it sticks out of the top bar, which has 586 × 58 here/)
+  assert.match(topbar(on(hud), held)!, /free here, 586 × 58 .* Coins #Coins could go/); assert.equal(topbar(on(top(44), hud), held), null); assert.equal(topbar(on(hud), { ...held, kind: 'Computer' }), null)
+})
+test('the top bar the guide shows can be used as it is', () => {
+  const said = /ScreenGui of its own: (\{"op".*?\}\]\}\]\}\})\. /.exec(GUIDE.layout)![1]!, d = edits(parse({ version: 1, screens: [] }), [JSON.parse(said), { op: 'add', in: 'Row', node: { class: 'Frame', name: 'Coins', props: { Size: [0, 110, 0, 40] } } }]).doc
+  const b = layoutScreen(resolve(d, held)[0]!, held.w, held.h, held.insets, measure).children[0]!.children[0]!; assert.deepEqual([b.x, b.y, b.w, b.h], [62 + 750 - 12 - 110, 9, 110, 40])
 })
