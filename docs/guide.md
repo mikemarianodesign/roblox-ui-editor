@@ -44,6 +44,16 @@ A sync makes the screen anew, so properties changed in Studio go back to what th
 
 The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. All files of a project go to the same place, kept in its `project.json`; a file outside any project has a place of its own. The rest is kept in `Sync.json` next to your files, so a duplicate starts with no packages.
 
+### What comes back from Studio
+
+Changes made by hand in an open place come back when you ask for them, not by themselves. Send the file there once, so there is something to compare with. After that, **Sync** lists each change with its old and new value; check the ones you want and press *Bring in*. Agents do the same with the `studio_changes` tool.
+
+- **Comes back:** properties, names, moves to another parent, added and deleted elements, styles, tokens, transitions, and the sizes and input of a query.
+- **Does not:** edits to the generated `Interactions` script (put your own code in another script, which stays when you send again), the selector of a style rule, deleted style rules and tokens, and elements added, renamed, moved or deleted inside an instance of a component. Change the component in the editor instead.
+- **Changed on both sides:** the list says so when the same property was also changed in the editor, because bringing it in replaces that.
+
+This needs the place open in Studio on the same computer. Saving by place ID only goes one way, to Roblox.
+
 If no open place is found, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
 
 ## Agents

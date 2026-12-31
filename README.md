@@ -235,7 +235,7 @@ Open your place in Studio, then press **Sync** > **Send to Studio**. The screens
 
 Your own images, and those of the examples, have to be on Roblox first. With an [API key](#your-files-and-keys) the editor uploads them after asking. Without one, you can send everything else and leave them empty. In an example, delete `ExampleBackground` before you send it: it only stands in for your game.
 
-Changed something in Studio? **Sync** lists it, and brings in what you check.
+Changed something in Studio? **Sync** lists it, and brings in what you check: properties, names, moved, added and deleted elements, styles and tokens. It happens when you ask, not by itself. [What comes back, and what does not](docs/guide.md#what-comes-back-from-studio)
 
 You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
