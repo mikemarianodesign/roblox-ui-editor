@@ -54,7 +54,9 @@ test('it exports as itself, with a script only for what goes off', () => {
   const steady = edits(shop(), [{ op: 'set', id: 'Buy', interaction: null }, { op: 'set', id: 'Claim', interaction: null }, { op: 'particles', in: 'Buy', preset: 'Sparkles' }], undefined, () => 'rbxassetid://5').doc, xml = toRbxmx(steady)
   assert.match(xml, /class="ParticleEmitter2D"/); assert.match(xml, /<NumberRange name="Lifetime">0.7 1.3 ?<\/NumberRange>/); assert.match(xml, /<Content name="TextureContent"><uri>rbxassetid:\/\/5<\/uri>/); assert.doesNotMatch(xml, /BURSTS/)
   const luau = toLuau(steady); assert.match(luau, /NumberRange.new\(0.7, ?1.3\)/); assert.match(luau, /Content.fromUri\("rbxassetid:\/\/5"\)/)
-  assert.match(toRbxmx(edits(shop(), [{ op: 'set', id: 'Buy', interaction: null }, { op: 'set', id: 'Claim', interaction: null }, { op: 'particles', in: 'Buy', preset: 'Coins' }], undefined, () => 'rbxassetid://5').doc), /BURSTS\b[^\n]*(\n[^\n]*){0,3}count ?= ?16/)
+  const going = toRbxmx(edits(shop(), [{ op: 'set', id: 'Buy', interaction: null }, { op: 'set', id: 'Claim', interaction: null }, { op: 'particles', in: 'Buy', preset: 'Coins' }], undefined, () => 'rbxassetid://5').doc); assert.match(going, /BURSTS\b[^\n]*(\n[^\n]*){0,3}count ?= ?16/)
+  // Before anything goes off: one that is over in a second does not wait for its picture.
+  assert.match(going, /for _, info in BURSTS do\s+local emitter = find\(gui, info\.at\)[^]*?ContentProvider\.PreloadAsync/)
 })
 test('its picture is one of the images of the file', () => {
   const { doc } = edits(shop(), [{ op: 'particles', in: 'Buy', preset: 'Coins' }], undefined, () => PIC)

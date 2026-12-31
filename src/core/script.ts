@@ -79,6 +79,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ContentProvider = game:GetService("ContentProvider")
 
 -- On the popups that are open, in every ScreenGui; the attribute OpenedAt says which one is in front.
 local OPEN_POPUP = "OpenPopup"
@@ -858,6 +859,16 @@ local function run(gui)
 	end
 	for _, info in BURSTS do
 		task.spawn(burst, info)
+	end
+	-- Their pictures are loaded now: a burst is over in a second, and without its picture nothing of it shows.
+	local loading = {}
+	for _, info in BURSTS do
+		local emitter = find(gui, info.at)
+		local uri = emitter and emitter.TextureContent.Uri
+		if uri and not loading[uri] then
+			loading[uri] = true
+			task.spawn(pcall, ContentProvider.PreloadAsync, ContentProvider, { uri })
+		end
 	end
 end
 `

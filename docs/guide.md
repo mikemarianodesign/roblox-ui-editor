@@ -106,6 +106,10 @@ A burst from your own script:
     task.wait(0.1)              -- 200 a second for 0.1 seconds: 20 particles
     emitter.Enabled = false
 
+The exported script loads the pictures of all bursts when the game starts, without waiting for them. A burst is over in about a second, so one whose picture is still on its way is not seen. If something goes off as soon as a player joins, wait for it on your loading screen:
+
+    game:GetService("ContentProvider"):PreloadAsync({ emitter.TextureContent.Uri })
+
 `emitter:Emit(20)` is meant for this, but it put nothing out in Studio 0.751 (tried Dec 31 2026), so the exported script does the above as well. An emitter gives at most about 400 a second.
 
 The effects are in `src/core/effects.ts`, and `scripts/effects` has the scripts that made their textures. A phone draws at most about 160 particles for one of them.
