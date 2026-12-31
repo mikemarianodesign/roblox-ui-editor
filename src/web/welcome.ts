@@ -56,7 +56,7 @@ export function agents() {
     if (!s.agents) return body.replaceChildren(el('p', { textContent: 'Agents are turned off.' }), button('Let agents see and edit my files', '', () => attempt(async () => { await ask('settings', { agents: true }); show(await about()) })))
     const on = light(s); relight = s => { on.replaceChildren(...light(s).childNodes); on.className = 'light on' }
     body.replaceChildren(on, el('section', {}, el('h3', { textContent: '1. Add this editor to your agent' }), ...agentRows()),
-      el('section', {}, el('h3', { textContent: '2. Start a new session and try this' }), copyRow('', app.name ? `In Roblox UI Editor, open “${app.name}” and add a Pets button that opens a window with six pet cards. Match the colors that are there, and check it on a phone and on a computer.` : 'In Roblox UI Editor, make a new file with a Pets button that opens a window with six pet cards. Check it on a phone and on a computer.'),
+      el('section', {}, el('h3', { textContent: '2. Start a new session and try this' }), copyRow('', app.name && app.doc.screens.some(s => s.children?.length) ? `In Roblox UI Editor, open “${app.name}” and add a Shop button that opens a window with six things to buy. Match the colors that are there, and check it on a phone and on a computer.` : 'In Roblox UI Editor, make a new file with a Pets button that opens a window with six pet cards. Check it on a phone and on a computer.'),
         el('p', { className: 'note', textContent: 'Keep this tab open: you see each change as it is made, and Undo takes it back. The ChatGPT website can’t reach tools on your computer; Codex can.' })))
   }
   d.append(el('h2', { textContent: 'Connect your agent' }), body, el('menu', {}, button('Done', '', () => d.close())))

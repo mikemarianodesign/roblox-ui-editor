@@ -10,6 +10,7 @@ export type Step = keyof typeof STEPS
 const done = new Set(saved('steps', '').split(' ').filter(Boolean)), card = el('div', { id: 'steps', hidden: true })
 let run: Record<Step, () => void>
 
+export const stepping = () => !card.hidden
 export function tick(s: Step) { if (done.has(s)) return; done.add(s); keep('steps', [...done].join(' ')); draw() }
 export function showSteps(on: boolean) { keep('showsteps', on ? '1' : ''); draw() }
 function draw() {

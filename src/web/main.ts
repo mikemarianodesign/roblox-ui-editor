@@ -19,7 +19,7 @@ import { loadFonts } from './inspector.ts'
 import { approveOf, assetOf, bring, IMAGE, images, library, loadImages, put, ready as onRoblox, takes } from './images.ts'
 import { setHelp, settings } from './settings.ts'
 import { approveSync, sync } from './sync.ts'
-import { beginSteps, showSteps, tick } from './steps.ts'
+import { beginSteps, showSteps, stepping, tick } from './steps.ts'
 import { about, agentHere, agents, called, welcome } from './welcome.ts'
 import { resolved } from '../core/images.ts'
 import { keys, setIcon } from './icons.ts'
@@ -92,6 +92,14 @@ $('safe').onclick = () => { app.safe = !app.safe; keep('safe', app.safe ? '1' : 
 $('zoom').onclick = () => menu($('zoom'), [['fit_screen', 'Fit the screen', () => zoomTo('fit')], ['search', 'Actual size', () => zoomTo(1)], ['zoom_in', '200%', () => zoomTo(2)], ['zoom_in', '400%', () => zoomTo(4)]])
 $('units').onclick = () => { app.units = app.units === 'scale' ? 'offset' : 'scale'; keep('units', app.units); refresh(); toast(app.units === 'scale' ? 'Drag edits Scale' : 'Drag edits Offset') }
 for (const b of document.querySelectorAll<HTMLElement>('#tools [data-tool]')) b.onclick = () => useTool(toolNow() === b.dataset.tool ? null : b.dataset.tool || null)
+// Someone new does not know which button to try.
+let played = false, hinting = false
+const hinted = () => { if (hinting) { hinting = false; $('toast').hidden = true } }
+watch(() => {
+  const on = playing(), x = on && !played && stepping() ? EXAMPLES.find(x => leafOf(app.name).startsWith(x.name)) : null; if (!on) hinted(); played = on
+  if (x) { hinting = true; toast(x.hint, true) }
+})
+$('stage').addEventListener('pointerdown', hinted, true); addEventListener('keydown', () => { if (playing()) hinted() })
 const again = () => { stop(); play() }
 const ABOUT: Record<Input, string> = { Touch: 'Touch: no :Hover, drag to scroll', KeyboardAndMouse: 'Mouse', Gamepad: keys('Arrows select, ⏎ is A, ⌫ is B') }
 const HAS_KEYS = keys('⏎ A, ⌫ B, X, Y, Q L1, E R1, Z L2, C R2')

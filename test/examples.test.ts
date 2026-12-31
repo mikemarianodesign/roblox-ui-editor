@@ -21,7 +21,7 @@ test('each example opens with its images, exports, and says nothing of whoever m
   const dir = mkdtempSync(join(tmpdir(), 'rbxui-examples-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   const store = new Store(dir), library = new Library(dir, () => {})
   for (const e of EXAMPLES) {
-    const d = parse(doc(e.name)), b = find(d, e.press); assert.ok(isButton(b) && b.interaction, `${e.name}: ${e.press} does something`)
+    const d = parse(doc(e.name)), b = find(d, e.press); assert.ok(isButton(b) && b.interaction, `${e.name}: ${e.press} does something`); assert.ok(e.hint)
     const ids = new Set([...index(d).keys()]); for (const { node: n } of index(d).values()) if (n.interaction?.target) assert.ok(ids.has(n.interaction.target), `${e.name}: the target of ${n.name}`)
     assert.ok(preview(e.name).length < 200_000)
     const s = start(e.name, store, library), own = used(s.doc); assert.equal(s.name, e.name); assert.ok(own.length > 5); for (const id of own) assert.ok(library.has(id))
