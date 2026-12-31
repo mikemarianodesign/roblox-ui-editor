@@ -6,6 +6,7 @@
   <a href="#start">Start</a> ·
   <a href="#the-editor">The editor</a> ·
   <a href="#your-agent">Your agent</a> ·
+  <a href="#generate-images">Images</a> ·
   <a href="#test-every-screen">Screens</a> ·
   <a href="#play-mode">Play mode</a> ·
   <a href="#send-it-to-studio">Studio</a> ·
@@ -64,7 +65,7 @@ Elements are on the left, the canvas is in the middle, and properties are on the
 - **Layout.** UIListLayout, UIGridLayout, UIPadding, AutomaticSize and size constraints.
 - **Looks.** Gradients, strokes, shadows and glows, and a radius for each corner.
 - **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself.
-- **Images.** Drop them in, import them, or generate them with your own ChatGPT or OpenAI account.
+- **Images.** Drop them in, import them, or [generate them](#generate-images) with ChatGPT.
 
 <img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
 
@@ -97,6 +98,28 @@ codex mcp add roblox-ui-editor --url http://localhost:47620/mcp
 Then ask for something:
 
 > In Roblox UI Editor, open "Pets" and add a Shop button that opens a window with six items to buy. Match the colors that are there, and check it on a phone and on a computer.
+
+## Generate images
+
+![Six images cut out with nothing behind them: a jetpack, a drone, a crown, a dragon, a treasure chest and a red panda](docs/generated.jpg)
+
+Describe an icon, an item or a character, and ChatGPT makes it with your own account. Press **Images** > **Generate…**, or ask your agent. It takes a minute or two, and can come with a transparent background. The art in the three examples was made with ChatGPT too.
+
+> Generate a gold coin icon in the same style as the crown, and put it beside the price.
+
+It can make frames to 9-slice too. Ask for matching corners, plain straight edges and a flat center, then set `ScaleType` to Slice and `SliceCenter` to the part that stretches.
+
+To set it up, install [Codex](https://github.com/openai/codex) and sign in with ChatGPT:
+
+```bash
+npm install -g @openai/codex
+```
+
+```bash
+codex login
+```
+
+Images count toward your ChatGPT plan's limit. You can use an OpenAI API key instead: paste it in Settings, and OpenAI bills each image to it. Either way your prompt, and any images whose style it should match, go to OpenAI.
 
 ## Test every screen
 
