@@ -178,3 +178,26 @@ function scaled(roots: Node[], by: Map<string, number>): Node[] {
   const walk = (n: Node): Node => { const kids = (n.children ?? []).map(walk), k = by.get(n.id!); if (k === undefined) return n.children ? { ...n, children: kids } : n; const i = kids.findIndex(c => c.class === 'UIScale'); if (i >= 0) kids[i] = { ...kids[i]!, props: { ...kids[i]!.props, Scale: get<number>(kids[i]!, 'Scale') * k } }; else kids.unshift({ class: 'UIScale', id: `${n.id}~open`, props: { Scale: k } }); return { ...n, children: kids } }
   return roots.map(walk)
 }
+
+// MARK: looking at what starts closed, while editing
+
+const flag = (n: Node) => n.class === 'ScreenGui' ? 'Enabled' : 'Visible', isOff = (n: Node) => (n.class === 'ScreenGui' || isGui(n)) && !shows(n)
+/** What keeps an element from showing, from the outside in: itself, or what it is in. */
+function covers(at: ReturnType<typeof byId>, id: string): Node[] { const out: Node[] = []; for (let p = at.get(id); p; p = p.parent ? at.get(p.parent.id!) : undefined) if (isOff(p.n)) out.unshift(p.n); return out }
+/** Settled trees as if these showed. Another tab's page makes way for theirs. */
+export function peeked(roots: Node[], ids: Iterable<string>): Node[] {
+  const at = byId(roots), put = new Map<string, Props>()
+  for (const id of ids) for (const n of covers(at, id)) put.set(n.id!, { [flag(n)]: true })
+  if (!put.size) return roots
+  for (const row of tabs(roots)) { const pages = row.map(t => t.interaction!.target!); if (pages.some(p => put.has(p))) for (const p of pages) if (!put.has(p) && at.has(p)) put.set(p, { [flag(at.get(p)!.n)]: false }) }
+  return changed(roots, put)
+}
+/** The closed window that most of a change is in, or the part of it that is closed too if all of the change is there. */
+export function workedOn(before: Node[], after: Node[], roots: Node[]): string | undefined {
+  const flat = (l: Node[]) => { const m = new Map<string, string>(), walk = (n: Node) => { const { children, ...own } = n; m.set(n.id!, JSON.stringify(own)); children?.forEach(walk) }; l.forEach(walk); return m }
+  const was = flat(before), at = byId(roots), groups = new Map<string, string[][]>()
+  for (const [id, n] of flat(after)) if (was.get(id) !== n && at.has(id)) { const c = covers(at, id).map(x => x.id!); if (c.length) groups.set(c[0]!, [...(groups.get(c[0]!) ?? []), c]) }
+  const most = [...groups.values()].sort((a, b) => b.length - a.length)[0]; if (!most) return
+  let k = 0; while (most.every(c => c[k] !== undefined && c[k] === most[0]![k])) k++
+  return most[0]![k - 1]
+}

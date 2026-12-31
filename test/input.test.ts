@@ -85,3 +85,15 @@ test('the top bar the guide shows can be used as it is', () => {
   const said = /ScreenGui of its own: (\{"op".*?\}\]\}\]\}\})\. /.exec(GUIDE.layout)![1]!, d = edits(parse({ version: 1, screens: [] }), [JSON.parse(said), { op: 'add', in: 'Row', node: { class: 'Frame', name: 'Coins', props: { Size: [0, 110, 0, 40] } } }]).doc
   const b = layoutScreen(resolve(d, held)[0]!, held.w, held.h, held.insets, measure).children[0]!.children[0]!; assert.deepEqual([b.x, b.y, b.w, b.h], [62 + 750 - 12 - 110, 9, 110, 40])
 })
+
+test('a button that shrinks its own tap area is pointed out, through resolve; one with a Face is not', () => {
+  const shrink = { class: 'UIScale', when: { ':Press': { Scale: 0.95 } } }, button = { class: 'TextButton', props: { Text: 'Buy', Size: [0, 120, 0, 50], Position: [0, 300, 0, 100] } }
+  const seen = (kids: object[]) => look(...resolve(edits(parse({ version: 1, screens: [] }), [{ op: 'add', node: { class: 'ScreenGui', name: 'S', children: [{ ...button, name: 'Buy', children: kids }] } } as any]).doc, held)).filter(s => s.includes('UIScale'))
+  assert.equal(seen([shrink]).length, 1)
+  assert.equal(seen([{ class: 'UIScale', when: { ':Hover': { Scale: 1.06 } } }]).length, 0)
+  assert.equal(seen([{ class: 'Frame', name: 'Face', props: { Size: [1, 0, 1, 0] }, children: [shrink] }]).length, 0)
+})
+test('a shrink that a style gives is pointed out too', () => {
+  const d = edits(parse({ version: 1, screens: [] }), [{ op: 'add', to: 'styles', node: { class: 'TextButton', name: 'Soft', children: [{ class: 'UIScale', when: { ':Press': { Scale: 0.95 } } }] } }, { op: 'add', node: { class: 'ScreenGui', name: 'S', children: [{ class: 'TextButton', name: 'Buy', styles: ['Soft'], props: { Text: 'Buy', Size: [0, 120, 0, 50], Position: [0, 300, 0, 100] } }] } }] as any).doc
+  assert.match(look(...resolve(d, held)).join('|'), /Buy .*UIScale shrinks it/)
+})

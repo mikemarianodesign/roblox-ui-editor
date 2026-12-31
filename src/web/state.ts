@@ -5,7 +5,7 @@ import { DEVICE, DEVICES, type Device } from '../core/devices.ts'
 import { inputOf, type Input } from '../core/input.ts'
 import type { Insets } from '../core/layout.ts'
 import { definition, expand } from '../core/components.ts'
-import { chosenIn } from '../core/live.ts'
+import { chosenIn, workedOn } from '../core/live.ts'
 import { fixed, isButton, isContainer, whenKey, type Layer, type Node, type State, type Value } from '../core/model.ts'
 import { centered } from '../core/anchor.ts'
 import { matching, resolve, settledStyle, staged, stylesOf, variants, type Look } from '../core/resolve.ts'
@@ -20,7 +20,7 @@ export const keep = (k: string, v: string) => localStorage.setItem(`rbxui.${k}`,
 
 export const app = {
   name: '', doc: { version: 1, screens: [] } as Doc,
-  selected: new Set<string>(), canUndo: false, canRedo: false,
+  selected: new Set<string>(), /** What shows on the canvas although the file has it closed: what is being worked on. */ peek: new Set<string>(), canUndo: false, canRedo: false,
   device: DEVICE[saved('device', '')] ?? DEVICES[0]!, upright: saved('upright', '') === '1', safe: saved('safe', '1') === '1',
   /** What the player uses, when it is not what goes with the device. */
   input: null as Input | null,
@@ -115,7 +115,7 @@ export const single = () => app.selected.size === 1 ? chosen()[0] : undefined
 export function above(id: string): Node[] { const out: Node[] = []; for (let p = parent(id); p; p = parent(p.id!)) out.push(p); return out }
 /** Without those that are inside another one that is selected too. */
 export const tops = (ids: Iterable<string>) => { const all = [...ids], set = new Set(all); return all.filter(id => node(id) && !above(id).some(p => set.has(p.id!))) }
-export function select(ids: Iterable<string>) { sync(); app.selected = new Set([...ids].filter(id => places.has(id))); refresh() }
+export function select(ids: Iterable<string>) { sync(); app.selected = new Set([...ids].filter(id => places.has(id))); app.peek = new Set(app.selected); refresh() }
 /** Put a component on the canvas by itself, or with null go back to the screens. */
 export function openComponent(id: string | null) { app.component = id; app.selected = new Set(id ? [id] : []); refresh() }
 
@@ -145,7 +145,9 @@ export function commit(edits: Edit[], then?: string[]) {
   edits = varied(edits)
   try { edits = centered(base, edits).edits } catch { /* what is wrong is said below */ }
   try { base = apply(base, edits) } catch (e) { toast((e as Error).message); return rewind() }
-  if (then) app.selected = new Set(then)
+  if (then) app.selected = new Set(then), app.peek = new Set(then)
+  // The eye was used: what it says is what shows.
+  if (edits.some(e => e.op === 'set' && e.props && ('Visible' in e.props || 'Enabled' in e.props))) app.peek.clear()
   app.canUndo = true; app.canRedo = false // now, not when the answer comes: ⌘Z can be quicker
   show(base); void send('edit', { edits })
 }
@@ -154,7 +156,7 @@ export function preview(edits: Edit[]) { try { show(apply(base, varied(edits))) 
 export function rewind() { if (app.doc !== base) show(base) }
 export const undo = () => { rewind(); void send('undo', {}) }, redo = () => { rewind(); void send('redo', {}) }
 
-const leave = () => { app.selected.clear(); app.component = app.query = app.state = null }
+const leave = () => { app.selected.clear(); app.peek.clear(); app.component = app.query = app.state = null }
 export async function open(name: string) {
   await line
   const s = await ask<Snapshot>(`file?name=${encodeURIComponent(name)}`)
@@ -178,7 +180,10 @@ export function connect() {
     if (m.type === 'files') onFiles()
     else if (m.type !== 'doc') onOther(m)
     // Not over what is being dragged here: that ends in an answer from the server anyway.
-    else if (m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) take(m.doc)
+    else if (m.doc.name === app.name && m.doc.rev > rev && !waiting && app.doc === base) {
+      // An agent at work in a window that starts closed: show it, or there is nothing to watch.
+      const before = app.doc.screens; take(m.doc); const at = workedOn(before, app.doc.screens, screens()); if (at && !app.selected.size) { app.peek = new Set([at]); refresh() }
+    }
   }
 }
 

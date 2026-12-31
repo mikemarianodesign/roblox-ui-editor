@@ -34,6 +34,8 @@ export function review(roots: Box[], d: Pick<Device, 'kind'> & { w: number; h: n
         const over = cross(press ? b : area(b), roblox); if (!scrolled && matters && (press || words) && over.w > 2 && over.h > 2) say(b, "it is under Roblox's own buttons at the top left")
         if (touch && press && Math.min(b.w, b.h) < 32) say(b, `${r(b.w)} × ${r(b.h)} is small to tap; 44 is comfortable`)
       }
+      // Measured in Studio: its tap area shrinks too, and a finger near the edge is outside it when it lifts.
+      if (press && n.class !== 'TextBox' && n.children?.some(c => c.shrinks)) say(b, 'its own UIScale shrinks it on :Press, so taps near its edge are lost; put the UIScale in a Face inside it')
       if (words && malformed(n)) say(b, 'its RichText is not well formed, so its tags show as text')
       if (words && b.text) {
         const t = b.text, pad = area(b), fit = get(n, 'AutomaticSize') !== 'None'

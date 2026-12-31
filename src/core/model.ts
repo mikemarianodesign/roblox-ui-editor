@@ -59,7 +59,7 @@ export interface Node extends Layer {
   class: string; name?: string; id?: string; /** Only for the editor: not to be picked on the canvas. */ locked?: boolean; children?: Node[]
   /** An instance of a component has its id here, no children, and what it has of its own for what is inside: by id, or "id/id" in an instance inside it. */
   component?: string; over?: Record<string, Layer>
-  /** Only once resolved: this modifier comes from a style. */ styled?: boolean; /** Only once resolved: how long its changes take. */ glides?: Glides
+  /** Only once resolved: this modifier comes from a style. */ styled?: boolean; /** Only once resolved: how long its changes take. */ glides?: Glides; /** Resolved only: a UIScale that gets smaller on :Press. */ shrinks?: boolean
 }
 
 export type Kind = 'UDim' | 'UDim2' | 'Vector2' | 'Color3' | 'bool' | 'int' | 'float' | 'string' | 'Font' | 'Content' | 'ColorSequence' | 'NumberSequence' | 'Rect' | `Enum.${string}`

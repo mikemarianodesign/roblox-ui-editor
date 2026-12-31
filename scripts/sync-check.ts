@@ -1,7 +1,7 @@
 // Do the three ways into Roblox work with a plain API key? Studio is not involved.
-//   node scripts/sync-test.ts image                      upload a picture
-//   node scripts/sync-test.ts package                    upload the shop screen as a package, then a second version of it
-//   node scripts/sync-test.ts place --yes                write the shop screen into the TEST place, and read it back
+//   node scripts/sync-check.ts image                      upload a picture
+//   node scripts/sync-check.ts package                    upload the shop screen as a package, then a second version of it
+//   node scripts/sync-check.ts place --yes                write the shop screen into the TEST place, and read it back
 // The key comes from the macOS Keychain (service roblox-open-cloud) ROBLOX_API_KEY, or the file named by keyFile
 // in spike/sync.json, which holds the rest too.
 

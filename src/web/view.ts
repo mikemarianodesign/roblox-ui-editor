@@ -3,7 +3,7 @@
 import { flowOf, reorder, shown, type Doc, type Edit } from '../core/edits.ts'
 import { layoutScreen, painted, TOPBAR, type Area, type Box, FONT, screenArea } from '../core/layout.ts'
 import { resolve, staged, STAGE, type Look, type View } from '../core/resolve.ts'
-import { Player, shows } from '../core/live.ts'
+import { peeked, Player, shows } from '../core/live.ts'
 import { get, isButton, isGui, isImage, isText, SHORTCUTS, type FontFace, type Node, type UDim2, type Value, type Vec2 } from '../core/model.ts'
 import { inputOf, modals, overControls, reveal, Selection, stops, touchControls, type Input, type Way } from '../core/input.ts'
 import { localId } from '../core/images.ts'
@@ -27,7 +27,7 @@ let seen = new Map<string, Seen>(), roots: Box[] = []
 export const boxOf = (id: string) => seen.get(id)?.box
 const turned = (b: Box, m: DOMMatrix) => { const r = get<number>(b.node, 'Rotation') ?? 0; return r ? m.multiply(new DOMMatrix().translate(b.x + b.w / 2, b.y + b.h / 2).rotate(r).translate(-b.x - b.w / 2, -b.y - b.h / 2)) : m }
 function place() {
-  ({ roots, seen } = laid(play ? play.trees : screens(), view()))
+  ({ roots, seen } = laid(play ? play.trees : peeked(screens(), app.peek), view()))
 }
 function laid(screens: Node[], v: View) {
   const seen = new Map<string, Seen>(), roots = screens.filter(s => s.props?.Enabled !== false).map((s, i) => ({ s, i })).sort((a, b) => (get<number>(a.s, 'DisplayOrder') - get<number>(b.s, 'DisplayOrder')) || a.i - b.i).map(x => layoutScreen(x.s, v.w, v.h, v.insets, measure))

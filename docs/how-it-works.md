@@ -63,7 +63,7 @@ Not covered: Roblox's top bar in portrait, whose size is assumed to be the lands
 
 ## Does sync work without Studio?
 
-Needs an Open Cloud API key; see the top of `scripts/sync-test.ts`.
+Needs an Open Cloud API key; see the top of `scripts/sync-check.ts`.
 
 Results, Dec 30 2026, with a key that has only assets read and write:
 - **Image:** works, 2 s, asset ID usable at once. An image can't be updated, so changed art gets a new ID.

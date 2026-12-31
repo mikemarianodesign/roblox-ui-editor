@@ -27,8 +27,8 @@ function rows() {
 }
 function show() {
   if (naming) return
-  const all = rows(), away = (n: Node) => above(n.id!).some(p => p.props?.[flag(p)] === false)
-  const next = JSON.stringify([app.name, find.value, all.map(r => [r.n.id, r.n.name, r.depth, r.kids, closed(r.n), app.selected.has(r.n.id!), r.n.locked, r.n.component, r.n.props?.[flag(r.n)], away(r.n)])])
+  const all = rows(), peek = new Set([...app.peek].flatMap(id => [id, ...above(id).map(p => p.id!)])), away = (n: Node) => above(n.id!).some(p => p.props?.[flag(p)] === false)
+  const next = JSON.stringify([app.name, find.value, all.map(r => [r.n.id, r.n.name, r.depth, r.kids, closed(r.n), app.selected.has(r.n.id!), r.n.locked, r.n.component, r.n.props?.[flag(r.n)], away(r.n), peek.has(r.n.id!)])])
   if (next === was) return
   const moved = [...app.selected].join() !== picked; was = next; picked = [...app.selected].join()
   list.replaceChildren(...all.map(({ n, depth, kids }) => {
@@ -37,8 +37,8 @@ function show() {
     if (kids) { const f = el('button', { className: `fold${closed(n) ? '' : ' open'}`, ariaLabel: closed(n) ? 'Open' : 'Close' }, icon('keyboard_arrow_right')); f.onclick = e => { e.stopPropagation(); const s = n.component ? open : shut; if (!s.delete(n.id!)) s.add(n.id!); show() }; name.append(f) }
     if (n.component) row.classList.add('instance')
     name.append(icon(n.component ? 'category' : ICON[n.class]!), el('span', { textContent: n.name ?? n.class }))
-    const lock = iconButton(n.locked ? 'lock' : 'lock_open', n.locked ? 'Unlock' : 'Lock', () => commit([{ op: 'set', id: n.id!, locked: !n.locked }])), eye = iconButton(off ? 'visibility_off' : 'visibility', off ? 'Show' : 'Hide', () => commit([{ op: 'set', id: n.id!, props: { [flag(n)]: off } }]))
-    lock.className = `toggle${n.locked ? ' set' : ''}`; eye.className = `toggle${off ? ' set' : ''}`
+    const lock = iconButton(n.locked ? 'lock' : 'lock_open', n.locked ? 'Unlock' : 'Lock', () => commit([{ op: 'set', id: n.id!, locked: !n.locked }])), eye = iconButton(off ? 'visibility_off' : 'visibility', off ? peek.has(n.id!) ? 'Starts hidden. Shown here while you work on it. Click to show it from the start' : 'Show' : 'Hide', () => commit([{ op: 'set', id: n.id!, props: { [flag(n)]: off } }]))
+    lock.className = `toggle${n.locked ? ' set' : ''}`; eye.className = `toggle${off ? ' set' : ''}${off && peek.has(n.id!) ? ' peek' : ''}`
     row.append(name, ...(n.id!.includes('/') ? [] : [lock]), eye); return row
   }))
   if (!all.length) list.append(el('p', { textContent: find.value ? 'Nothing has that name.' : 'This file has no screens.' }))

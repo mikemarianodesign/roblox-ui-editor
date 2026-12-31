@@ -7,7 +7,7 @@ import { edits, outline } from '../src/core/agent.ts'
 import { componentize, detach, expand, inside, slim } from '../src/core/components.ts'
 import { apply, fresh, index, parse, type Doc } from '../src/core/edits.ts'
 import { toLuau, toRbxmx } from '../src/core/export.ts'
-import { all, ease, Player } from '../src/core/live.ts'
+import { all, ease, peeked, Player, shows, workedOn } from '../src/core/live.ts'
 import { get, type Node } from '../src/core/model.ts'
 import { resolve } from '../src/core/resolve.ts'
 import { compile, type Piece } from '../src/core/sheet.ts'
@@ -86,4 +86,18 @@ test('an agent names what it means, also before it is there', () => {
   assert.equal(track(rows[1]!).interaction!.value, 20); assert.equal(track(rows[0]!).interaction!.value, undefined); assert.match(outline(d.screens, undefined, d), /interaction \{"does":"OpenClose"/)
   bad(() => edits(d, [{ op: 'set', id: 'Open', interaction: { does: 'Open', target: 'Nowhere' } }]), /Edit 1 \(set\).*Nowhere/); bad(() => edits(d, [{ op: 'set', id: 'Open', interaction: { does: 'Tab' } }]), /needs a target/)
   const c = edits(d, [{ op: 'convert', id: 'Open', to: 'ImageButton' }]).doc; assert.equal(c.screens[0]!.children![0]!.interaction!.target, d.screens[1]!.id)
+})
+
+test('what is worked on shows although it starts closed', () => {
+  const f = (id: string, props = {}, children: Node[] = [], more = {}): Node => ({ class: 'Frame', id, name: id, props, children, ...more }), tab = (id: string, target: string): Node => ({ class: 'TextButton', id, name: id, interaction: { does: 'Tab', target } })
+  const gui = (kids: Node[]): Node[] => [{ class: 'ScreenGui', id: 'hud', children: [f('bar', {}, [f('hint', { Visible: false })])] }, { class: 'ScreenGui', id: 'win', props: { Enabled: false }, children: kids }]
+  const pages = [tab('t1', 'p1'), tab('t2', 'p2'), f('p1', {}, [f('a')]), f('p2', { Visible: false }, [f('b')])], roots = gui(pages), on = (r: Node[], id: string): boolean => { const go = (n: Node, ok: boolean): boolean | undefined => { ok &&= shows(n); if (n.id === id) return ok; for (const c of n.children ?? []) { const x = go(c, ok); if (x !== undefined) return x } }; return r.map(x => go(x, true)).find(x => x !== undefined)! }
+  assert.equal(peeked(roots, ['bar']), roots); assert.equal(on(roots, 'a'), false)
+  const a = peeked(roots, ['a']); assert.equal(on(a, 'a'), true); assert.equal(on(a, 'b'), false); assert.equal(on(a, 'hint'), false)
+  const b = peeked(roots, ['b']); assert.equal(on(b, 'b'), true); assert.equal(on(b, 'a'), false, 'the other page makes way')
+  // Built in one go: the window, not each of its pages. The hint is less of the change.
+  const hud: Node[] = [{ class: 'ScreenGui', id: 'hud', children: [f('bar')] }]
+  assert.equal(workedOn(hud, roots, roots), 'win'); assert.equal(workedOn(roots, roots, roots), undefined)
+  const later = gui([tab('t1', 'p1'), tab('t2', 'p2'), f('p1', {}, [f('a')]), f('p2', { Visible: false }, [f('b', { Rotation: 5 })])]); assert.equal(workedOn(roots, later, later), 'p2')
+  assert.equal(workedOn(hud, [{ class: 'ScreenGui', id: 'hud', children: [f('bar', { Rotation: 3 })] }], hud), undefined)
 })
