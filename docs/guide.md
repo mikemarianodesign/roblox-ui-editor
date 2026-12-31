@@ -19,7 +19,7 @@ A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), ha
 - **Canvas:** draw, drag, resize, rotate, snap, edit text in place. Click picks the outermost element, double-click goes one level in, ⌘-click (Ctrl-click on Windows) the deepest.
 - **Units:** the Offset/Scale button by the tools sets what dragging changes. In the panel, Scale and Offset convert what is there.
 - **Devices:** nine screens, with their safe areas and Roblox's top bar.
-- **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window can fade, scale or slide in. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
+- **Interactions:** a button can open, close or switch a window, be a tab or a toggle, and any element can be a slider; a window, or something in it, can fade, scale, pop or slide in, each after its own delay. **Play** (P) uses them on the canvas: on a phone or tablet it goes by touch (no `:Hover`, drag to scroll), on a computer by mouse. `:Selected` is how a button looks while its tab, toggle or window is on.
 - **Play's canvas:** the canvas around the device changes color while Play is on. Set the color in Settings; it is kept in the browser.
 - **Collapsing menus:** Collapse into menu button (Properties, on a group of buttons) puts it behind a menu button on narrow screens. It closes on a pick, on a tap elsewhere or on B, and starts over when the device turns.
 - **Gamepad shortcuts:** a button can have one (Y, X, B, bumpers, triggers, sticks), with a hint that shows only while a gamepad is used. A popup takes the shortcuts while it is open, and B closes it. In Play with Gamepad: X, Y, Q (L1), E (R1), Z (L2), C (R2).
@@ -84,12 +84,18 @@ Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.
 
 ## Particles
 
-Select an element, press + at **Particles** and choose a preset. It becomes a `ParticleEmitter2D` in that element, with all its properties under Roblox's own names, and its picture is added to your images. **Emit** says when:
+Select an element, press + at **Particles** and choose an effect or a single particle. A particle becomes a `ParticleEmitter2D` in that element, with all its properties under Roblox's own names, and its picture is added to your images.
+
+An effect is several emitters, named after it: `Legendary reveal: Rays`, `Legendary reveal: Shockwave` and so on. It is sized to its element. In the properties it is one thing, with a **Size** and a **Color** for all of its layers, and **Play effect** to see it. Open its layers to change one of them. Particles are drawn over their element and under its children, so to have an effect behind something, put it on an empty Frame that comes before it.
+
+**Emit** says when:
 
 - **All the time**, while its element shows.
 - **Burst on press**, of the button it is in or another one.
 - **Burst when it opens**: the window it is in, whether a button or a script opens that.
 - **Only from a script**, for what your own code decides.
+
+A burst can wait: each layer has its own delay in seconds, counted from the press or the opening. That is how an effect builds up, and how three rewards can go off one after another. Agents give a `delay` for the whole effect.
 
 On the canvas the emitters of the selected element move, and the rest are drawn as they are after a while. **Play** runs them all. Particles go over the text and strokes of their element and under its children, `ClipsDescendants` cuts them off, and they go when their element is hidden. Studio shows them in a playtest, not while editing.
 
@@ -101,6 +107,8 @@ A burst from your own script:
     emitter.Enabled = false
 
 `emitter:Emit(20)` is meant for this, but it put nothing out in Studio 0.751 (tried Dec 31 2026), so the exported script does the above as well. An emitter gives at most about 400 a second.
+
+The effects are in `src/core/effects.ts`, and `scripts/effects` has the scripts that made their textures. A phone draws at most about 160 particles for one of them.
 
 `src/core/particles.ts` has the motion, compared with a playtest in Studio 0.751: speed, `Drag`, `Acceleration`, `Squash`, `Blend`, `Brightness`, `UIScale`, rotation, clipping and order. Not compared: flipbooks and `LightInfluence`. A `ParticleEmitter2D` takes no styles, tokens or variants.
 

@@ -5,6 +5,7 @@
 <p align="center">
   <a href="#start">Start</a> ·
   <a href="#the-editor">The editor</a> ·
+  <a href="#effects">Effects</a> ·
   <a href="#your-agent">Your agent</a> ·
   <a href="#generate-images">Images</a> ·
   <a href="#test-every-screen">Screens</a> ·
@@ -14,7 +15,7 @@
   <a href="docs/guide.md">Guide</a>
 </p>
 
-![A tour: three finished screens, then a button is drawn and styled by hand on the canvas, an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
+![A tour: three finished screens, then a button is drawn and styled by hand on the canvas, an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, an effect is added, it is tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
 
 - **Design first.** A canvas, layers, components, styles, variants and a prototype mode. You draw the interface and see it on a phone, before there is any code.
 - **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
@@ -26,11 +27,13 @@
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/made-loadout.gif" alt="A sci-fi loadout: picking gear changes the item and its stats"><br>Loadout</td>
-    <td align="center" width="33%"><img src="docs/made-quest.gif" alt="A fantasy quest complete window opens with three rewards"><br>Quest complete</td>
-    <td align="center" width="33%"><img src="docs/made-pets.gif" alt="A colorful pets window opens with six pets"><br>Pets</td>
+    <td align="center" width="33%"><img src="docs/made-loadout.webp" alt="A sci-fi loadout: each item arrives in a burst of runes and light, and its stats change"><br>Loadout</td>
+    <td align="center" width="33%"><img src="docs/made-quest.webp" alt="A fantasy quest complete window opens, three rewards burst in one after another, and coins fly when they are collected"><br>Quest complete</td>
+    <td align="center" width="33%"><img src="docs/made-pets.webp" alt="A colorful pets window opens, a pet is picked, and light and hearts rise behind it when it is equipped"><br>Pets</td>
   </tr>
 </table>
+
+The windows, cards and buttons are [9-slice frames](#generate-images), and the bursts are [effects](#effects) from the editor. Nothing in them is a video.
 
 **From the editor into a game**
 
@@ -83,7 +86,7 @@ There is no pen tool. Draw icons where you like and bring them in: drop an SVG o
 
 ### Canvas
 
-<img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and the header gets a new gradient">
+<img src="docs/tweak.webp" width="800" alt="A title is renamed on the canvas, two pets change places, and a 9-slice card is tinted">
 
 - **Draw.** Pick a frame, text, button, image, text box or scrolling frame, and drag it out.
 - **Move and resize.** Things snap to each other, with guides. Hold Shift to keep proportions, ⌥ (Alt on Windows) to resize from the middle, or ⌘ (Ctrl) to turn snapping off.
@@ -127,9 +130,21 @@ There is no pen tool. Draw icons where you like and bring them in: drop an SVG o
 
 - **Color.** Solid, transparent, or a gradient with up to ten colors.
 - **Corners, strokes and shadows.** A radius for each corner, more than one stroke, and shadows that glow.
-- **Particles.** Confetti, coins, stars, sparkles, embers, hearts, snow and magic, as Roblox's own `ParticleEmitter2D` with every setting. They run all the time, or burst when a button is pressed or a window opens. [How that works](docs/guide.md#particles)
+- **Particles and effects.** Eight layered [effects](#effects), and eight simple particles such as confetti, sparkles and snow.
 - **Fonts.** Studio's own, and 87 families of the Creator Store, each drawn in itself in the list.
 - **Images.** Fit, crop, tile, tint or 9-slice them. An SVG becomes a sharp PNG, or [generate one](#generate-images) with ChatGPT.
+
+### Effects
+
+<img src="docs/effects.webp" width="800" alt="The gallery of effects plays, Legendary reveal is put behind a sword, played, and turned purple">
+
+Legendary reveal, Level up, Jackpot, Arcane burst, Thunder strike, Frost nova, Confetti blast and Fire aura. Pick one from the gallery, where they all play, and it is set up on your element.
+
+- **Many layers, one control.** An effect is up to nine emitters that go off in turn. Change its size and color as a whole, or open the layers and change any setting.
+- **When you want it.** When a button is pressed, when a window opens, a moment after that, or all the time.
+- **Roblox's own particles.** Every layer is a `ParticleEmitter2D`, exported with the script that sets it off. The textures come with the editor, and go to your Roblox account when you upload images.
+
+[How effects and particles work](docs/guide.md#particles)
 
 ### Components, styles and tokens
 
@@ -150,7 +165,7 @@ Make a project for each game. It has its own files, its own images and its own R
 
 ## Your agent
 
-<img src="docs/agent.webp" width="800" alt="An agent builds a pets window piece by piece on the canvas while the Elements list fills up">
+<img src="docs/agent.webp" width="800" alt="An agent builds a pets window piece by piece on the canvas, on 9-slice frames, and sets off an effect behind the pet">
 
 The agent builds on the canvas while you watch. It checks its own work on real screen sizes: text that does not fit, buttons that are too small to tap, things under a notch or under Roblox's buttons. You can step in at any time, and undo anything.
 
@@ -194,7 +209,7 @@ Images count toward your ChatGPT plan's limit. You can use an OpenAI or Gemini A
 
 ## Test every screen
 
-<img src="docs/screens.webp" width="800" alt="The same pets window on a phone, on an upright phone, on a laptop and on a console with a gamepad">
+<img src="docs/screens.webp" width="800" alt="The same pets window on a phone, on an upright phone, on a laptop, where Equip sets off an effect, and on a console with a gamepad">
 
 - **Nine devices.** Phones, tablets, computers and a console, with their safe areas and Roblox's top bar.
 - **Three inputs.** Touch, with Roblox's thumbstick and jump button; keyboard and mouse; and gamepad, with its selection.
@@ -202,11 +217,11 @@ Images count toward your ChatGPT plan's limit. You can use an OpenAI or Gemini A
 
 ## Play mode
 
-![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad](docs/play.webp)
+![A slot is set to open a page, then Play is pressed and the slots are used with a mouse and with a gamepad, each item arriving with an effect](docs/play.webp)
 
 This is the prototype, and it is also what ships. Choose what a button does: open, close or switch a window, be a tab or a toggle. Sliders work too. Press **Play** and use it, without opening Studio.
 
-Windows can fade, scale or slide in, and buttons can have a gamepad shortcut with its hint. It is all exported with its script, and your game's scripts talk to it through attributes. [How that works](docs/guide.md#interactions-in-the-game)
+Windows and cards can fade, scale, pop or slide in, one after another, and buttons can have a gamepad shortcut with its hint. It is all exported with its script, and your game's scripts talk to it through attributes. [How that works](docs/guide.md#interactions-in-the-game)
 
 ## Send it to Studio
 
