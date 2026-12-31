@@ -80,7 +80,7 @@ In Studio these are Roblox's own StyleSheet, tags and StyleQueries.
 
 ## Your agent
 
-<img src="docs/agent.webp" width="800" alt="An agent builds a pets window piece by piece on the canvas">
+<img src="docs/agent.webp" width="800" alt="An agent builds a pets window piece by piece on the canvas while the Elements list fills up">
 
 The agent builds on the canvas while you watch. It checks its own work on real screen sizes: text that does not fit, buttons that are too small to tap, things under a notch or under Roblox's buttons. You can step in at any time, and undo anything.
 
