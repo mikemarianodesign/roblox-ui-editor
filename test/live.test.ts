@@ -107,3 +107,10 @@ test('a window that only a script opens has its motion too', () => {
   const w = list(one({ class: 'Frame', name: 'Won', props: { Visible: false }, children: [{ class: 'Frame', name: 'Panel', motion: { from: 'Scale', time: 0.2 } }] })); assert.match(w, /at = \{ "Won" \}, motion = \{ \{ at = \{ "Won", "Panel" \}/); assert.match(w, /at = \{ "Shop" \}, popup = true, closes = true, last = \{ \{ "Shop", "X" \} \}/)
   assert.match(list(one({ class: 'Frame', name: 'Bar', children: [{ class: 'Frame', name: 'Tip', motion: { from: 'Fade', time: 0.2 } }] })), /at = \{ "Bar", "Tip" \}, motion/)
 })
+
+test('Pop comes from nothing, and can go another way', () => {
+  const d = parse({ version: 1, screens: [{ class: 'ScreenGui', id: 'g', name: 'G', children: [{ class: 'TextButton', id: 'b', interaction: { does: 'OpenClose', target: 'w' } }, { class: 'Frame', id: 'w', name: 'W', props: { Visible: false }, motion: { from: 'Pop', time: 1, style: 'Linear', delay: 0.5, close: { from: 'Scale', time: 1, style: 'Linear', direction: 'In' } } }] }] } as never)
+  const p = play(d), k = (t: number) => at(p.frame(t).trees, 'w').children?.find(c => c.class === 'UIScale')?.props?.Scale as number ?? 1, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.02, `${a} is not ${b}`)
+  p.frame(0); p.press('b', 1); near(k(1.2), 0); near(k(2), 0.5); near(k(2.6), 1); p.press('b', 3); near(k(3.5), 0.9)
+  assert.match(toLuau(d), /Pop = 0\.001/)
+})

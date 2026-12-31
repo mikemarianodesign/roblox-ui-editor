@@ -40,6 +40,82 @@
   "ext": "png"
  },
  {
+  "id": "9f2f6351f839",
+  "name": "L slot",
+  "ext": "png"
+ },
+ {
+  "id": "bebb8520e2b0",
+  "name": "Rune circle",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "a468f85b9f01",
+  "name": "Vortex",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "50f4330d5b92",
+  "name": "Aura",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "8ea8079b059a",
+  "name": "Flash",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "7ee297858b8a",
+  "name": "Shockwave",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "bdd2537dcccf",
+  "name": "Streaks",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "4a1227424df0",
+  "name": "Glint",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "52091594cc72",
+  "name": "Smoke",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "db0fdf43fd7a",
+  "name": "Mote",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "e65dcc274179",
+  "name": "Lightning",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "f77d90a6ff33",
+  "name": "Glow",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "225941808346",
+  "name": "L panel",
+  "ext": "png"
+ },
+ {
   "id": "e673701fb363",
   "name": "Armor",
   "ext": "png"
@@ -55,6 +131,11 @@
   "ext": "png"
  },
  {
+  "id": "6f250ed63008",
+  "name": "L button",
+  "ext": "png"
+ },
+ {
   "id": "4d00aca0da04",
   "name": "Check",
   "ext": "png"
@@ -63,6 +144,22 @@
   "id": "efc261529495",
   "name": "Temple garden",
   "ext": "jpg"
+ },
+ {
+  "id": "fecaec656471",
+  "name": "Q card",
+  "ext": "png"
+ },
+ {
+  "id": "0a4a22f63928",
+  "name": "Coin spin",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "32ab356ee6be",
+  "name": "Q frame",
+  "ext": "png"
  },
  {
   "id": "2797e5c07bd3",
@@ -85,6 +182,12 @@
   "ext": "png"
  },
  {
+  "id": "5b1fe2f126e5",
+  "name": "Rays",
+  "ext": "png",
+  "texture": true
+ },
+ {
   "id": "b3f6d481d446",
   "name": "Sword",
   "ext": "png"
@@ -102,6 +205,11 @@
  {
   "id": "669969597ee3",
   "name": "Flask",
+  "ext": "png"
+ },
+ {
+  "id": "14c0ee9e7282",
+  "name": "Q button",
   "ext": "png"
  },
  {
@@ -125,14 +233,30 @@
   "ext": "png"
  },
  {
+  "id": "85fb113c7d05",
+  "name": "P card",
+  "ext": "png"
+ },
+ {
   "id": "8602d74cbd04",
   "name": "Corgi",
+  "ext": "png"
+ },
+ {
+  "id": "8193da7c1116",
+  "name": "P window",
   "ext": "png"
  },
  {
   "id": "61c230dcca39",
   "name": "Paw",
   "ext": "png"
+ },
+ {
+  "id": "47df3712fc3a",
+  "name": "Sparkle",
+  "ext": "png",
+  "texture": true
  },
  {
   "id": "6184ce25b26c",
@@ -157,6 +281,29 @@
  {
   "id": "bc9d8fa51e48",
   "name": "Red panda",
+  "ext": "png"
+ },
+ {
+  "id": "38f259e0b41f",
+  "name": "Heart",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "eb9d638a15ae",
+  "name": "Beam",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "af34924ca027",
+  "name": "Streak",
+  "ext": "png",
+  "texture": true
+ },
+ {
+  "id": "64d06f30e3c1",
+  "name": "P button",
   "ext": "png"
  },
  {

@@ -6,7 +6,11 @@ import { EFFECTS, effectsIn, hueOf, layered, recolored, resized, scaleOf } from 
 import { toRbxmx } from '../src/core/export.ts'
 import type { Doc } from '../src/core/edits.ts'
 import { get, type ColorSeq, type NumberSeq } from '../src/core/model.ts'
+import { Player } from '../src/core/live.ts'
 import { particles, pulse } from '../src/core/particles.ts'
+import { resolve } from '../src/core/resolve.ts'
+
+const V = { w: 1200, h: 700, insets: { left: 0, right: 0, top: 0, bottom: 0 } }
 
 const doc = (): Doc => ({ version: 1, screens: [{ class: 'ScreenGui', id: 'gui00001', name: 'Shop', children: [
   { class: 'TextButton', id: 'buy00001', name: 'Buy', props: { Size: [0, 180, 0, 180] }, interaction: { does: 'Open', target: 'win00001' } }, { class: 'Frame', id: 'win00001', name: 'Win', props: { Visible: false, Size: [0, 360, 0, 360] } }] }] })
@@ -36,4 +40,10 @@ test('what an effect cannot be is refused', () => {
   const no = (s: object, why: RegExp) => assert.throws(() => edits(doc(), [{ op: 'particles', in: 'Win', preset: 'Jackpot', ...s }], undefined, art), why)
   no({ on: 'Always' }, /burst/); no({ count: 5 }, /emitters/); no({ color: 'red' }, /color is like/); no({ preset: 'Coins', scale: 2 }, /for the effects/); no({ name: 'A: b' }, /colon/)
   assert.throws(() => edits(doc(), [{ op: 'particles', in: 'Win', preset: 'Jackpot' }, { op: 'particles', in: 'Win', preset: 'Jackpot' }], undefined, art), /already has/)
+})
+
+test('a picture after a press waits for the last part of what it set off', () => {
+  const d = edits(doc(), [{ op: 'particles', in: 'Buy', preset: 'Thunder strike', on: 'Press' }], undefined, art).doc, p = new Player(live => resolve(d, V, undefined, live))
+  p.press('buy00001', 100); const at = p.height(100)!; assert.ok(at > 100.6 && at < 101, `${at}`); assert.equal(p.height(200), null)
+  const late = edits(doc(), [{ op: 'particles', in: 'Buy', preset: 'Thunder strike', on: 'Press', delay: 1 }], undefined, art).doc, q = new Player(live => resolve(late, V, undefined, live)); q.press('buy00001', 100); assert.ok(q.height(100)! > 101.6)
 })

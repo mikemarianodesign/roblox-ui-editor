@@ -316,13 +316,13 @@ function doing(t: Target) {
   const by = opened(id); if (by.length) out.push(el('p', { className: 'about', textContent: `Target of ${by.slice(0, 3).map(n => n.name ?? n.class).join(', ')}${by.length > 3 ? ` and ${by.length - 3} more` : ''}.` }))
   return section('Interaction', out)
 }
-const LEAVES: Record<typeof FROM[number], string> = { Fade: 'Fade out', Scale: 'Scale down', Top: 'Slide to top', Bottom: 'Slide to bottom', Left: 'Slide to left', Right: 'Slide to right' }
-const MOVES: Record<typeof FROM[number], string> = { Fade: 'Fade', Scale: 'Scale up', Top: 'Slide from top', Bottom: 'Slide from bottom', Left: 'Slide from left', Right: 'Slide from right' }
+const LEAVES: Record<typeof FROM[number], string> = { Fade: 'Fade out', Scale: 'Scale down', Pop: 'Shrink to nothing', Top: 'Slide to top', Bottom: 'Slide to bottom', Left: 'Slide to left', Right: 'Slide to right' }
+const MOVES: Record<typeof FROM[number], string> = { Fade: 'Fade', Scale: 'Scale up', Pop: 'Pop from nothing', Top: 'Slide from top', Bottom: 'Slide from bottom', Left: 'Slide from left', Right: 'Slide from right' }
 /** How it comes in with the window it is in, and how it goes. */
 function animated(t: Target) {
   const id = t.n.id!, now_ = () => whole(id)?.motion, m = now_(), set = (motion: Motion | null) => commit([{ op: 'set', id, motion }])
   const pick = (name: string, none: string, value: string, write: (v: string) => void) => { const s = el('select', { ariaLabel: name }, el('option', { value: '', textContent: none }), ...FROM.map(f => el('option', { value: f, textContent: (name === 'Open' ? MOVES : LEAVES)[f] }))); s.value = value; s.onchange = () => write(s.value); return s }
-  const out: (HTMLElement | null)[] = [field('Open', pick('Open', 'None', m?.from ?? '', v => set(v ? { time: 0.25, ...(v === 'Scale' ? { style: 'Back' } : {}), ...now_(), from: v as Motion['from'] } : null)))]
+  const out: (HTMLElement | null)[] = [field('Open', pick('Open', 'None', m?.from ?? '', v => set(v ? { time: 0.25, ...(v === 'Scale' || v === 'Pop' ? { style: 'Back' } : {}), ...now_(), from: v as Motion['from'] } : null)))]
   if (m) {
     out.push(...easing(now_, v => set({ ...now_()!, ...v, ...(v.delay ? {} : { delay: undefined }) } as Motion)))
     out.push(field('Close', pick('Close', 'As it opens', m.close ? m.close.from ?? m.from : '', v => { const { close: was, ...w } = now_()!; set(v ? { ...w, close: { time: w.time, style: 'Quad', direction: 'In', ...was, from: v as Motion['from'] } } : w) })))

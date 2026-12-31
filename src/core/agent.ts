@@ -17,7 +17,7 @@ export type Said =
   | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
   | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; name?: string }
   /** An emitter with a preset's settings and picture. */
-  | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string; scale?: number; color?: string }
+  | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string; scale?: number; color?: string; delay?: number }
   /** A gamepad button for this one, with its picture on it. */
   | { op: 'hint'; id: string; key: string }
   /** A group of buttons that becomes one menu button where there is no room. */
@@ -181,6 +181,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, text
       } else if (s.op === 'particles') {
         const whole = effect(s.preset), p = whole ? PRESETS[0]! : preset(s.preset), into = find(d, s.in); if (!isGui(into)) throw new Error(`Particles come out of an element, and ${s.in} is a ${into.class}`)
         if (!texture) throw new Error('There are no pictures for presets here')
+        const wait = (b: Burst) => s.delay ? { delay: Math.round(((b.delay ?? 0) + s.delay) * 100) / 100 } : {}
         const inButton = () => { for (let q = index(d).get(into.id!); q; q = q.parent ? index(d).get(q.parent.id!) : undefined) if (isButton(q.node)) return true; return false }
         if (whole) {
           if (s.count !== undefined || s.props) throw new Error(`${whole.name} is made of ${whole.parts.length} emitters: count and props are for a preset of one. An effect takes scale and color; set changes one of its emitters afterward`)
@@ -189,7 +190,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, text
           const size = get<[number, number, number, number]>(into, 'Size'), w = size[0] ? 0 : size[1], h = size[2] ? 0 : size[3], name = s.name ?? whole.name; if (name.includes(':')) throw new Error('The name of an effect has no colon')
           if (effectsIn(into.children ?? []).some(g => g.name === name)) throw new Error(`${s.in} already has ${name}: give this one a name`)
           for (const n of layered(whole, texture, { on: s.on === 'Open' || s.on === undefined && s.button === undefined && !inButton() ? 'Open' : 'Press' }, s.scale ?? (w && h ? fitting(w, h) : 1), s.color)) {
-            const id = newId(), b = n.burst; delete n.burst; run([{ op: 'add', parent: into.id!, node: { ...n, id, name: n.name!.replace(whole.name, name) } }]); if (b) bursts(id, { ...b, ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op); made.push({ id, name: n.name!.replace(whole.name, name) })
+            const id = newId(), b = n.burst; delete n.burst; run([{ op: 'add', parent: into.id!, node: { ...n, id, name: n.name!.replace(whole.name, name) } }]); if (b) bursts(id, { ...b, ...wait(b), ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op); made.push({ id, name: n.name!.replace(whole.name, name) })
           }
           return
         }
@@ -198,7 +199,7 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, text
         const n = emitter(p, texture(p.texture), on === 'Always' ? undefined : { on, count: s.count ?? p.burst ?? 20 }), id = newId(), b = n.burst; delete n.burst
         const props: Record<string, Value | null> = { ...n.props, ...(on === 'Always' ? { Enabled: null } : {}), ...s.props }
         run([{ op: 'add', parent: into.id!, node: { ...n, id, name: s.name ?? n.name!, props: Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null).map(([k, v]) => [k, enumed(n.class, k, v as Value)])) as Props } }])
-        if (b) bursts(id, { ...b, ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op)
+        if (b) bursts(id, { ...b, ...wait(b), ...(s.button !== undefined ? { button: s.button } : {}) }, i, s.op)
         made.push({ id, name: s.name ?? n.name! })
       } else if (s.op === 'hint') run(shortcut(d, real(d, find(d, s.id)).node.id!, s.key))
       else if (s.op === 'collapse') { const m = collapse(d, real(d, find(d, s.id)).node.id!, { ...(s.name ? { name: s.name } : {}), ...(s.query ? { query: s.query } : {}) }); run(m.edits); made.push({ id: m.button, name: s.name ?? 'MenuButton' })

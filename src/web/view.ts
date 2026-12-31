@@ -655,7 +655,7 @@ export async function shoot(doc: Doc, d: Device, upright: boolean, element: stri
   const z = Math.min(1400 / Math.max(a.w, a.h), element ? 4 : 2), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(a.w * z)); c.height = Math.max(1, Math.round(a.h * z))
   const x = c.getContext('2d')!; x.scale(z, z); x.translate(-a.x, -a.y); world(x, v)
   // What the last press set off, as it is a moment later.
-  const went = last && player.went === last ? last : null, at = (n: Node): Emitting => ({ ...STILL(), now: went === null ? 1000 : went + 0.4, bursts: player.bursts(n.id!).filter(b => went !== null && b.at >= went) })
+  const then = last ? player.height(last) : null, at = (n: Node): Emitting => ({ ...STILL(), now: then ?? 1000, bursts: player.bursts(n.id!).filter(b => then !== null && b.at >= last) })
   const touched = guides && !component && held === 'Touch'; draw(x, touched ? roots.filter(r => !overControls(r.node)) : roots, images, at); if (touched) { controls(x, v); draw(x, roots.filter(r => overControls(r.node)), images, at) }
   for (const s of seen.values()) if (isImage(s.box.node) && !images.has(get(s.box.node, 'Image'))) blank(x, s, z)
   if (guides) safe(x, z, v)

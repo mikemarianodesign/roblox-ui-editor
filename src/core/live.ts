@@ -73,10 +73,11 @@ const CLEAR = ['BackgroundTransparency', 'TextTransparency', 'ImageTransparency'
 export type Shares = Partial<Record<Motion['from'], number>>
 /** Where something is then. It can come from one side and go to another. */
 export function moved(n: Node, at: Shares): { props?: Props; scale?: number } {
-  let out: { props?: Props; scale?: number } = {}; for (const [from, p] of Object.entries(at)) { const m = shifted({ ...n, props: { ...n.props, ...out.props } }, from as Motion['from'], p); out = { ...out, ...m, ...(m.props ? { props: { ...out.props, ...m.props } } : {}) } } return out
+  let out: { props?: Props; scale?: number } = {}; for (const [from, p] of Object.entries(at)) { const m = shifted({ ...n, props: { ...n.props, ...out.props } }, from as Motion['from'], p); out = { ...out, ...m, ...(m.scale !== undefined ? { scale: m.scale * (out.scale ?? 1) } : {}), ...(m.props ? { props: { ...out.props, ...m.props } } : {}) } } return out
 }
 function shifted(n: Node, from: Motion['from'], p: number): { props?: Props; scale?: number } {
   if (from === 'Scale') return { scale: 0.8 + 0.2 * p }
+  if (from === 'Pop') return { scale: 0.001 + 0.999 * p }
   if (from === 'Fade') return { props: Object.fromEntries((n.class === 'CanvasGroup' ? ['GroupTransparency'] : CLEAR.filter(k => get(n, k) !== undefined)).map(k => { const r = get<number>(n, k); return [k, Math.max(0, Math.min(1, 1 + (r - 1) * p))] })) }
   const [xs, xo, ys, yo] = get<UDim2>(n, 'Position'), d = 1 - p; return { props: { Position: from === 'Left' ? [xs - d, xo, ys, yo] : from === 'Right' ? [xs + d, xo, ys, yo] : from === 'Top' ? [xs, xo, ys - d, yo] : [xs, xo, ys + d, yo] } }
 }
@@ -121,8 +122,8 @@ export class Player {
   /** The emitters that wait for this go off. */
   private burst(trees: Node[], id: string, now: number) { for (const w of waits(trees, new Set(windows(trees).keys()))) if (w.button === id || w.window === id) this.emitted.set(w.n.id!, [...(this.emitted.get(w.n.id!) ?? []).slice(-9), { at: now + (w.n.burst!.delay ?? 0), count: w.n.burst!.count }]) }
   bursts(id: string): Emitting['bursts'] { return this.emitted.get(id) ?? [] }
-  /** When something last went off. */
-  get went(): number | null { const all = [...this.emitted.values()].flat().map(b => b.at); return all.length ? Math.max(...all) : null }
+  /** For a picture: the moment at which everything that this press set off shows, a little after the last of it went off. Null if it set off nothing. */
+  height(press: number): number | null { const all = [...this.emitted.values()].flat().map(b => b.at).filter(at => at >= press); return all.length ? Math.max(...all) + 0.35 : null }
   /** A button is used. */
   press(id: string, now: number) {
     const trees = this.resolve(this.live), at = byId(trees), n = at.get(id)?.n, a = n?.interaction; if (!n || get(n, 'Interactable') === false) return

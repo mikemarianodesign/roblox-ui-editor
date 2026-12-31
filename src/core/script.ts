@@ -230,7 +230,8 @@ local function run(gui)
 			return nil
 		end
 		local scale = nil
-		if m.open.from == "Scale" or m.close.from == "Scale" then
+		local SMALL = { Scale = 0.8, Pop = 0.001 }
+		if SMALL[m.open.from] or SMALL[m.close.from] then
 			scale = element:FindFirstChildOfClass("UIScale")
 			if not scale then
 				scale = Instance.new("UIScale")
@@ -240,9 +241,9 @@ local function run(gui)
 		end
 		-- The properties that this way of moving is about, each with its value away from rest.
 		local function gone(from)
-			if from == "Scale" then
+			if SMALL[from] then
 				return { Scale = function(v)
-					return v * 0.8
+					return v * SMALL[from]
 				end }
 			elseif AWAY[from] then
 				return { Position = function(v)

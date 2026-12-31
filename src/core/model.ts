@@ -32,7 +32,7 @@ export const SHORTCUTS = ['ButtonY', 'ButtonX', 'ButtonB', 'ButtonL1', 'ButtonR1
 export const glyph = (key: string) => `rbxasset://textures/ui/Controls/DefaultController/${key}@2x.png`
 export const glyphKey = (image: unknown) => typeof image === 'string' ? /^rbxasset:\/\/textures\/ui\/Controls\/DefaultController\/(\w+)@2x\.png$/.exec(image)?.[1] : undefined
 export const REFS = ['target', 'fill', 'handle', 'label'] as const
-export const FROM = ['Fade', 'Scale', 'Top', 'Bottom', 'Left', 'Right'] as const
+export const FROM = ['Fade', 'Scale', 'Pop', 'Top', 'Bottom', 'Left', 'Right'] as const
 /** How long a change takes, as TweenInfo has it. */
 export interface Timing { time: number; style?: string; direction?: string; delay?: number }
 /** How it comes in when the window it is in, or is, opens. Without `close`, it goes the same way. */
