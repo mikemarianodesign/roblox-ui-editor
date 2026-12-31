@@ -9,9 +9,9 @@ import { CLASSES, CORNERS, DEFAULTS, isToken, valid, type Glides, type Kind, typ
 import type { Piece } from './sheet.ts'
 
 /** An instance as Studio has it: its class and name, and only what is not at its default. */
-export interface Dump { c: string; n: string; p?: Record<string, unknown>; /** Tags. */ t?: string[]; /** A StyleSheet's tokens: type and value. */ a?: Record<string, [string, unknown]>; /** A StyleRule. */ r?: { s: string; p: Record<string, unknown>; g: Glides }; /** A StyleQuery's conditions. */ q?: Record<string, unknown>; /** A sum of a script this tool made. */ s?: string; /** Nothing this tool has. */ x?: boolean; k?: Dump[] }
+export interface Dump { c: string; n: string; /** The element it was made from, as the send wrote on it. A copy made in Studio says the same. */ i?: string; p?: Record<string, unknown>; /** Tags. */ t?: string[]; /** A StyleSheet's tokens: type and value. */ a?: Record<string, [string, unknown]>; /** A StyleRule. */ r?: { s: string; p: Record<string, unknown>; g: Glides }; /** A StyleQuery's conditions. */ q?: Record<string, unknown>; /** A sum of a script this tool made. */ s?: string; /** Nothing this tool has. */ x?: boolean; k?: Dump[] }
 /** The same as it was sent, with which element it is, or which styles or elements a rule is from. */
-export interface Base extends Dump { id?: string; ids?: string[]; when?: string; cls?: string; k?: Base[] }
+export interface Base extends Dump { id?: string; ids?: string[]; when?: string; cls?: string; /** Brought in from Studio and not sent since, so its id is not on it there. */ fresh?: true; k?: Base[] }
 /** What was sent, by screen. Without a base it still has to be read from what `doc` makes. */
 export interface Sent { doc: Doc; base: Record<string, Base> }
 
@@ -50,7 +50,7 @@ local function READ(i)
 	if props then
 		local f=FRESH[i.ClassName] or Instance.new(i.ClassName)
 		FRESH[i.ClassName]=f
-		o.p,o.t={},i:GetTags()
+		o.p,o.t,o.i={},i:GetTags(),i:GetAttribute("UIWebId")
 		for _,k in props do
 			local ok,v=pcall(function() return i[k] end)
 			if ok and v~=f[k] then o.p[k]=ser(v) end
@@ -112,7 +112,7 @@ export interface Read { screens: { id: string; name: string; sent?: string; tree
 /** Luau has one kind of empty table. */
 const table = <T>(v: T | undefined): T => (Array.isArray(v) && !v.length || v === undefined ? {} : v) as T
 export function tidy(d: Dump): Dump {
-  return { c: d.c, n: d.n, ...(d.p ? { p: table(d.p) } : {}), ...(d.t ? { t: Object.values(d.t) } : {}), ...(d.a ? { a: table(d.a) } : {}), ...(d.q ? { q: table(d.q) } : {}), ...(d.s ? { s: d.s } : {}), ...(d.x ? { x: true } : {}), ...(d.k ? { k: Object.values(d.k).map(tidy) } : {}),
+  return { c: d.c, n: d.n, ...(typeof d.i === 'string' ? { i: d.i } : {}), ...(d.p ? { p: table(d.p) } : {}), ...(d.t ? { t: Object.values(d.t) } : {}), ...(d.a ? { a: table(d.a) } : {}), ...(d.q ? { q: table(d.q) } : {}), ...(d.s ? { s: d.s } : {}), ...(d.x ? { x: true } : {}), ...(d.k ? { k: Object.values(d.k).map(tidy) } : {}),
     ...(d.r ? { r: { s: d.r.s, p: table(d.r.p), g: Object.fromEntries(Object.entries(table(d.r.g)).map(([k, t]) => [k, brief(t)])) } } : {}) }
 }
 const brief = (t: Timing): Timing => ({ time: t.time, ...(t.style && t.style !== 'Quad' ? { style: t.style } : {}), ...(t.direction && t.direction !== 'Out' ? { direction: t.direction } : {}), ...(t.delay ? { delay: t.delay } : {}) })
@@ -137,19 +137,29 @@ function alike(a: Dump, b: Dump): number { const x = [...Object.entries(a.p ?? {
 class Match {
   readonly now = new Map<Dump, Base>(); readonly was = new Map<Base, Dump>()
   readonly up = new Map<Dump, Dump>()
-  private base: Base; private top: Dump
+  private base: Base; private top: Dump; /** Elements have their ids on them, so what is not found by its id is gone. */ private ids = false
   constructor(base: Base, now: Dump) {
     this.base = base; this.top = now; for (const t of [base, now] as Dump[]) for (const [d] of walk(t)) d.k?.forEach(c => this.up.set(c, d))
-    this.pair(base, now)
+    this.put(base, now); this.marked(); for (const [n, b] of [...this.now]) this.kids(b, n)
     for (let more = true; more;) more = this.renamed() || this.moved()
   }
   private put(b: Base, n: Dump) { this.now.set(n, b); this.was.set(b, n) }
-  private pair(b: Base, n: Dump) {
-    this.put(b, n); const from = (b.k ?? []).filter(c => known(c) && !this.was.has(c)), to = (n.k ?? []).filter(c => known(c) && !this.now.has(c)), found: [Base, Dump][] = []
-    for (const ok of [(x: Base, y: Dump) => plain(x) === plain(y), (x: Base, y: Dump) => x.c === y.c && x.n === y.n]) for (const x of [...from]) { const i = to.findIndex(y => x.c === y.c && ok(x, y)); if (i < 0) continue; found.push([x, to.splice(i, 1)[0]!]); from.splice(from.indexOf(x), 1) }
+  /** By the element's id, whatever it is called now and wherever it is. Of an element and its copies, the one that is most where it was. */
+  private marked() {
+    const all = new Map<string, Dump[]>(); for (const [d] of walk(this.top)) if (d.i && d !== this.top && known(d)) all.set(d.i, [...all.get(d.i) ?? [], d])
+    this.ids = all.size > 0
+    for (const [b] of walk(this.base)) {
+      const same = b.id && b !== this.base ? all.get(b.id)?.filter(d => d.c === b.c) ?? [] : [], up = this.up.get(b) as Base | undefined, near = (d: Dump) => { const p = this.up.get(d); return (p && up && (p === this.was.get(up) || p.i === up.id) ? 2 : 0) + (d.n === b.n ? 1 : 0) }
+      const best = same.reduce<Dump | undefined>((x, d) => !x || near(d) > near(x) ? d : x, undefined); if (best) this.put(b, best)
+    }
+  }
+  private pair(b: Base, n: Dump) { this.put(b, n); this.kids(b, n) }
+  private kids(b: Base, n: Dump) {
+    const from = (b.k ?? []).filter(c => known(c) && !this.was.has(c)), to = (n.k ?? []).filter(c => known(c) && !this.now.has(c)), found: [Base, Dump][] = []
+    for (const ok of [(x: Base, y: Dump) => plain(x) === plain(y), (x: Base, y: Dump) => x.c === y.c && x.n === y.n]) for (const x of [...from]) { const i = to.findIndex(y => x.c === y.c && ok(x, y) && (!y.i || !x.id || x.fresh || y.i === x.id)); if (i < 0) continue; found.push([x, to.splice(i, 1)[0]!]); from.splice(from.indexOf(x), 1) }
     for (const [x, y] of found) this.pair(x, y)
   }
-  private left() { return { gone: [...walk(this.base)].map(x => x[0]).filter(b => b.id && !this.was.has(b)), extra: [...walk(this.top)].map(x => x[0]).filter(d => known(d) && d.p && !this.now.has(d)) } }
+  private left() { return { gone: [...walk(this.base)].map(x => x[0]).filter(b => b.id && !this.was.has(b) && (!this.ids || b.fresh)), extra: [...walk(this.top)].map(x => x[0]).filter(d => known(d) && d.p && !this.now.has(d)) } }
   /** Another name in the same place. Not if either name is still to be found somewhere else. */
   private renamed(): boolean {
     const { gone, extra } = this.left()
@@ -227,15 +237,15 @@ export function changes(cur: Doc, sent: Sent, screen: string, now: Dump, asset?:
     if (!b) {
       if (!n.p || !up || adding.has(n)) continue
       const into = m.now.get(up); if (!into?.id) continue
-      const moves: Edit[] = [], put: (() => void)[] = []
+      const moves: Edit[] = [], put: (() => void)[] = [], came: string[] = []
       const build = (d: Dump): [Node, Base] => {
-        adding.add(d); const id = newId(), kids: Node[] = [], mine: Base = { c: d.c, n: d.n, id, p: structuredClone(d.p ?? {}), t: [...d.t ?? []], k: [] }, dressed = styles.filter(s => s.class === d.c && d.t?.includes(s.name!)).map(s => s.id!)
-        for (const c of d.k ?? []) { const had = m.now.get(c); if (had?.id) { moves.push({ op: 'move', id: had.id, parent: id }); put.push(() => { const p = parentIn(base, had); if (p) p.k = p.k!.filter(x => x !== had); mine.k!.push(had) }) } else if (known(c) && c.p) { const [x, y] = build(c); kids.push(x); mine.k!.push(y) } }
+        adding.add(d); const id = newId(), kids: Node[] = [], mine: Base = { c: d.c, n: d.n, id, fresh: true, p: structuredClone(d.p ?? {}), t: [...d.t ?? []], k: [] }, dressed = styles.filter(s => s.class === d.c && d.t?.includes(s.name!)).map(s => s.id!)
+        for (const c of d.k ?? []) { const had = m.now.get(c); if (had?.id) { moves.push({ op: 'move', id: had.id, parent: id }); came.push(had.n); put.push(() => { const p = parentIn(base, had); if (p) p.k = p.k!.filter(x => x !== had); mine.k!.push(had) }) } else if (known(c) && c.p) { const [x, y] = build(c); kids.push(x); mine.k!.push(y) } }
         const props = Object.fromEntries(Object.entries(d.p ?? {}).map(([k, v]) => [k, read(v, CLASSES[d.c]![k]!, asset)]))
         return [{ class: d.c, id, name: d.n, ...(Object.keys(props).length ? { props } : {}), ...(dressed.length ? { styles: dressed } : {}), ...(kids.length ? { children: kids } : {}) }, mine]
       }
       const [node, mine] = build(n), inst = into.id.includes('/') || !!index(cur).get(into.id)?.node.component, count = inside(node).length
-      add({ order: 0, who: who(n), what: `Added ${n.c}${count ? ` with ${count} inside` : ''}`, ...(inst ? { no: 'It was added inside an instance of a component. It stays in Studio, or add it to the component here.' } : {}), kept: true, edits: [{ op: 'add', parent: into.id, node }, ...moves], take: () => { put.forEach(f => f()); (into.k ??= []).push(mine) } }, `+${into.id}/${n.n}/${plain(n)}`)
+      add({ order: 0, who: who(n), what: `Added ${n.c}${count ? ` with ${count} inside` : ''}${came.length ? `, and moved ${came.slice(0, 3).join(', ')}${came.length > 3 ? ` and ${came.length - 3} more` : ''} into it` : ''}`, ...(inst ? { no: 'It was added inside an instance of a component. It stays in Studio, or add it to the component here.' } : {}), kept: true, edits: [{ op: 'add', parent: into.id, node }, ...moves], take: () => { put.forEach(f => f()); (into.k ??= []).push(mine) } }, `+${into.id}/${n.n}/${plain(n)}`)
       // Sending puts back a modifier that the element has here already.
       const last = out.at(-1)!; if (last.no && !inst && /^UI/.test(n.c)) delete last.kept
       continue

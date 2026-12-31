@@ -86,6 +86,11 @@ export class Store {
   undo(name: string): Snapshot { const o = this.at(name), d = o.undo.pop(); if (!d) return this.read(name); o.redo.push(o.doc); return this.changed(name, o, d) }
   redo(name: string): Snapshot { const o = this.at(name), d = o.redo.pop(); if (!d) return this.read(name); o.undo.push(o.doc); return this.changed(name, o, d) }
 
+  /** Is this what the file is now, or was on the way here? Undone steps are not. */
+  went(name: string, doc: Doc): boolean { const o = this.at(name); return o.doc === doc || o.undo.includes(doc) }
+  /** So many steps back that the first are forgotten. */
+  forgets(name: string): boolean { return this.at(name).undo.length >= 200 }
+
   private write(name: string, doc: Doc) { const p = this.path(name), t = `${p}.${process.pid}.tmp`; writeFileSync(t, JSON.stringify(doc, null, 1)); renameSync(t, p) }
   private save(name: string) { const o = this.open.get(name); if (!o?.dirty) return; clearTimeout(o.timer); this.write(name, o.doc); o.dirty = false }
   /** Whatever has not been written yet. */

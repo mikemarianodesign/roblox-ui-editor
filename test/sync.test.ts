@@ -48,3 +48,16 @@ test('a file goes to its place and to packages, and only its own', { timeout: 60
   store.edit('Best', [{ op: 'add', parent: 's', node: { class: 'ImageLabel', id: 'i', name: 'I', props: { Image: 'local://aaaaaaaaaaaa' } } }]); const n = roblox.scripts.length; await assert.rejects(sync.place('Best', go), /not on Roblox yet/); assert.equal(roblox.scripts.length, n)
   roblox.scopes = [{ name: 'asset', operations: ['read', 'write'] }]; const { keyInfo } = await import('../src/server/roblox.ts'); await keyInfo(settings, true); await assert.rejects(sync.place('Best', go), /luau-execution-sessions/)
 })
+test('undoing what was brought in from Studio lists it again, and redoing does not', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-back-')); t.after(() => { store.flush(); rmSync(dir, { recursive: true, force: true }) })
+  const [{ Sync }, { Work }, { Store }, { Library }, { Settings }] = await Promise.all([import('../src/server/sync.ts'), import('../src/server/work.ts'), import('../src/server/store.ts'), import('../src/server/library.ts'), import('../src/server/settings.ts')])
+  const store = new Store(dir), d: Doc = { version: 1, screens: [{ class: 'ScreenGui', id: 's', name: 'Hud', children: [{ class: 'TextLabel', id: 't', name: 'T', props: { Text: 'x' } }] }] }; let sent = '', text = 'x', name = 'T'
+  const tree = () => ({ c: 'ScreenGui', n: 'Hud', p: {}, t: [], k: [{ c: 'TextLabel', n: name, i: 't', p: { Text: text }, t: [], k: [] }] })
+  const sync = new Sync(new Work(store, new Library(dir, () => {}), new Settings(join(dir, 'settings.json'))), { list: async () => [{ id: '1', name: 'Test', playing: false }], run: async (_, code) => { const m = /^local SENT,WAS="([0-9a-f]+)"/m.exec(code); if (m) { sent = m[1]!; return JSON.stringify({ ok: true, added: [], updated: ['Hud'], left: [], kept: 0, version: 0, trees: { s: tree() } }) } return JSON.stringify({ screens: sent ? [{ id: 's', name: 'Hud', sent, tree: tree() }] : [], built: {} }) } })
+  const found = async () => (await sync.look('Game')).changes.map(c => c.what), undo = () => { store.undo('Game'); sync.followed('Game') }, redo = () => { store.redo('Game'); sync.followed('Game') }
+  store.create('Game', d); assert.ok('done' in await sync.send('Game', false)); assert.deepEqual(await found(), [])
+  text = 'y'; assert.equal((await sync.bring('Game', 'all')).brought.length, 1); name = 'Title'; await sync.bring('Game', 'all'); assert.deepEqual(await found(), [])
+  undo(); assert.deepEqual(await found(), ['Name']); undo(); assert.deepEqual((await found()).sort(), ['Name', 'Text']); assert.ok('trouble' in await sync.send('Game', false), 'it asks first')
+  redo(); assert.deepEqual(await found(), ['Name']); redo(); assert.deepEqual(await found(), [])
+  undo(); store.edit('Game', [{ op: 'set', id: 't', props: { Rotation: 5 } }]); assert.deepEqual(await found(), ['Name'])
+})

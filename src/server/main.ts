@@ -76,7 +76,7 @@ const does: Record<string, (b: any) => unknown> = {
     // Pasted from another project: its images come along.
     const ids = [...new Set([...JSON.stringify(b.edits).matchAll(/local:\/\/([a-z0-9]{12})/g)].map(m => m[1]!))]; if (ids.length) projects.bring(ids, of(b).library)
     return r
-  }, undo: b => store.undo(b.name), redo: b => store.redo(b.name),
+  }, undo: b => { const s = store.undo(b.name); of(b).sync.followed(b.name); return s }, redo: b => { const s = store.redo(b.name); of(b).sync.followed(b.name); return s },
   create: b => store.create(b.name, b.doc), example: b => example(String(b.name), store, at(b).library, at(b).project), duplicate: b => store.duplicate(b.name), rename: b => projects.rename(b.name, String(b.to)), trash: b => { projects.trash(b.name); return {} },
   move: b => projects.move(b.name, typeof b.to === 'string' ? b.to : null),
   newproject: b => ({ name: store.newProject(String(b.name)) }), renameproject: b => ({ name: projects.renameProject(b.name, String(b.to)) }), trashproject: b => { projects.trashProject(b.name); return {} },

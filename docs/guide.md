@@ -130,6 +130,8 @@ The effects are in `src/core/effects.ts`, and `scripts/effects` has the scripts 
 
 What comes back: properties, text, images, names, parents, added and deleted elements, corner radii, style tags, tokens, the properties and transitions of styles and variants, and query sizes. A change to part of a component's instance becomes an override on that instance; a change to a rule every instance shares goes to the component. What was changed on both sides is marked, and only taken if you check it. What can't come back is listed with why: names, parents and deletions inside an instance, selectors, new or deleted style rules, and edits to the generated `Interactions` script.
 
+Each element that is sent has its id on it, in the attribute `UIWebId`, so it is known again when it was renamed and moved at once. A copy made in Studio has the same id; the one that is most where the original was is taken for it, and the other is new. Undoing *Bring in* in the editor lists the changes again.
+
 What was sent is kept in `Sent`, next to your files (the last 40 of each file), and `src/core/studio.ts` compares it with what Studio has. Syncing to a place on Roblox keeps it too, so changes made in Studio after that can be brought in once the place is open. That sync does not look for them itself: it still replaces changed properties without asking.
 
 Measured in Studio, Dec 30 2026: a script run over MCP is one undo step; its answer is cut at 100,000 characters, so longer ones come in parts; a property at its class default reads as not set, whatever a style gives it.

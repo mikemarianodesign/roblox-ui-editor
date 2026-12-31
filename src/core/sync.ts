@@ -77,7 +77,7 @@ return {names=names,version=game.PlaceVersion}
 `
 const BODY = `local Http=game:GetService("HttpService")
 local StarterGui=game:GetService("StarterGui")
-local MARK,PARTS="UIWebSync","UIWebParts"
+local MARK,PARTS,ID="UIWebSync","UIWebParts","UIWebId"
 local function json(i,name)
 	local v=i:GetAttribute(name)
 	if type(v)~="string" then return nil end
@@ -137,7 +137,10 @@ for _,j in jobs do
 	local byId,byPath={}, {}
 	local function learn(i,path)
 		byPath[path]=i
-		if now[path] then byId[now[path][1]]=i end
+		local id=now[path] and now[path][1]
+		if id then byId[id]=i end
+		-- So it is known again in Studio, whatever it is called there and wherever it is put.
+		if id and string.sub(id,1,1)~="=" then i:SetAttribute(ID,id) end
 		eachChild(i,path,learn)
 	end
 	learn(ui,"")
@@ -158,7 +161,7 @@ for _,j in jobs do
 		if to then j.new[i]=to end
 		if to and not i:IsA("StyleSheet") then
 			for k,v in i:GetAttributes() do
-				if k~=MARK and k~=PARTS and to:GetAttribute(k)==nil then to:SetAttribute(k,v) end
+				if k~=MARK and k~=PARTS and k~=ID and to:GetAttribute(k)==nil then to:SetAttribute(k,v) end
 			end
 			if p then for _,t in i:GetTags() do if not table.find(p,t,2) then to:AddTag(t) end end end
 		end
@@ -182,7 +185,13 @@ for _,j in jobs do
 	if j.old then home=j.old.Parent end
 	-- In this order one undo in Studio takes all of it back: nothing is out of the place in between.
 	j.ui.Parent=home
-	for _,v in j.moves do v[1].Parent=v[2] out.kept+=1 end
+	for _,v in j.moves do
+		-- A copy of one of ours is not that one.
+		v[1]:SetAttribute(ID,nil)
+		for _,d in v[1]:GetDescendants() do if d:GetAttribute(ID)~=nil then d:SetAttribute(ID,nil) end end
+		v[1].Parent=v[2]
+		out.kept+=1
+	end
 	for _,c in j.drops do c.Parent=nil end
 	if j.old then j.old.Parent=nil end
 	table.insert(j.old and out.updated or out.added,j.ui.Name)

@@ -31,6 +31,8 @@ export class Sync {
   private work: Work
   private all: Record<string, Link> = {}
   private going = new Set<string>()
+  /** What was brought in from Studio, and what each send was before and after that: undoing it in the file makes it a change in Studio again. */
+  private took: { key: string; before: Doc; after: Doc; on: boolean; sent: { id: string; was: string; now: string }[] }[] = []
   private studios_: Studios
   constructor(work: Work, studios: Studios = new Helper()) {
     this.work = work; this.studios_ = studios
@@ -109,6 +111,14 @@ export class Sync {
   }
   private was(key: string, id: string | undefined): Was | undefined { if (!id || !/^[0-9a-f]{10}$/.test(id)) return; try { return JSON.parse(readFileSync(join(this.kept(key), `${id}.json`), 'utf8')) } catch { return } }
 
+  /** After an undo or a redo in the file. */
+  followed(name: string) {
+    const key = this.all[leafOf(name)]?.key, mine = this.took.filter(t => t.key === key), store = this.work.store, put = (t: typeof mine[number], on: boolean) => { t.on = on; for (const s of t.sent) { const path = join(this.kept(t.key), `${s.id}.json`); if (existsSync(path)) { writeFileSync(path + '.tmp', on ? s.now : s.was); renameSync(path + '.tmp', path) } } }
+    const holds = (t: typeof mine[number]) => store.went(name, t.after) || t.on && store.forgets(name) && !store.went(name, t.before)
+    for (const t of [...mine].reverse()) if (t.on && !holds(t)) put(t, false)
+    for (const t of mine) if (!t.on && holds(t)) put(t, true)
+  }
+
   studios(): Promise<Open[]> { return this.studios_.list() }
   private async studio(id?: string): Promise<Open> {
     const all = await this.studios_.list(); if (!all.length) throw new Error('No place is open in Studio')
@@ -145,10 +155,11 @@ export class Sync {
       const edits: Edit[] = [], done: Found[] = [], left = c.found.filter(f => !want.includes(f)); let doc = c.cur
       for (const f of want) try { doc = apply(doc, f.edits); edits.push(...f.edits); done.push(f) } catch (e) { left.push({ ...f, no: (e as Error).message }) }
       if (this.work.store.read(name).doc !== c.cur) throw new Error('The file changed meanwhile. Try again.')
-      if (edits.length) this.work.store.edit(name, edits)
+      const before = new Map([...c.were].map(([id, w]) => [id, JSON.stringify(w)])), after = edits.length ? this.work.store.edit(name, edits).doc : c.cur
       for (const f of done) for (const t of f.take) t()
       const ids = await this.work.ids()
       for (const [id, w] of c.were) { for (const f of done) try { w.doc = apply(w.doc, resolvedEdits(f.edits, ids)) } catch { /* that part was not in what was sent */ } if (id !== 'last') this.keep(c.link.key, w, id) }
+      if (after !== c.cur) { this.took.push({ key: c.link.key, before: c.cur, after, on: true, sent: [...c.were].filter(([id]) => id !== 'last').map(([id, w]) => ({ id, was: before.get(id)!, now: JSON.stringify(w) })) }); if (this.took.length > 20) this.took.shift() }
       return { brought: done.map(shown), left: left.map(shown) }
     })
   }
