@@ -13,7 +13,7 @@
   <a href="docs/guide.md">Guide</a>
 </p>
 
-![A tour: three finished screens, then an agent builds a pet window, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
+![A tour: three finished screens, then an agent builds a pet window piece by piece while the Elements list fills up, it is changed by hand, tested on a phone, a laptop and a console, sent to Studio, edited there and brought back](docs/tour.webp)
 
 - **Real Roblox instances.** Frames, UIListLayouts, UIStrokes, UIShadows, StyleSheets and style queries, with their real property names. Nothing is converted on the way out.
 - **Looks like Studio.** It uses the fonts in your copy of Studio, and its layout is tested against rectangles measured there.
@@ -32,7 +32,7 @@
 
 **From the editor into a game**
 
-![A loadout, a win screen and a HUD are built in the editor, tapped through on an upright phone, exported and sent to Studio, then used in a sci-fi game on a computer and on upright phones](docs/game.webp)
+![A loadout, a win screen and a HUD are built in the editor while the Elements list fills up, tapped through on an upright phone, exported and sent to Studio, then used in a sci-fi game on a computer and on upright phones](docs/game.webp)
 
 The screens of Station, a sci-fi demo game. Its scripts fill the health and energy bars, show the prompts and open the win screen.
 
