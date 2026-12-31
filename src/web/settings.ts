@@ -20,7 +20,7 @@ export async function settings() {
   const save = (v: object) => attempt(async () => { try { show(await ask('settings', v)); toast('Saved') } catch (e) { show(await ask('settings')); throw e } finally { void loadImages().catch(() => {}) } })
   const show = (s: any) => {
     const group = el('input', { value: s.group, placeholder: 'Your own account', inputMode: 'numeric', ariaLabel: 'Group ID' }); group.onchange = () => save({ group: group.value })
-    const by = el('select', { ariaLabel: 'Image generation' }, new Option('Whichever is set up', 'auto'), new Option('ChatGPT', 'chatgpt'), new Option('OpenAI API key', 'openai'), new Option('Off', 'off')); by.value = s.images; by.onchange = () => save({ images: by.value })
+    const by = el('select', { ariaLabel: 'Image generation' }, new Option('Whichever is set up', 'auto'), new Option('ChatGPT', 'chatgpt'), new Option('OpenAI API key', 'openai'), new Option('Gemini API key', 'gemini'), new Option('Off', 'off')); by.value = s.images; by.onchange = () => save({ images: by.value })
     // Kept in this browser, as the open panels are.
     const pick = el('input', { type: 'color', ariaLabel: 'Canvas color in Play' }), hex = el('input', { type: 'text', spellcheck: false, maxLength: 7, ariaLabel: 'Canvas color in Play, as hex' })
     const shown = () => { pick.value = saved('playing', PLAYING); hex.value = pick.value.toUpperCase() }, use = (v: string) => { keep('playing', v); paintPlaying(); shown() }
@@ -33,7 +33,8 @@ export async function settings() {
           el('p', { className: 'note', textContent: s.agentAt ? `An agent was last here ${ago(s.agentAt)}.` : 'Start a new session after adding it. The ChatGPT website can’t reach tools on your computer; Codex can.' })] : [])),
       el('section', {}, el('h3', { textContent: 'Roblox' }), said(s.roblox.ready, s.roblox.note), el('label', { className: 'stack' }, 'Open Cloud API key', secret(s.has.roblox, 'robloxKey', 'Roblox API key')), ...(s.keyFile ? [el('small', { textContent: `Read from ${s.keyFile}` })] : []),
         el('label', { className: 'stack' }, 'Upload for a group (its ID)', group), check(s.uploads, 'Let agents upload images without asking me', 'uploads'), check(s.syncs, 'Let agents sync without asking me', 'syncs')),
-      el('section', {}, el('h3', { textContent: 'Image generation' }), el('label', { className: 'stack' }, 'Generate with', by), said(s.maker.chatgpt.ready, `ChatGPT: ${s.maker.chatgpt.note}`), el('label', { className: 'stack' }, 'OpenAI API key', secret(s.has.openai, 'openaiKey', 'OpenAI API key')), said(s.maker.openai.ready, s.maker.openai.note)),
+      el('section', {}, el('h3', { textContent: 'Image generation' }), el('label', { className: 'stack' }, 'Generate with', by), said(s.maker.chatgpt.ready, `ChatGPT: ${s.maker.chatgpt.note}`), el('label', { className: 'stack' }, 'OpenAI API key', secret(s.has.openai, 'openaiKey', 'OpenAI API key')), said(s.maker.openai.ready, s.maker.openai.note),
+        el('label', { className: 'stack' }, 'Gemini API key', secret(s.has.gemini, 'geminiKey', 'Gemini API key')), said(s.maker.gemini.ready, s.maker.gemini.note)),
       el('section', {}, el('h3', { textContent: 'Help' }), el('div', { className: 'pair wide helps' }, ...help().map(b => { b.addEventListener('click', () => d.close()); return b }))))
   }
   d.append(el('h2', { textContent: 'Settings' }), body, el('menu', {}, button('Done', '', () => d.close())))

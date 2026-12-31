@@ -1,5 +1,5 @@
-// Images made from a description: by ChatGPT, through the Codex app and the person's own sign-in, or by the OpenAI
-// API with a key from Settings. From Media Stitch Web. Neither is required: without one, asking says what to set up.
+// Images made from a description: by ChatGPT, through the Codex app and the person's own sign-in, or by OpenAI's or
+// Google's API with a key from Settings. From Media Stitch Web. None is required: without one, asking says what to set up.
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -12,7 +12,9 @@ import { clearness, cutout, decode, encode, shrink, trim } from './png.ts'
 export const SHAPES = { square: [1024, 1024], portrait: [1024, 1536], landscape: [1536, 1024] } as const
 export type Shape = keyof typeof SHAPES
 export interface Asked { prompt: string; shape?: Shape; /** Cut out, with nothing behind it. */ clear?: boolean; /** A frame to be 9-sliced. */ slice?: boolean; /** The longer side, in pixels. */ size?: number; text?: boolean; /** Images to follow the look of. */ like?: string[]; draft?: boolean }
-export interface MakerStatus { chatgpt: { ready: boolean; note: string }; openai: { ready: boolean; note: string }; using: 'chatgpt' | 'openai' | null; why: string }
+export type Maker = 'chatgpt' | 'openai' | 'gemini'
+type Ready = { ready: boolean; note: string }
+export interface MakerStatus { chatgpt: Ready; openai: Ready; gemini: Ready; using: Maker | null; why: string }
 
 const WIN = process.platform === 'win32'
 const PATH = [process.env.PATH ?? '', ...(WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.local/bin')])].join(delimiter)
@@ -49,11 +51,12 @@ async function codex(again: boolean) {
   return (codexSeen = { at: Date.now(), ready, note })
 }
 export async function makerStatus(s: Settings, again = false): Promise<MakerStatus> {
-  const c = await codex(again), k = s.openaiKey, chatgpt = { ready: c.ready, note: c.note }
+  const c = await codex(again), k = s.openaiKey, g = s.geminiKey, chatgpt = { ready: c.ready, note: c.note }
   const openai = { ready: !!k, note: k ? `Key ending ${k.slice(-4)}. OpenAI bills each image to it.` : 'No key. Make one at platform.openai.com under API keys.' }
-  const want = s.now.images, using = want === 'off' ? null : want === 'chatgpt' ? c.ready ? 'chatgpt' : null : want === 'openai' ? k ? 'openai' : null : c.ready ? 'chatgpt' : k ? 'openai' : null
-  const why = using ? '' : want === 'off' ? 'Image generation is turned off in Settings.' : want === 'chatgpt' ? c.note : want === 'openai' ? openai.note : 'Nothing is set up to generate images. In Settings, sign in to ChatGPT through Codex or add an OpenAI API key.'
-  return { chatgpt, openai, using, why }
+  const gemini = { ready: !!g, note: g ? `Key ending ${g.slice(-4)}. Google bills each image to it.` : 'No key. Make one at aistudio.google.com. Its project needs billing turned on.' }
+  const all = { chatgpt, openai, gemini }, want = s.now.images, using = want === 'off' ? null : (want === 'auto' ? ['chatgpt', 'openai', 'gemini'] as const : [want]).find(m => all[m].ready) ?? null
+  const why = using ? '' : want === 'off' ? 'Image generation is turned off in Settings.' : want !== 'auto' ? all[want].note : 'Nothing is set up to generate images. In Settings, sign in to ChatGPT through Codex, or add an OpenAI or Gemini API key.'
+  return { ...all, using, why }
 }
 
 /** The color behind a frame, which is cut away afterwards: one the frame is not likely to have. */
@@ -65,7 +68,8 @@ export async function make(s: Settings, a: Asked): Promise<{ png: Buffer; by: st
   const shape = a.shape ?? 'square', [w, h] = SHAPES[shape]
   const prompt = [a.prompt.trim().replace(/[.\s]*$/, '.'), a.slice ? `It is one empty UI frame made to be 9-sliced, seen perfectly straight on, with nothing in it. All four corners match, and all of their decoration stays within the outer fifth. Between the corners each edge is one plain straight band, the same from end to end, with no ornament, gem, notch or highlight in the middle. The center is one flat, solid color with no texture, gradient or pattern. The frame nearly fills the image, on a perfectly flat, solid ${KEY(a.prompt)} backdrop that goes to every edge: not transparent, no shadow, no glow. That color is nowhere in the frame.` : a.clear ? 'One subject, whole and centered, on a genuinely transparent background: no backdrop, no floor, no cast shadow, no checkerboard drawn in.' : '',
     a.text ? 'Only the lettering asked for.' : 'No text, letters or numbers.', 'Wholly original: no logos, brand names or watermark.', `${shape}, ${w}x${h}.`].filter(Boolean).join(' ')
-  const got = st.using === 'openai' ? await viaAPI(s.openaiKey, prompt, `${w}x${h}`, a.slice ? { ...a, clear: false } : a) : await viaChatGPT(prompt, a)
+  const asked = a.slice ? { ...a, clear: false } : a
+  const got = st.using === 'openai' ? await viaAPI(s.openaiKey, prompt, `${w}x${h}`, asked) : st.using === 'gemini' ? await viaGemini(s.geminiKey, prompt, asked) : await viaChatGPT(prompt, a)
   let r = decode(got); if (!r) return { png: got, by: st.using }
   if (a.slice) r = cutout(r) ?? r
   const cut = clearness(r) > 0.02
@@ -83,6 +87,18 @@ async function viaAPI(key: string, prompt: string, size: string, a: Asked): Prom
   const j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 401 ? 'OpenAI turned the key down. Check it in Settings.' : `OpenAI said: ${j?.error?.message ?? r.statusText}`)
   const b64 = j?.data?.[0]?.b64_json; if (!b64) throw new Error('OpenAI sent back no image'); return Buffer.from(b64, 'base64')
 }
+/** Nano Banana 3 is the Gemini model that can leave the background clear. Google is asked not to keep the request. */
+async function viaGemini(key: string, prompt: string, a: Asked): Promise<Buffer> {
+  const like = await Promise.all((a.like ?? []).map(async p => ({ type: 'image', mime_type: p.endsWith('.jpg') ? 'image/jpeg' : 'image/png', data: (await readFile(p)).toString('base64') })))
+  const body = { model: process.env.RBXUI_GEMINI_MODEL || 'gemini-nano-banana-3', store: false, input: [...like, { type: 'text', text: like.length ? `Match the style of the images given. ${prompt}` : prompt }],
+    response_format: { type: 'image', mime_type: 'image/png', background: a.clear ? 'transparent' : 'opaque', aspect_ratio: { square: '1:1', portrait: '2:3', landscape: '3:2' }[a.shape ?? 'square'], image_size: '1K' }, ...(a.draft ? { generation_config: { thinking_level: 'minimal' } } : {}) }
+  const r = await fetch(`${process.env.RBXUI_GEMINI_API ?? 'https://generativelanguage.googleapis.com'}/v1beta/interactions`, { method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json', 'api-revision': '2026-05-20' }, body: JSON.stringify(body), signal: AbortSignal.timeout(300_000) })
+  const j: any = await r.json().catch(() => ({})), said = String(j?.error?.message ?? r.statusText)
+  if (!r.ok) throw new Error(/api.?key/i.test(said) || r.status === 401 ? 'Google turned the key down. Check it in Settings.' : r.status === 429 ? `Google’s limit for this key was reached, or its project has no billing. Limits are at aistudio.google.com. Google said: ${said.slice(0, 300)}` : `Google said: ${said.slice(0, 300)}`)
+  const out = (j?.steps ?? []).filter((x: any) => x.type === 'model_output').flatMap((x: any) => x.content ?? []), b64 = out.find((c: any) => c.type === 'image')?.data
+  if (!b64) throw new Error(`Gemini sent back no image${out.find((c: any) => c.type === 'text')?.text ? `: ${out.find((c: any) => c.type === 'text').text.slice(0, 200)}` : '. It may have refused the description'}`)
+  return Buffer.from(b64, 'base64')
+}
 /** ChatGPT's image tool, run by Codex in a folder of its own, from which the image is collected. */
 async function viaChatGPT(prompt: string, a: Asked): Promise<Buffer> {
   const dir = await mkdtemp(join(tmpdir(), 'rbxui-image-'))
@@ -91,7 +107,7 @@ async function viaChatGPT(prompt: string, a: Asked): Promise<Buffer> {
     const r = await run(cmd, [...pre, 'exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', ...like.flatMap(p => ['-i', p]), '--', `Use $imagegen to generate ONE image${like.length ? ', matching the style of the attached images' : ''}: ${prompt} Copy the PNG as it is, with its alpha, into the current directory as picture.png`], 600, dir)
     const all = await readdir(dir), png = all.find(f => f === 'picture.png') ?? all.find(f => f.toLowerCase().endsWith('.png'))
     if (png) return await readFile(join(dir, png))
-    if (/too many requests|429|usage limit|rate limit/i.test(r.out)) throw new Error('ChatGPT is busy or its image limit was reached. Try again in a few minutes, or add an OpenAI API key in Settings.')
+    if (/too many requests|429|usage limit|rate limit/i.test(r.out)) throw new Error('ChatGPT is busy or its image limit was reached. Try again in a few minutes, or add an OpenAI or Gemini API key in Settings.')
     if (/not logged in|not signed in|codex login|log in again|session (has )?expired/i.test(r.out)) { codexSeen = null; throw new Error('Codex is no longer signed in to ChatGPT. Run codex login in a terminal.') }
     throw new Error(`ChatGPT made no image: ${r.out.trim().split('\n').slice(-3).join(' ').slice(0, 300) || 'it took too long'}`)
   } finally { await rm(dir, { recursive: true, force: true }) }

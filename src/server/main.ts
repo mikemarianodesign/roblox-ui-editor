@@ -28,8 +28,8 @@ let agentAt = 0, agentName = ''
 
 /** What the settings show. A key is never sent back, only what it is. */
 async function choices(again = false) {
-  const { openaiKey, robloxKey, robloxKeyFile, ...rest } = settings.now, [roblox, maker] = await Promise.all([keyInfo(settings, again), makerStatus(settings, again)])
-  return { ...rest, has: { roblox: !!(robloxKey || robloxKeyFile), openai: !!openaiKey }, keyFile: robloxKeyFile, roblox, maker, agentAt }
+  const { openaiKey, geminiKey, robloxKey, robloxKeyFile, ...rest } = settings.now, [roblox, maker] = await Promise.all([keyInfo(settings, again), makerStatus(settings, again)])
+  return { ...rest, has: { roblox: !!(robloxKey || robloxKeyFile), openai: !!openaiKey, gemini: !!geminiKey }, keyFile: robloxKeyFile, roblox, maker, agentAt }
 }
 async function library_(project: string | null) { const { work, library } = projects.get(project); void work.recheck().catch(() => {}); const k = await keyInfo(settings); return { images: library.list(), owner: k.owner ?? null } }
 /** The Files page: projects, files, whether each has its small picture, and which agents are where. */

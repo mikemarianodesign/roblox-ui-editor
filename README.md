@@ -189,7 +189,7 @@ npm install -g @openai/codex
 codex login
 ```
 
-Images count toward your ChatGPT plan's limit. You can use an OpenAI API key instead: paste it in Settings, and OpenAI bills each image to it. Either way your prompt, and any images whose style it should match, go to OpenAI.
+Images count toward your ChatGPT plan's limit. You can use an OpenAI or Gemini API key instead: paste it in Settings, and OpenAI or Google bills each image to it. Your prompt, and any images whose style it should match, go to whichever one you use.
 
 ## Test every screen
 

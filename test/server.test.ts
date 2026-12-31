@@ -28,7 +28,7 @@ test('an agent makes a screen, a picture, an upload and an export', { timeout: 6
     })
   }); await new Promise<void>(ok => roblox.listen(0, '127.0.0.1', ok))
   const port = await free(), at = `http://127.0.0.1:${port}`
-  const p = spawn(process.execPath, ['src/server/main.ts'], { env: { ...process.env, ROBLOX_API_KEY: '', OPENAI_API_KEY: '', RBXUI_PORT: String(port), RBXUI_FILES: join(dir, 'files'), RBXUI_SETTINGS: join(dir, 'settings.json'), RBXUI_CODEX: codex, RBXUI_ROBLOX_API: `http://127.0.0.1:${(roblox.address() as AddressInfo).port}` }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const p = spawn(process.execPath, ['src/server/main.ts'], { env: { ...process.env, ROBLOX_API_KEY: '', OPENAI_API_KEY: '', GEMINI_API_KEY: '', RBXUI_PORT: String(port), RBXUI_FILES: join(dir, 'files'), RBXUI_SETTINGS: join(dir, 'settings.json'), RBXUI_CODEX: codex, RBXUI_ROBLOX_API: `http://127.0.0.1:${(roblox.address() as AddressInfo).port}` }, stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(async () => { const over = new Promise(ok => p.on('exit', ok)); p.kill(); roblox.close(); roblox.closeAllConnections(); await over; rmSync(dir, { recursive: true, force: true }) })
   await new Promise<void>((ok, no) => { p.stdout.on('data', d => { if (String(d).includes('is at')) ok() }); p.on('exit', c => no(new Error(`stopped with ${c}`))) })
   const post = async (what: string, body: object) => { const r = await fetch(`${at}/api/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json() as any; if (!r.ok) throw new Error(j.error); return j }

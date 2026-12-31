@@ -134,12 +134,12 @@ export function tools(projects: Projects, desk: Desk, seat: Seat, page: Page, jo
     const p = library.add(a.name ?? (a.path ? basename(a.path, extname(a.path)) : 'Image'), file); let note = ''; if (a.nine_slice) try { library.slice(p.id) } catch (e) { note = (e as Error).message }
     return [text({ ...about(library.get(p.id)), note: note || undefined }), image(library.read(p.id), p.ext)]
   })
-  tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT or OpenAI account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {
+  tool('generate_image', 'Generate an image from a description, with the person\'s own ChatGPT, OpenAI or Google account. It takes a minute or two and counts toward their limit. It answers with the image and a reference to use as an Image, or with a job id.', {
     name: z.string().max(50).describe('What it is, such as "Gold coin". Roblox shows it as the asset\'s name.'),
     prompt: z.string().min(8).max(4000).describe('The subject, the style (materials, shading, outline, light) and the colors. Do not ask for words in it.'),
     transparent: z.boolean().optional().describe('Cut out on a transparent background, and trimmed. For icons, items and characters. Default true.'), nine_slice: z.boolean().optional().describe('A frame, panel or button that stretches to any size, for a themed look such as fantasy or pirates: describe its material, corners and colors. It is made with plain edges and a flat center, and its SliceCenter is found.'), shape: z.enum(Object.keys(SHAPES) as [Shape, ...Shape[]]).optional(),
     size: z.number().int().min(32).max(1024).optional().describe('The longer side in pixels: about twice the largest it is shown. Default 512 for a transparent one, 1024 otherwise.'),
-    like: z.array(z.string()).max(3).optional().describe('References (local://…) of images to match the style of.'), text: z.boolean().optional().describe('Allow lettering, for a logo.'), draft: z.boolean().optional().describe('Quicker and cheaper; only with an OpenAI key.'),
+    like: z.array(z.string()).max(3).optional().describe('References (local://…) of images to match the style of.'), text: z.boolean().optional().describe('Allow lettering, for a logo.'), draft: z.boolean().optional().describe('Quicker and cheaper; only with an OpenAI or Gemini key.'),
     use_in: z.string().optional().describe('An ImageLabel or ImageButton in the open file to put it in when it is done.'),
   }, a => {
     const { library, work } = known(), clear = a.transparent ?? true, like = (a.like ?? []).map((v: string) => { const id = localId(v); if (id) projects.bring([id], library); if (!id || !library.has(id)) throw new Error(`There is no image ${v}`); return id })

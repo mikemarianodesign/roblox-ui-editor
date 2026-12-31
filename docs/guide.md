@@ -61,7 +61,7 @@ Every `apply_edits` call is one undo step. Screenshots come with a list of what 
 
 Settings (the gear) holds the rest:
 - **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading or syncing unless you turn that off, and can't publish.
-- **Image generation:** ChatGPT through Codex, or an OpenAI API key.
+- **Image generation:** ChatGPT through Codex, or an OpenAI or Gemini API key.
 
 Keys are kept in `~/.config/roblox-ui-editor/settings.json`, readable only by you, and never sent to the page or to an agent.
 
