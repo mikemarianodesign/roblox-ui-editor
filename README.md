@@ -1,6 +1,6 @@
 <h1 align="center">Roblox UI Editor</h1>
 
-<p align="center"><b>A design tool for Roblox UI, in your browser.<br>Draw screens on a canvas. Every layer is a real Roblox instance.</b></p>
+<p align="center"><b>An agent-ready design tool.<br>Draw screens on a canvas. Every layer is a real Roblox instance.</b></p>
 
 <p align="center">
   <a href="#start">Start</a> ·
