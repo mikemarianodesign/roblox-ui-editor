@@ -262,7 +262,8 @@ Does your game build its interface in code? Draw it here anyway. Press **Sync**,
 - **Where you work.** The code goes into your open place, or into the folder of a Rojo project.
 - **Nothing to install.** If the game does not have the framework yet, it is added, with a script that shows the screens when you press Play.
 - **Your data goes in.** Mark what comes from code, such as a name, a price, a list or a press, and it becomes a typed prop.
-- **Draw again, send again.** The views are written anew, and your own code stays in its own files. Small edits an engineer makes in a view, such as a size, a color or a new label, come back into the design when you press *Bring in*. Logic stays out, and the editor names it.
+- **Draw again, send again.** The views are written anew, and your own code stays in its own files.
+- **Changes in the code come back.** An engineer can edit a view by hand: a size, a color, a new label. **Sync** lists each change, and *Bring in* puts the ones you want into the design. Logic stays out, and the editor names it. [What comes back](docs/guide.md#what-comes-back-from-the-code)
 
 [How to use the views](docs/guide.md#react-vide-fusion-and-facet)
 
