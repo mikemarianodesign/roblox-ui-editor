@@ -73,12 +73,12 @@ function screen(doc: Doc, root: Node): Piece {
   out.children.unshift(sheet, piece('StyleLink', 'StyleLink', { sheet }), ...(used.queries ?? []).map(q => piece('StyleQuery', q.name, { query: q }))); return code()
 }
 /** The way to each element from its screen, as the script walks it. */
-function paths(root: Piece): Map<string, Path> {
+export function paths(root: Piece): Map<string, Path> {
   const out = new Map<string, Path>(), go = (p: Piece, path: Path) => { if (p.id) out.set(p.id, path); const seen = new Map<string, number>(); for (const c of p.children) { const n = (seen.get(c.name) ?? 0) + 1; seen.set(c.name, n); go(c, [...path, n > 1 ? [c.name, n] : c.name]) } }
   go(root, []); return out
 }
 /** Sliders where their value has them, so that it looks right in Studio too, where no script runs. */
-function started(doc: Doc, root: Node): Node {
+export function started(doc: Doc, root: Node): Node {
   const now = new Map<string, Node>(), all = (n: Node, to: Map<string, Node>) => { to.set(n.id!, n); n.children?.forEach(c => all(c, to)) }; if (!JSON.stringify(root).includes('"Slider"')) return root; all(settle(doc, root, []), now)
   const put = new Map<string, Props>(); for (const n of now.values()) if (n.interaction?.does === 'Slider') for (const [id, p] of slid(n.interaction, range(n.interaction).value, id => now.get(id) && { Size: now.get(id)!.props?.Size ?? [0, 0, 0, 0], Position: now.get(id)!.props?.Position ?? [0, 0, 0, 0] })) put.set(id, { ...put.get(id), ...p })
   // Its other sizes, for some screens, are only for the height.

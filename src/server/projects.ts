@@ -10,9 +10,10 @@ import type { Settings } from './settings.ts'
 import type { Snapshot, Store } from './store.ts'
 import { Sync } from './sync.ts'
 import { Helper } from './studio.ts'
+import { Handoff } from './views.ts'
 import { Work } from './work.ts'
 
-export interface Space { project: string | null; library: Library; work: Work; sync: Sync }
+export interface Space { project: string | null; library: Library; work: Work; sync: Sync; views: Handoff }
 
 /** What a project is shown by on the Files page: one of its files, or one of its images. */
 export type Cover = { file: string } | { image: string; w: number; h: number }
@@ -27,7 +28,7 @@ export class Projects {
   get(project: string | null): Space {
     const have = this.all.get(project); if (have) return have
     if (project !== null) this.store.known(project)
-    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project)); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper)
+    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project)); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper); s.views = new Handoff(s.work)
     this.all.set(project, s); return s
   }
   /** Those whose list of images something else wrote. */
@@ -59,7 +60,7 @@ export class Projects {
   /** A cover goes along with its file's new name. Once the file is gone, a new one of that name is another file. */
   private covered(name: string, now?: string) { const project = projectOf(name); if (project === null) return; const dir = this.store.folderOf(project); if (about(dir).cover?.file === leafOf(name)) keep(dir, { cover: now && { file: leafOf(now) } }) }
 
-  rename(name: string, to: string): Snapshot { const s = this.store.rename(name, to); this.of(name).sync.renamed(name, s.name); this.covered(name, s.name); return s }
+  rename(name: string, to: string): Snapshot { const s = this.store.rename(name, to); this.of(name).sync.renamed(name, s.name); if (projectOf(name) === null) this.of(name).views.moved(join(this.store.folderOf(null), name), join(this.store.folderOf(null), s.name)); this.covered(name, s.name); return s }
   trash(name: string) { this.store.trash(name); this.covered(name); this.of(name).sync.gone(name) }
   move(name: string, project: string | null): Snapshot & { note?: string } {
     if (project === projectOf(name)) return this.store.read(name)
@@ -69,7 +70,7 @@ export class Projects {
     const note = projectOf(name) === null ? to.sync.joined(sent.link?.place) : undefined; return note ? { ...s, note } : s
   }
   renameProject(name: string, to: string): string {
-    this.still(name); const had = this.all.get(name), now = this.store.renameProject(name, to)
+    this.still(name); const had = this.all.get(name), was = this.store.folderOf(name), now = this.store.renameProject(name, to); this.get(null).views.moved(was, this.store.folderOf(now))
     // The same ones go on, as work may be under way in them.
     if (had && now !== name) { this.all.delete(name); had.project = had.work.project = now; had.library.folder = join(this.store.folderOf(now), 'Images'); this.all.set(now, had) }
     return now

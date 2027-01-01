@@ -17,7 +17,9 @@ export const SELECTED = 'IsSelected'
 /** What starts it, where it is a script of its own. */
 export const START = '\nrun(script.Parent)\n'
 
-const lua = (v: unknown): string => typeof v === 'string' ? luaString(v) : Array.isArray(v) ? !v.length ? '{}' : `{ ${v.map(lua).join(', ')} }` : typeof v === 'object' && v ? `{ ${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${k} = ${lua(x)}`).join(', ')} }` : String(v)
+/** Luau that stands where a value would. */
+export class Raw { code: string; /** The list that it is of. */ of: string; constructor(code: string, of: string) { this.code = code; this.of = of } }
+export const lua = (v: unknown): string => v instanceof Raw ? v.code : typeof v === 'string' ? luaString(v) : Array.isArray(v) ? !v.length ? '{}' : `{ ${v.map(lua).join(', ')} }` : typeof v === 'object' && v ? `{ ${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${k} = ${lua(x)}`).join(', ')} }` : String(v)
 const list = (name: string, rows: unknown[]) => `local ${name} = {${rows.length ? `\n${rows.map(r => `\t${lua(r)},`).join('\n')}\n` : ''}}`
 
 /** The ways to everything in the file, for what goes to another screen. */
@@ -25,8 +27,12 @@ function ways(doc: Doc): Map<string, Path> {
   const out = new Map<string, Path>(Object.entries(doc.links?.out ?? {})), walk = (n: Node, path: Path) => { out.set(n.id!, path); const seen = new Map<string, number>(); for (const c of n.children ?? []) { const x = c.name ?? c.class, i = (seen.get(x) ?? 0) + 1; seen.set(x, i); walk(c, [...path, i > 1 ? [x, i] : x]) } }
   for (const s of doc.screens) walk(expand(doc, s), [s.name ?? s.class]); return out
 }
+/** What is in a screen that does something: each list goes to the function of that name in the script. */
+export const LISTS = ['windows', 'buttons', 'tabs', 'switches', 'sliders', 'shortcuts', 'hints', 'bursts'] as const
+export type Parts = Record<typeof LISTS[number], any[]>
 /** What a screen needs to work, or null if nothing in it does anything. `path` is the way to an element from its ScreenGui. */
-export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): string | null {
+export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): string | null { const p = partsOf(doc, root, path); return p && `${HEAD}\n${LISTS.map(k => list(k.toUpperCase(), p[k])).join('\n')}\n${BODY}${RUN}` }
+export function partsOf(doc: Doc, root: Node, path: (id: string) => Path | undefined): Parts | null {
   const nodes = [root, ...inside(root)], acting = nodes.filter(n => n.interaction)
   const wanted = new Set([...acting.map(n => n.interaction!.target), ...doc.screens.filter(s => s.id !== root.id).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)].map(n => n.interaction?.target) }), ...(doc.links as Links | undefined)?.in ?? []].filter((id): id is string => id !== undefined))
   const asked = [...wanted].filter(id => nodes.some(n => n.id === id)), mine = [...asked, ...scripted(root, new Set(asked))]; const keyed = nodes.filter(n => n.shortcut && isButton(n)), hints = nodes.filter(n => glyphKey(n.props?.Image)); if (!acting.length && !mine.length && !keyed.length && !hints.length && !nodes.some(n => n.burst)) return null
@@ -44,16 +50,16 @@ export function scriptOf(doc: Doc, root: Node, path: (id: string) => Path | unde
   const buttons = acting.filter(n => isButton(n) && ['Open', 'Close', 'OpenClose'].includes(n.interaction!.does)).flatMap(n => { const x = to(n.interaction!.target!); return x ? [{ at: path(n.id!), does: n.interaction!.does, auto: n.interaction!.autoClose || undefined, ...x }] : [] })
   const switches = acting.filter(n => n.interaction!.does === 'Switch').map(n => ({ at: path(n.id!), value: n.interaction!.value === true }))
   const sliders = acting.filter(n => n.interaction!.does === 'Slider').map(n => { const a = n.interaction!, r = range(a), p = (id?: string) => id === undefined ? undefined : path(id); return { at: path(n.id!), value: snapped(a, r.value), min: r.min, max: r.max, step: r.step, suffix: a.suffix || undefined, fill: p(a.fill), handle: p(a.handle), label: p(a.label) } })
-  return `${HEAD}
-${list('WINDOWS', mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && backs(id) || undefined, last: pops.has(id) ? shutting(id) : undefined, varies: varies(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })))}
-${list('BUTTONS', buttons)}
-${list('TABS', rows)}
-${list('SWITCHES', switches)}
-${list('SLIDERS', sliders)}
-${list('SHORTCUTS', keyed.map(n => ({ at: path(n.id!), key: n.shortcut, toggles: n.interaction?.does === 'OpenClose' && n.interaction.target !== undefined ? to(n.interaction.target) : undefined })))}
-${list('HINTS', hints.map(n => ({ at: path(n.id!), key: glyphKey(n.props!.Image) })))}
-${list('BURSTS', going_.map(w => ({ at: path(w.n.id!), count: w.n.burst!.count, delay: w.n.burst!.delay || undefined, press: w.button === undefined ? undefined : to(w.button), open: w.window === undefined ? undefined : path(w.window) })).filter(w => w.press || w.open))}
-${BODY}`
+  return {
+    windows: mine.map(id => ({ at: path(id), popup: pops.has(id) || undefined, closes: pops.has(id) && backs(id) || undefined, last: pops.has(id) ? shutting(id) : undefined, varies: varies(id), motion: (moving.get(id) ?? []).length ? moving.get(id)!.map(motion) : undefined })),
+    buttons: buttons,
+    tabs: rows,
+    switches: switches,
+    sliders: sliders,
+    shortcuts: keyed.map(n => ({ at: path(n.id!), key: n.shortcut, toggles: n.interaction?.does === 'OpenClose' && n.interaction.target !== undefined ? to(n.interaction.target) : undefined })),
+    hints: hints.map(n => ({ at: path(n.id!), key: glyphKey(n.props!.Image) })),
+    bursts: going_.map(w => ({ at: path(w.n.id!), count: w.n.burst!.count, delay: w.n.burst!.delay || undefined, press: w.button === undefined ? undefined : to(w.button), open: w.window === undefined ? undefined : path(w.window) })).filter(w => w.press || w.open),
+  }
 }
 
 const HEAD = `--!nocheck
@@ -72,7 +78,7 @@ const HEAD = `--!nocheck
 
 -- Each path is by name, from the ScreenGui; { "Card", 2 } is the second one called Card.`
 
-const BODY = `
+export const BODY = `
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -118,34 +124,70 @@ local function within(w, x, y)
 	return x >= at.X and y >= at.Y and x <= at.X + size.X and y <= at.Y + size.Y
 end
 
-local function run(gui)
-	local function find(root, path)
-		for _, step in path do
-			local name, nth = step, 1
-			if type(step) == "table" then
-				name, nth = step[1], step[2]
-			end
-			local found = nil
-			if nth == 1 then
-				found = root:WaitForChild(name, 10)
-			else
-				for _, child in root:GetChildren() do
-					if child.Name == name then
-						nth -= 1
-						if nth == 0 then
-							found = child
-							break
-						end
+local function find(root, path)
+	for _, step in path do
+		if typeof(step) == "Instance" then
+			root = step
+			continue
+		end
+		local name, nth = step, 1
+		if type(step) == "table" then
+			name, nth = step[1], step[2]
+		end
+		local found = nil
+		if nth == 1 then
+			found = root:WaitForChild(name, 10)
+		else
+			for _, child in root:GetChildren() do
+				if child.Name == name then
+					nth -= 1
+					if nth == 0 then
+						found = child
+						break
 					end
 				end
 			end
-			if not found then
-				warn("Interactions: there is no " .. tostring(name) .. " in " .. root:GetFullName() .. ". Was it renamed or moved?")
-				return nil
-			end
-			root = found
 		end
-		return root
+		if not found then
+			warn("Interactions: there is no " .. tostring(name) .. " in " .. root:GetFullName() .. ". Was it renamed or moved?")
+			return nil
+		end
+		root = found
+	end
+	return root
+end
+-- What several parts of one screen know of each other.
+local function shared()
+	return { uses = {}, stays = {}, menus = {}, tabButtons = {}, bursts = {}, natural = {}, asks = {} }
+end
+
+-- Makes these parts of a screen work. What it answers makes them stop.
+local function start(gui, parts, with)
+	local ends, ended = {}, false
+	local function on(signal, f)
+		if not ended then
+			local connection = signal:Connect(f)
+			table.insert(ends, function()
+				connection:Disconnect()
+			end)
+		end
+	end
+	local function keep(list, k, v)
+		list[k] = v
+		table.insert(ends, function()
+			if list[k] == v then
+				list[k] = nil
+			end
+		end)
+	end
+	local function join(list, v)
+		table.insert(list, v)
+		table.insert(ends, function()
+			local i = table.find(list, v)
+			if i then
+				table.remove(list, i)
+			end
+		end)
 	end
 	-- What a button is for, which can be in another ScreenGui.
 	local function target(b)
@@ -182,6 +224,9 @@ local function run(gui)
 	end
 	-- A window with no script of ours in its ScreenGui still opens, only without its animation.
 	local function setOpen(w, open)
+		if with.asks[w] and with.asks[w](open) then
+			return
+		end
 		if w:GetAttribute("Open") == nil then
 			w[key(w)] = open
 		else
@@ -189,11 +234,11 @@ local function run(gui)
 		end
 	end
 	local function onOpen(w, f)
-		w:GetAttributeChangedSignal("Open"):Connect(f)
-		w:GetPropertyChangedSignal(key(w)):Connect(f)
+		on(w:GetAttributeChangedSignal("Open"), f)
+		on(w:GetPropertyChangedSignal(key(w)), f)
 	end
 	-- What pressing each button does, also by its shortcut.
-	local uses, stays, menus, tabButtons, bursts = {}, {}, {}, {}, {}
+	local uses, stays, menus, tabButtons, bursts = with.uses, with.stays, with.menus, with.tabButtons, with.bursts
 	local function leave(b)
 		if not stays[b] then
 			for _, menu in menus do
@@ -204,8 +249,8 @@ local function run(gui)
 		end
 	end
 	local function use(b, f)
-		uses[b] = f
-		b.Activated:Connect(f)
+		keep(uses, b, f)
+		on(b.Activated, f)
 	end
 	local function select(button, on)
 		if on then
@@ -321,7 +366,7 @@ local function run(gui)
 	end
 
 	-- Windows that some screens hide or show by themselves: what they are now without anyone opening them.
-	local natural = {}
+	local natural = with.natural
 	local function varying(w, info)
 		local function now()
 			local size = gui.AbsoluteSize
@@ -333,7 +378,7 @@ local function run(gui)
 			end
 			return info.shows
 		end
-		natural[w] = now
+		keep(natural, w, now)
 		-- Visible = true is the default, so a style that says false wins over it. A rule with this tag does not lose.
 		local link = gui:FindFirstChildOfClass("StyleLink")
 		local sheet = link and link.StyleSheet
@@ -381,7 +426,7 @@ local function run(gui)
 			show(w, w:GetAttribute("Open"))
 		end
 		local open, turn, busy = isOpen(w), 0, false
-		w:GetAttributeChangedSignal("Open"):Connect(function()
+		on(w:GetAttributeChangedSignal("Open"), function()
 			local now = w:GetAttribute("Open") == true
 			if now == open then
 				return
@@ -436,12 +481,12 @@ local function run(gui)
 				w:ResetPropertyToDefault(key(w))
 				w:SetAttribute("Open", now)
 			end
-			gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(check)
-			UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(check)
+			on(gui:GetPropertyChangedSignal("AbsoluteSize"), check)
+			on(UserInputService:GetPropertyChangedSignal("PreferredInput"), check)
 			return
 		end
 		-- For scripts that set Visible or Enabled themselves.
-		w:GetPropertyChangedSignal(key(w)):Connect(function()
+		on(w:GetPropertyChangedSignal(key(w)), function()
 			if not busy and shows(w) ~= open then
 				w:SetAttribute("Open", shows(w))
 			end
@@ -520,23 +565,23 @@ local function run(gui)
 				end
 			end
 		end
-		w:GetAttributeChangedSignal("Open"):Connect(changed)
+		on(w:GetAttributeChangedSignal("Open"), changed)
 		if natural[w] then
 			-- After the window itself has settled for the new size or input.
 			local function settled()
 				task.defer(changed)
 			end
-			gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(settled)
-			UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(settled)
+			on(gui:GetPropertyChangedSignal("AbsoluteSize"), settled)
+			on(UserInputService:GetPropertyChangedSignal("PreferredInput"), settled)
 		end
 		if info.closes then
 			local context, action = binding(w, "Back", "ButtonB")
 			local function check()
 				context.Enabled = front() == w
 			end
-			CollectionService:GetInstanceAddedSignal(OPEN_POPUP):Connect(check)
-			CollectionService:GetInstanceRemovedSignal(OPEN_POPUP):Connect(check)
-			action.Pressed:Connect(function()
+			on(CollectionService:GetInstanceAddedSignal(OPEN_POPUP), check)
+			on(CollectionService:GetInstanceRemovedSignal(OPEN_POPUP), check)
+			on(action.Pressed, function()
 				setOpen(w, false)
 			end)
 		end
@@ -549,7 +594,7 @@ local function run(gui)
 				setOpen(w, false)
 			end
 		end
-		table.insert(menus, { window = w, close = close })
+		join(menus, { window = w, close = close })
 		local function watch(d)
 			if d:IsA("GuiButton") then
 				d.Activated:Connect(function()
@@ -562,8 +607,8 @@ local function run(gui)
 		for _, d in w:GetDescendants() do
 			watch(d)
 		end
-		w.DescendantAdded:Connect(watch)
-		UserInputService.InputBegan:Connect(function(input)
+		on(w.DescendantAdded, watch)
+		on(UserInputService.InputBegan, function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				local x, y = input.Position.X, input.Position.Y
 				if isOpen(w) and not within(w, x, y) and not within(b, x, y) then
@@ -600,17 +645,17 @@ local function run(gui)
 		end
 		local w = b
 		while w and (w:IsA("GuiObject") or w:IsA("LayerCollector")) do
-			w:GetPropertyChangedSignal(key(w)):Connect(check)
-			w:GetAttributeChangedSignal("Open"):Connect(check)
+			on(w:GetPropertyChangedSignal(key(w)), check)
+			on(w:GetAttributeChangedSignal("Open"), check)
 			w = w.Parent
 		end
-		b:GetPropertyChangedSignal("Interactable"):Connect(check)
-		gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(check)
-		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(check)
-		CollectionService:GetInstanceAddedSignal(OPEN_POPUP):Connect(check)
-		CollectionService:GetInstanceRemovedSignal(OPEN_POPUP):Connect(check)
+		on(b:GetPropertyChangedSignal("Interactable"), check)
+		on(gui:GetPropertyChangedSignal("AbsoluteSize"), check)
+		on(UserInputService:GetPropertyChangedSignal("PreferredInput"), check)
+		on(CollectionService:GetInstanceAddedSignal(OPEN_POPUP), check)
+		on(CollectionService:GetInstanceRemovedSignal(OPEN_POPUP), check)
 		task.spawn(check)
-		action.Pressed:Connect(function()
+		on(action.Pressed, function()
 			for _, go in bursts[b] or {} do
 				task.spawn(go)
 			end
@@ -633,8 +678,8 @@ local function run(gui)
 				picture.Image = image
 			end
 		end
-		UserInputService.GamepadConnected:Connect(draw)
-		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+		on(UserInputService.GamepadConnected, draw)
+		on(UserInputService:GetPropertyChangedSignal("PreferredInput"), draw)
 		draw()
 	end
 
@@ -663,8 +708,8 @@ local function run(gui)
 			local b = target(info.press)
 			if b then
 				bursts[b] = bursts[b] or {}
-				table.insert(bursts[b], go)
-				b.Activated:Connect(go)
+				join(bursts[b], go)
+				on(b.Activated, go)
 			end
 			return
 		end
@@ -710,12 +755,14 @@ local function run(gui)
 	end
 
 	local function tabs(row)
-		local all = {}
-		for _, info in row do
+		local all, mine = row.all or {}, {}
+		for _, info in ipairs(row) do
 			local b, page = find(gui, info.at), target(info)
 			if b and page then
-				tabButtons[b] = true
-				table.insert(all, { button = b, page = page })
+				local tab = { button = b, page = page }
+				keep(tabButtons, b, true)
+				table.insert(mine, tab)
+				join(all, tab)
 			end
 		end
 		local function show()
@@ -726,8 +773,8 @@ local function run(gui)
 				select(tab.button, on)
 			end
 		end
-		for _, tab in all do
-			stays[tab.button] = true
+		for _, tab in mine do
+			keep(stays, tab.button, true)
 			use(tab.button, function()
 				setOpen(tab.page, true)
 			end)
@@ -756,11 +803,14 @@ local function run(gui)
 		local function show()
 			select(b, b:GetAttribute("Value") == true)
 		end
-		b:GetAttributeChangedSignal("Value"):Connect(show)
+		on(b:GetAttributeChangedSignal("Value"), show)
 		show()
-		stays[b] = true
+		keep(stays, b, true)
 		use(b, function()
-			b:SetAttribute("Value", b:GetAttribute("Value") ~= true)
+			local value = b:GetAttribute("Value") ~= true
+			if not (with.asks[b] and with.asks[b](value)) then
+				b:SetAttribute("Value", value)
+			end
 		end)
 	end
 
@@ -802,7 +852,7 @@ local function run(gui)
 				label.Text = tostring(v) .. (info.suffix or "")
 			end
 		end
-		track:GetAttributeChangedSignal("Value"):Connect(show)
+		on(track:GetAttributeChangedSignal("Value"), show)
 		show()
 
 		local held = nil
@@ -819,50 +869,50 @@ local function run(gui)
 		-- Active, so that a drag does not also scroll the list or turn the camera behind it.
 		for _, part in { track, handle } do
 			part.Active = true
-			part.InputBegan:Connect(grab)
+			on(part.InputBegan, grab)
 		end
-		UserInputService.InputChanged:Connect(function(input)
+		on(UserInputService.InputChanged, function(input)
 			if held and (input == held or (held.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
 				follow(input)
 			end
 		end)
-		UserInputService.InputEnded:Connect(function(input)
+		on(UserInputService.InputEnded, function(input)
 			if held and (input == held or input.UserInputType == held.UserInputType and input.UserInputType ~= Enum.UserInputType.Touch) then
 				held = nil
 			end
 		end)
 	end
 
-	for _, info in WINDOWS do
+	for _, info in parts.windows or {} do
 		window(info)
 		if info.popup then
 			popup(info)
 		end
 	end
-	for _, info in BUTTONS do
+	for _, info in parts.buttons or {} do
 		task.spawn(button, info)
 	end
-	for _, row in TABS do
+	for _, row in parts.tabs or {} do
 		task.spawn(tabs, row)
 	end
-	for _, info in SWITCHES do
+	for _, info in parts.switches or {} do
 		switch(info)
 	end
-	for _, info in SLIDERS do
+	for _, info in parts.sliders or {} do
 		slider(info)
 	end
-	for _, info in SHORTCUTS do
+	for _, info in parts.shortcuts or {} do
 		task.spawn(shortcut, info)
 	end
-	for _, info in HINTS do
+	for _, info in parts.hints or {} do
 		hint(info)
 	end
-	for _, info in BURSTS do
+	for _, info in parts.bursts or {} do
 		task.spawn(burst, info)
 	end
 	-- Their pictures are loaded now: a burst is over in a second, and without its picture nothing of it shows.
 	local loading = {}
-	for _, info in BURSTS do
+	for _, info in parts.bursts or {} do
 		local emitter = find(gui, info.at)
 		local uri = emitter and emitter.TextureContent.Uri
 		if uri and not loading[uri] then
@@ -870,5 +920,18 @@ local function run(gui)
 			task.spawn(pcall, ContentProvider.PreloadAsync, ContentProvider, { uri })
 		end
 	end
+	return function()
+		ended = true
+		for _, f in ends do
+			f()
+		end
+		table.clear(ends)
+	end
+end
+`
+/** In a script of its own, all of a screen starts at once. */
+const RUN = `
+local function run(gui)
+	return start(gui, { ${LISTS.map(k => `${k} = ${k.toUpperCase()}`).join(', ')} }, shared())
 end
 `

@@ -3,12 +3,13 @@
 
 import { definition, everywhere, expand, inside, instances } from './components.ts'
 import { flowOf, index, shown, type Doc, type Edit } from './edits.ts'
-import { CLASSES, get, isGui, isToken, type Code, type Kind, type Layer, type Node, type Value } from './model.ts'
+import { range, snapped } from './live.ts'
+import { CLASSES, get, isGui, isToken, relinked, type Code, type Kind, type Layer, type Node, type Value } from './model.ts'
 
 /** Something code gives. `part` is the one number of it that code gives, such as how full a bar is. */
-export interface Given { name: string; kind: Kind | 'list' | 'key'; part?: number; /** One for each item, or one. */ samples: Value[]; /** Where it goes: in a list, the same spot in every item. */ places: { ids: string[]; k: string }[]; /** Differs between the items, so it is there without a name of its own. */ found?: boolean; /** Has a name of its own. */ marked?: boolean; fields?: Given[]; /** The button of each item, or the item. */ items?: string[]; /** Which item shows at the start. */ open?: number }
+export interface Given { name: string; kind: Kind | 'list' | 'key'; part?: number; /** One for each item, or one. */ samples: Value[]; /** Where it goes: in a list, the same spot in every item. */ places: { ids: string[]; k: string }[]; /** Differs between the items, so it is there without a name of its own. */ found?: boolean; /** Has a name of its own. */ marked?: boolean; fields?: Given[]; /** The button of each item, or the item. */ items?: string[]; /** Which item shows at the start. */ open?: number; /** The sliders or switches whose value it is, one for each item. */ value?: string[]; /** The windows that it opens and closes. */ opens?: string[] }
 /** Something code is told, and what comes with it. */
-export interface Told { name: string; gives: string[]; ids: string[]; /** Of a list whose items are tabs. */ list?: string }
+export interface Told { name: string; gives: string[]; ids: string[]; /** Of a list whose items are tabs. */ list?: string; /** The value that this is the change of. */ sets?: string }
 export interface View { id: string; name: string; given: Given[]; told: Told[]; trouble: string[] }
 
 const WORDS = new Set('and break continue do else elseif end false for function if in local nil not or repeat return then true until while'.split(' '))
@@ -39,13 +40,14 @@ export const lists = (n: Node) => ['Frame', 'ScrollingFrame', 'CanvasGroup'].inc
 
 interface Spot { nodes: Node[]; path: string[]; k: string }
 /** The same spot in each of these trees, or what is not the same about them. */
-function beside(trees: Node[], skip: string[], spots: Spot[], all: { nodes: Node[]; path: string[] }[], trouble: string[]) {
+function beside(trees: Node[], skip: string[], spots: Spot[], all: { nodes: Node[]; path: string[] }[], trouble: string[], where: Map<string, string>) {
+  const at_ = (n: Node) => relinked(n, id => where.get(id) ?? id), act = (n: Node) => { const a = at_(n).interaction; if (!a) return null; const { value, ...rest } = a; return n.code?.event ? rest : { ...rest, value } }
   const walk = (nodes: Node[], path: string[], skip: string[]) => {
     const a = nodes[0]!, at = (i: number) => [label(trees[i]!), ...path].join('/'), other = (f: (n: Node) => unknown) => nodes.findIndex(n => JSON.stringify(f(n)) !== JSON.stringify(f(a)))
     const cls = other(n => n.class); if (cls > 0) return void trouble.push(`${at(cls)} is a ${nodes[cls]!.class}, and ${at(0)} is a ${a.class}`)
     all.push({ nodes, path })
     if (a.code?.list && path.length || nodes.some(n => n.code?.list)) trouble.push(`${at(0)} is a list in a list, which is not possible yet`)
-    for (const [what, f] of [['variants', (n: Node) => n.when ?? {}], ['styles', (n: Node) => n.styles ?? []]] as const) { const i = other(f); if (i > 0) trouble.push(`${at(i)} has other ${what} than ${at(0)}: an item can only differ in its own properties`) }
+    for (const [what, f] of [['variants', (n: Node) => n.when ?? {}], ['styles', (n: Node) => n.styles ?? []], ['interactions', act], ['animations', (n: Node) => [n.motion, n.transition, at_(n).burst]], ['shortcuts', (n: Node) => n.shortcut]] as const) { const i = other(f); if (i > 0) trouble.push(`${at(i)} has other ${what} than ${at(0)}: items can only differ in their properties`) }
     for (const k of new Set(nodes.flatMap(n => [...Object.keys(n.props ?? {}), ...Object.keys(n.code?.props ?? {})]))) if (!skip.includes(k) && k in CLASSES[a.class]!) spots.push({ nodes, path, k })
     const kids = other(n => n.children?.length ?? 0); if (kids > 0) { const names = (n: Node) => (n.children ?? []).map(label), x = names(nodes[kids]!), y = names(a), more = x.find(v => !y.includes(v)), less = y.find(v => !x.includes(v)); return void trouble.push(more ? `${at(kids)} has ${more} in it, and ${at(0)} does not` : less ? `${at(0)} has ${less} in it, and ${at(kids)} does not` : `${at(kids)} does not have the same elements in it as ${at(0)}`) }
     a.children?.forEach((c, i) => walk(nodes.map(n => n.children![i]!), [...path, label(c)], []))
@@ -53,14 +55,15 @@ function beside(trees: Node[], skip: string[], spots: Spot[], all: { nodes: Node
   walk(trees, [], skip)
 }
 /** What a list comes to: its items, the pages they open, and what differs. */
-function listed(n: Node, byId: Map<string, Node>, view: View, claimed: Set<string>) {
+function listed(n: Node, byId: Map<string, Node>, view: View, claimed: Set<string>, windows: Set<string>) {
   const { name, selected = 'selected', onSelect = 'onSelect' } = n.code!.list!, items = shown(n), trouble: string[] = [], spots: Spot[] = [], all: { nodes: Node[]; path: string[] }[] = [], out: Given = { name, kind: 'list', samples: [], places: [], marked: true, fields: [], items: items.map(i => i.id!) }; view.given.push(out)
   if (!items.length) { view.trouble.push(`${name}: ${label(n)} is empty. Put one or two items in it as samples`); return }
   if (!flowOf(n)) trouble.push(`${label(n)} has no layout, so new items would lie on top of each other: add a UIListLayout or a UIGridLayout`)
   const keys = items.map(label); if (new Set(keys).size < keys.length) trouble.push(`Two items in ${label(n)} have the same name, and code knows them by it`)
-  beside(items, ['LayoutOrder', 'Position', 'AnchorPoint'], spots, all, trouble)
   const tab = items.map(i => [i, ...inside(i)].find(x => x.interaction?.does === 'Tab')), pages = tab.map(t => byId.get(t?.interaction?.target ?? '')), tabs = pages.every(p => p) && new Set(pages).size === pages.length
-  if (tabs) { beside(pages as Node[], ['Visible', 'LayoutOrder'], spots, all, trouble); out.open = Math.max(0, pages.findIndex(p => get(p!, 'Visible') !== false)) } else if (tab.some(Boolean)) trouble.push(`Some items in ${label(n)} open a page of their own, and others do not`)
+  const where = new Map<string, string>(), place = (n: Node, at: string) => { where.set(n.id!, at); n.children?.forEach((c, i) => place(c, `${at}/${i}`)) }; for (const i of items) place(i, 'item'); if (tabs) for (const p of pages) place(p!, 'page')
+  beside(items, ['LayoutOrder', 'Position', 'AnchorPoint'], spots, all, trouble, where)
+  if (tabs) { beside(pages as Node[], ['Visible', 'LayoutOrder'], spots, all, trouble, where); out.open = Math.max(0, pages.findIndex(p => get(p!, 'Visible') !== false)) } else if (tab.some(Boolean)) trouble.push(`Some items in ${label(n)} open a page of their own, and others do not`)
   for (const t of [...items, ...tabs ? pages as Node[] : []]) for (const x of [t, ...inside(t)]) claimed.add(x.id!)
   const fields: Given[] = [{ name: 'key', kind: 'key', samples: keys, places: [], found: true }], waiting: { s: Spot; g: Given }[] = []
   for (const s of spots) {
@@ -77,9 +80,16 @@ function listed(n: Node, byId: Map<string, Node>, view: View, claimed: Set<strin
   for (const { s, g } of waiting) if (!g.name) g.name = free(calls(s.path, s.k, g.part), x => fields.some(f => f.name === x))
   out.fields = fields
   if (tabs) { view.given.push({ name: selected, kind: 'string', samples: [keys[out.open!]!], places: [] }); view.told.push({ name: onSelect, gives: ['key'], ids: tab.map(t => t!.id!), list: n.id! }) }
-  for (const { nodes } of all) { const e = nodes.map(x => x.code?.event).find(Boolean), t = tells(nodes[0]!); if (e && t !== null) told(view, { name: e, gives: ['key', ...(t ? [t] : [])], ids: nodes.map(x => x.id!) }) }
+  for (const { nodes } of all) { const e = nodes.map(x => x.code?.event).find(Boolean), t = tells(nodes[0]!); if (!e || t === null) continue; const v = t === 'value' ? valued(nodes, e, x => fields.some(f => f.name === x)) : undefined; if (v) fields.push(v); told(view, { name: e, gives: ['key', ...(t ? [t] : [])], ids: nodes.map(x => x.id!), ...(v ? { sets: v.name } : {}) }) }
+  for (const f of fields) { const p = f.places.find(p => isOpen(p.k) && p.ids.every(id => windows.has(id))); if (p) { f.opens = p.ids; view.told.push({ name: `on${big(f.name)}Change`, gives: ['key', 'open'], ids: [], sets: f.name }) } }
   view.trouble.push(...trouble.map(t => `${name}: ${t}`))
 }
+const startOf = (n: Node): Value => n.interaction!.does === 'Switch' ? n.interaction!.value === true : snapped(n.interaction!, range(n.interaction!).value)
+/** A slider or a switch that tells code its value can be given one too. */
+function valued(nodes: Node[], event: string, taken: (s: string) => boolean): Given { const bare = event.replace(/^on(?=[A-Z])/, ''), name = camel(bare); return { name: free([...(misnamed(name) || name === event ? [] : [name]), `${event}Value`], taken), kind: nodes[0]!.interaction!.does === 'Switch' ? 'bool' : 'float', samples: nodes.map(startOf), places: [], marked: true, value: nodes.map(n => n.id!) } }
+/** What buttons open and close, but for the pages of tabs. */
+const opened = (all: Node[]) => { const out = new Set<string>(), pages = new Set<string>(); for (const { interaction: a } of all) if (a?.target !== undefined) (a.does === 'Tab' ? pages : out).add(a.target); for (const p of pages) out.delete(p); return out }
+const isOpen = (k: string) => k === 'Visible' || k === 'Enabled'
 function told(view: View, t: Told) { const had = view.told.find(x => x.name === t.name); if (!had) view.told.push(t); else if (JSON.stringify(had.gives) !== JSON.stringify(t.gives) || had.list) view.trouble.push(`${t.name} is the name of two different events`); else had.ids.push(...t.ids) }
 
 const known = new WeakMap<Doc, Map<string, View>>()
@@ -89,13 +99,16 @@ export function viewOf(doc: Doc, root: string): View {
   const n = [...doc.screens, ...doc.components ?? []].find(x => x.id === root), view: View = { id: root, name: viewName(n ? label(n) : ''), given: [], told: [], trouble: [] }; had.set(root, view)
   // Most files have nothing for code, and this is asked at every step of a drag.
   if (!n || !marks(doc)) return view
-  const t = expand(doc, n), all = [t, ...inside(t)], byId = new Map(all.map(x => [x.id!, x])), claimed = new Set<string>()
-  for (const x of all) if (x.code?.list && lists(x) && !claimed.has(x.id!)) listed(x, byId, view, claimed)
+  const t = expand(doc, n), all = [t, ...inside(t)], byId = new Map(all.map(x => [x.id!, x])), claimed = new Set<string>(), windows = opened([...all, ...doc.screens.filter(s => s.id !== root).flatMap(s => { const t = expand(doc, s); return [t, ...inside(t)] })])
+  for (const x of all) if (x.code?.list && lists(x) && !claimed.has(x.id!)) listed(x, byId, view, claimed, windows)
   const fields: Given[] = []
   for (const x of all) if (x.code && !claimed.has(x.id!)) {
     for (const [k, name] of Object.entries(x.code.props ?? {})) { const kind = CLASSES[x.class]![k]; if (!kind) continue; const had = fields.find(f => f.name === name); if (had && had.kind === kind) had.places.push({ ids: [x.id!], k }); else { if (had) view.trouble.push(`${name} is the name of a ${had.kind} and of a ${kind}`); fields.push({ name, kind, samples: [get(x, k)], places: [{ ids: [x.id!], k }], marked: true }) } }
-    const e = x.code.event, t = tells(x); if (e && t !== null) told(view, { name: e, gives: t ? [t] : [], ids: [x.id!] })
+    const e = x.code.event, t = tells(x); if (!e || t === null) continue
+    const v = t === 'value' ? valued([x], e, n => [...fields, ...view.given].some(f => f.name === n)) : undefined; if (v) fields.push(v)
+    told(view, { name: e, gives: t ? [t] : [], ids: [x.id!], ...(v ? { sets: v.name } : {}) })
   }
+  for (const f of fields) { const ids = f.places.filter(p => isOpen(p.k) && windows.has(p.ids[0]!)).map(p => p.ids[0]!); if (ids.length) { f.opens = ids; view.told.push({ name: `on${big(f.name)}Change`, gives: ['open'], ids: [], sets: f.name }) } }
   view.given.unshift(...fields)
   const seen = new Set<string>(); for (const { name } of [...view.given, ...view.told]) { if (seen.has(name) && !view.trouble.some(t => t.startsWith(`${name} `))) view.trouble.push(`${name} is used for more than one thing`); seen.add(name) }
   return view
@@ -178,12 +191,12 @@ export const typeOf = (g: Given) => TYPES[g.kind] ?? g.kind
 /** How the engineer's own file uses it, as lines of words and what each is. */
 export function usage(v: View, way: 'React' | 'Vide'): [text: string, what: '' | 'name' | 'text' | 'note'][][] {
   const str = (s: string) => `"${s.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n')}"`, used = new Set(v.given.flatMap(g => g.kind === 'list' ? [] : v.told.flatMap(t => t.list ? [g.name] : [])))
-  const value = (g: Given): [string, '' | 'text'] => g.kind === 'list' ? [g.name, ''] : used.has(g.name) && !g.places.length ? [g.name, ''] : g.kind === 'string' ? [str(String(g.samples[0] ?? '')), 'text'] : [g.name, '']
-  const setter = (g: Given) => way === 'React' ? `set${big(g.name)}` : g.name, chosen = v.given.filter(g => !g.places.length && g.kind !== 'list')
+  const value = (g: Given): [string, '' | 'text'] => g.kind === 'list' ? [g.name, ''] : (used.has(g.name) || g.value || g.opens) ? [g.name, ''] : g.kind === 'string' ? [str(String(g.samples[0] ?? '')), 'text'] : [g.name, '']
+  const setter = (g: Given) => way === 'React' ? `set${big(g.name)}` : g.name, chosen = v.given.filter(g => !g.places.length && !g.value && g.kind !== 'list'), own = (t: Told) => t.gives[0] === 'key' ? undefined : v.given.find(g => g.name === t.sets)
   let tab = 0
   return [[['-- the engineer\'s own file', 'note']], [[way === 'React' ? `e(${v.name}, {` : `${v.name} {`, '']],
     ...v.given.map(g => [['  ', ''], [g.name, 'name'], [' = ', ''], value(g), [',', '']] as [string, '' | 'name' | 'text'][]),
-    ...v.told.flatMap(t => t.list ? [[['  ', ''], [t.name, 'name'], [` = ${setter(chosen[tab++]!)},`, '']] as [string, '' | 'name'][]] : [[['  ', ''], [t.name, 'name'], [` = function(${t.gives.join(', ')})`, '']] as [string, '' | 'name'][], [['  end,', '']] as [string, ''][]]),
+    ...v.told.flatMap(t => t.list || own(t) ? [[['  ', ''], [t.name, 'name'], [` = ${setter(t.list ? chosen[tab++]! : own(t)!)},`, '']] as [string, '' | 'name'][]] : [[['  ', ''], [t.name, 'name'], [` = function(${t.gives.join(', ')})`, '']] as [string, '' | 'name'][], [['  end,', '']] as [string, ''][]]),
     [[way === 'React' ? '})' : '}', '']]]
 }
 /** For an agent: everything there is, by screen. */

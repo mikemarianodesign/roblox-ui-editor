@@ -237,6 +237,8 @@ Your own images, and those of the examples, have to be on Roblox first. With an 
 
 Changed something in Studio? **Sync** lists it, and brings in what you check: properties, names, moved, added and deleted elements, styles and tokens. It happens when you ask, not by itself. [What comes back, and what does not](docs/guide.md#what-comes-back-from-studio)
 
+Does your game use React or Vide? **Sync** writes each screen as a view into a folder of your game, with types, for Rojo and Git. [How that works](docs/guide.md#react-and-vide)
+
 You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
 ## Work as a team

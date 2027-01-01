@@ -117,14 +117,41 @@ Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.
 
 ## Names for code
 
-For a game whose UI is written in React or Vide: name what the game's own code controls. What is in the design stays as the sample. **The editor does not write React or Vide yet**: the names are kept in the file, and change nothing about how it looks, exports or syncs.
+For a game whose UI is written in React or Vide: name what the game's own code controls. What is in the design stays as the sample. **Sync** then [writes the views](#react-and-vide). The names change nothing about how the file looks, exports or syncs to Studio.
 
 - **A property:** point at it in Properties, press the small button at its right and choose **Set from code**. The same name on two properties of one kind gives both the same value.
 - **A list:** select the Frame that holds the items and turn on **Repeat from code**. The items need the same elements in them, and what differs between them is found and named. If each item is a tab, the pages they open are part of the list, and the game gets `selected` and `onSelect`. An item's own name is its `key`.
 - **An event:** select a button, a slider or a TextBox and turn on **Tell code when it is used**. In a list, code gets the key of the item.
+- **What opens, slides or switches:** give a popup's `Visible` a name, such as `shopOpen`, and code also gets `onShopOpenChange`. A slider or switch with the event `onMusic` also takes `music`.
 - **The Code tab** lists it all. Click one to find it on the canvas, or press the pencil to rename it. With nothing selected, the right side shows how an engineer would use it, in React or in Vide.
 
 Renaming a field in one item of a list renames it in all of them. A list in a list is not possible yet.
+
+## React and Vide
+
+**Sync** > **React or Vide** writes each screen as a view into a folder of your game, such as `~/Games/MyGame/src/UI/Generated`. Rojo takes it to Studio, and Git keeps it. It happens when you press **Write**, not by itself.
+
+The folder gets one file for each screen, such as `LoadoutView.luau`, and one `Runtime.luau` that they share. The runtime does what the design says: windows, tabs, sliders, menus, animations, gamepad and particles. Your own code goes in other files:
+
+    local LoadoutView = require(Generated.LoadoutView)
+
+    return e(LoadoutView, {
+        items = gear,
+        selected = selected,
+        onSelect = setSelected,
+        onEquip = equip,
+    })
+
+- **Everything can be left out.** Then the samples of the design show, so a new view works before any code is written for it.
+- **Who decides what is open:** if code gives `selected`, `shopOpen` or the value of a switch, a tap only calls the event, and code decides. If it gives none, the view does it by itself and tells code. A slider always follows the finger.
+- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. Type another path if yours is elsewhere.
+- **Which screens:** uncheck one to leave it out, such as the `ExampleBackground` of an example.
+
+The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays in the folder, and the dialog names it.
+
+The folder is remembered on this computer only, for each project, so each person in a team chooses their own.
+
+Not there yet: components as views of their own, a list in a list, and bringing changes in a view back into the editor. Run in Studio on Dec 31 2026 with React 17 and Vide, in a playtest on a Mac. Not tried: hover and dragging a slider with a mouse, and a real phone.
 
 ## Particles
 

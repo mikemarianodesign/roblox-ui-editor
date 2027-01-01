@@ -4,13 +4,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { home } from './home.ts'
+import type { Target } from './views.ts'
 
 export interface Choices {
   agents: boolean; /** Agents may upload to Roblox without asking in the browser. */ uploads: boolean; /** And sync. */ syncs: boolean
   images: 'auto' | 'chatgpt' | 'openai' | 'gemini' | 'off'; openaiKey: string; geminiKey: string
   robloxKey: string; /** A file that holds the key, instead of the key. */ robloxKeyFile: string; /** Uploads belong to this group; empty for the key's own account. */ group: string
+  /** Where views for React or Vide go, by the folder of the project. */ views: Record<string, Target>
 }
-const START: Choices = { agents: true, uploads: false, syncs: false, images: 'auto', openaiKey: '', geminiKey: '', robloxKey: '', robloxKeyFile: '', group: '' }
+const START: Choices = { agents: true, uploads: false, syncs: false, images: 'auto', openaiKey: '', geminiKey: '', robloxKey: '', robloxKeyFile: '', group: '', views: {} }
 
 export class Settings {
   now: Choices
@@ -45,5 +47,6 @@ function clean(raw: any, strict = false): Partial<Choices> {
   if (typeof raw?.robloxKey === 'string') { const k = raw.robloxKey.trim(); if (!k || /^[\w+/=.-]{40,8000}$/.test(k)) { out.robloxKey = k; if (k) out.robloxKeyFile = '' } else no('That is not a Roblox API key: it is one long line of letters and digits') }
   if (typeof raw?.robloxKeyFile === 'string') { const f = raw.robloxKeyFile.trim(); if (!f || (isAbsolute(f) || f.startsWith('~/')) && (!strict || existsSync(f.replace(/^~(?=\/)/, homedir())))) { out.robloxKeyFile = f; if (f) out.robloxKey = '' } else no('There is no such file') }
   if (typeof raw?.group === 'string' || typeof raw?.group === 'number') { const g = String(raw.group).trim(); if (/^\d{0,20}$/.test(g)) out.group = g; else no('A group id is a number') }
+  if (raw?.views && typeof raw.views === 'object' && !Array.isArray(raw.views)) out.views = Object.fromEntries(Object.entries(raw.views as Record<string, any>).filter(([, t]) => (t?.way === 'React' || t?.way === 'Vide') && typeof t.folder === 'string').map(([k, t]) => [k, { way: t.way, folder: t.folder, ...(typeof t.package === 'string' ? { package: t.package } : {}), ...(Array.isArray(t.skip) ? { skip: t.skip.map(String) } : {}) }]))
   return out
 }

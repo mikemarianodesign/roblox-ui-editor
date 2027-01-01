@@ -77,7 +77,7 @@ export function codeOf(n: Node): HTMLElement[] | null {
       const mineTrouble = v.trouble.filter(t => t.startsWith(`${g.name}: `)), sel = v.told.find(t => t.list === id), open = g.open ?? 0, key = g.fields?.[0]?.samples[open]
       out.push(entry('List name', g.name, e => askList(e, id, 'name')), ...mineTrouble.map(t => el('p', { className: 'about bad', textContent: `${t.slice(g.name.length + 2)}.` })))
       out.push(about(`Made from the ${g.items!.length} ${g.items!.length === 1 ? 'item' : 'items'} here${sel ? ` and the ${g.items!.length} pages that they open` : ''}. They stay as samples.${g.items!.length === 1 ? ' Add another one that differs, and what differs is found.' : ''}`))
-      out.push(el('div', { className: 'rows' }, el('div', { className: 'r bare' }, el('i'), el('small', { textContent: 'Each item has' }), el('em', {}, el('small', { textContent: String(key ?? '') }))), ...(g.fields ?? []).map(f => row('{}', f.name, brief(f, open), e => f.kind === 'key' ? toast('The key is the name of the item, and is how code knows it') : askProp(e, f.places[0]!.ids[open] ?? f.places[0]!.ids[0]!, f.places[0]!.k), { title: f.kind === 'key' ? 'The name of the item' : `${typeOf(f)}: ${f.places.length > 1 ? `in ${f.places.length} places` : f.places[0]!.k}` }))))
+      out.push(el('div', { className: 'rows' }, el('div', { className: 'r bare' }, el('i'), el('small', { textContent: 'Each item has' }), el('em', {}, el('small', { textContent: String(key ?? '') }))), ...(g.fields ?? []).map(f => row('{}', f.name, brief(f, open), e => f.kind === 'key' ? toast('The key is the name of the item, and is how code knows it') : rename(v, f, open)!(e), { title: f.kind === 'key' ? 'The name of the item' : `${typeOf(f)}: ${f.value ? 'its value' : f.places.length > 1 ? `in ${f.places.length} places` : f.places[0]!.k}` }))))
       if (sel) { const s = whole(id)!.code!.list!; out.push(el('small', { textContent: 'Which one is open' }), el('div', { className: 'rows' }, row('{}', s.selected ?? 'selected', String(key ?? ''), e => askList(e, id, 'selected')), row('↗', sel.name, 'key', e => askList(e, id, 'onSelect')))) }
     }
   }
@@ -100,19 +100,23 @@ export function chip(id: string, k: string) {
 
 // MARK: the Code tab
 
-const place = (v: View, g: Given) => { const at = g.items ?? (g.places.length ? [g.places[0]!.ids[v.given.find(x => x.fields?.includes(g))?.open ?? 0]!] : undefined); return at }
+const place = (v: View, g: Given) => { const open = v.given.find(x => x.fields?.includes(g))?.open ?? 0, ids = g.places[0]?.ids ?? g.value; return ids && [ids[open] ?? ids[0]!] }
+/** What gives it another name. The value of a slider or a switch goes by the name of its event. */
+const rename = (v: View, g: Given, open = 0) => { const p = g.places[0], t = g.value && v.told.find(t => t.ids.includes(g.value![0]!)); return p ? (e: HTMLElement) => askProp(e, p.ids[open] ?? p.ids[0]!, p.k) : t ? (e: HTMLElement) => askEvent(e, t) : undefined }
+/** What gives the value that this is the change of. */
+const source = (v: View, t: Told): Given | undefined => t.sets === undefined ? undefined : (t.gives[0] === 'key' ? v.given.flatMap(g => g.fields ?? []) : v.given).find(g => g.name === t.sets && g.opens)
 export function drawCode(home: HTMLElement) {
   const all = roots().map(r => ({ r, v: viewOf(app.doc, r.id!) })).filter(x => x.v.given.length || x.v.told.length || x.v.trouble.length)
   const holder = (v: View, g: Given) => { const r = roots().find(x => x.id === v.id)!, first = g.items?.[0]; let out: string | undefined; const walk = (n: Node) => { if ((n.children ?? []).some(c => c.id === first)) out = n.id!; n.children?.forEach(walk) }; walk(r); return out }
   if (!all.length) return home.replaceChildren(el('h3', {}, el('span', { textContent: 'Code' })), el('p', { textContent: 'Name what the game’s own code controls, for React or Vide.' }), el('p', { textContent: 'A property: point at it in Properties, press the small button at its right and choose Set from code.' }), el('p', { textContent: 'A list: select what holds the items and turn on Repeat from code.' }), el('p', { textContent: 'A button: select it and turn on Tell code when it is used.' }))
   home.replaceChildren(...all.flatMap(({ r, v }) => {
     const go = (ids: string[] | undefined) => () => { if (ids?.length) select(ids) }, rows = v.given.flatMap(g => {
-      const of = g.kind === 'list' ? holder(v, g) : !g.places.length ? v.told.find(t => t.list)?.list : undefined
-      if (g.kind === 'list') return [row('[]', g.name, brief(g), go(of ? [of] : g.items), { rename: e => of && askList(e, of, 'name') }), ...g.fields!.map(f => row('', f.name, brief(f, g.open), go(f.places.length ? place(v, f) : [g.items![g.open ?? 0]!]), { in: true, ...(f.kind === 'key' ? {} : { rename: (e: HTMLElement) => askProp(e, f.places[0]!.ids[0]!, f.places[0]!.k) }) }))]
-      return [row('{}', g.name, brief(g), go(g.places.length ? g.places.flatMap(p => p.ids) : of ? [of] : []), { title: g.places.length > 1 ? `In ${g.places.length} places` : typeOf(g), rename: e => g.places.length ? askProp(e, g.places[0]!.ids[0]!, g.places[0]!.k) : chosenList(v, g, x => askList(e, x, 'selected')) })]
+      const of = g.kind === 'list' ? holder(v, g) : !g.places.length && !g.value ? v.told.find(t => t.list)?.list : undefined
+      if (g.kind === 'list') return [row('[]', g.name, brief(g), go(of ? [of] : g.items), { rename: e => of && askList(e, of, 'name') }), ...g.fields!.map(f => row('', f.name, brief(f, g.open), go(place(v, f) ?? [g.items![g.open ?? 0]!]), { in: true, ...(rename(v, f) ? { rename: rename(v, f)! } : {}) }))]
+      return [row('{}', g.name, brief(g), go(g.value ?? (g.places.length ? g.places.flatMap(p => p.ids) : of ? [of] : [])), { title: g.places.length > 1 ? `In ${g.places.length} places` : typeOf(g), rename: rename(v, g) ?? (e => chosenList(v, g, x => askList(e, x, 'selected'))) })]
     })
     return [el('h3', {}, el('span', { textContent: r.name ?? r.class }), el('small', { textContent: 'from code' })), ...v.trouble.map(t => el('p', { className: 'bad', textContent: `${t}.` })), el('div', { className: 'rows' }, ...rows),
-      ...(v.told.length ? [el('h3', {}, el('span', { textContent: 'Tells code' })), el('div', { className: 'rows' }, ...v.told.map(t => row('↗', t.name, t.gives.join(', '), go(t.list ? [t.list] : t.ids.slice(0, 1)), { rename: e => t.list ? askList(e, t.list, 'onSelect') : askEvent(e, t) })))] : [])]
+      ...(v.told.length ? [el('h3', {}, el('span', { textContent: 'Tells code' })), el('div', { className: 'rows' }, ...v.told.map(t => row('↗', t.name, t.gives.join(', '), go(t.list ? [t.list] : t.ids.length ? t.ids.slice(0, 1) : source(v, t)?.opens?.slice(0, 1)), { title: t.ids.length || t.list ? '' : `When ${t.sets} changes`, rename: e => t.list ? askList(e, t.list, 'onSelect') : t.ids.length ? askEvent(e, t) : rename(v, source(v, t)!)?.(e) })))] : [])]
   }), el('p', { textContent: 'Click one to find it on the canvas.' }))
 }
 const chosenList = (v: View, g: Given, f: (id: string) => void) => { const t = v.told.find(t => t.list && (whole(t.list)?.code?.list?.selected ?? 'selected') === g.name); if (t) f(t.list!) }
@@ -122,7 +126,7 @@ export function using(): HTMLElement[] {
   const all = roots().map(r => viewOf(app.doc, r.id!)).filter(v => v.given.length || v.told.length); if (!all.length) return []
   const pick = el('div', { className: 'segments words' }, ...(['React', 'Vide'] as const).map(w => el('button', { type: 'button', className: 'plain', textContent: w, ariaPressed: String(w === way), onclick: () => { way = w; localStorage.setItem('rbxui.way', w); refreshSoon() } })))
   return [el('h2', {}, el('span', { textContent: 'How code uses it' })), el('section', {}, pick, ...all.flatMap(v => { const lines = usage(v, way), pre = el('pre', {}, ...lines.flatMap((l, i) => [...(i ? ['\n'] : []), ...l.map(([t, w]) => w ? el('span', { className: `c-${w}`, textContent: t }) : t)])); return [pre, el('div', {}, button('Copy', 'content_copy', () => attempt(async () => { await navigator.clipboard.writeText(lines.map(l => l.map(x => x[0]).join('')).join('\n')); toast('Copied') })))] }),
-    about('Everything can be left out. Then the samples show.'), about('This is how it will be used. Writing the view itself for React or Vide is not in the editor yet; Export and Sync are as before.'))]
+    about('Everything can be left out. Then the samples show.'), about('Sync writes the view itself, into a folder of your game.'))]
 }
 export const usingShape = () => [way, roots().map(r => viewOf(app.doc, r.id!)).map(v => [v.name, v.given, v.told])]
 /** What to write on the canvas over what is selected. */
