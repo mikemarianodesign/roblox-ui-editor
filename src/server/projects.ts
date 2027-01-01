@@ -11,6 +11,7 @@ import type { Snapshot, Store } from './store.ts'
 import { Sync } from './sync.ts'
 import { Helper } from './studio.ts'
 import { Handoff } from './views.ts'
+import { Uploads } from './uploads.ts'
 import { Work } from './work.ts'
 
 export interface Space { project: string | null; library: Library; work: Work; sync: Sync; views: Handoff }
@@ -23,12 +24,16 @@ export class Projects {
   private all = new Map<string | null, Space>()
   private changed: (project: string | null) => void
   private helper = new Helper()
-  constructor(store: Store, settings: Settings, changed: (project: string | null) => void) { this.store = store; this.settings = settings; this.changed = changed }
+  private uploads: Uploads
+  constructor(store: Store, settings: Settings, changed: (project: string | null) => void) { this.store = store; this.settings = settings; this.changed = changed
+    // What was uploaded before this was kept, or came with a project from someone else. One whose list cannot be read says so when it is opened.
+    this.uploads = new Uploads(settings.beside('uploads.json')); for (const p of [null, ...store.projects()]) try { new Library(store.folderOf(p), () => {}, this.uploads) } catch { /* as above */ }
+  }
 
   get(project: string | null): Space {
     const have = this.all.get(project); if (have) return have
     if (project !== null) this.store.known(project)
-    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project)); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper); s.views = new Handoff(s.work, this.helper)
+    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project), this.uploads); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper); s.views = new Handoff(s.work, this.helper)
     this.all.set(project, s); return s
   }
   /** Those whose list of images something else wrote. */

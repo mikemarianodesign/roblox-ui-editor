@@ -31,7 +31,7 @@ export class Work {
   /** Roblox's ids for them. Without a key there is no owner, and whatever was uploaded last will do. */
   async ids(): Promise<(id: string) => string | undefined> {
     const o = (await keyInfo(this.settings)).owner
-    return id => { try { const u = this.library.get(id).uploads; return (o ? u[o] : Object.values(u).at(-1))?.id } catch { return undefined } }
+    return id => { try { const u = this.library.get(id).uploads, by = o ?? Object.keys(u).at(-1), x = by === undefined ? undefined : u[by]; if (x) try { this.library.keep(id, by!) } catch { /* its list cannot be written now */ } return x?.id } catch { return undefined } }
   }
   /** The other way: Roblox's ids back to the person's own images. */
   locals(): { id: (asset: string) => string | undefined; doc: <T>(d: T) => T } {
@@ -56,6 +56,6 @@ export class Work {
   async recheck() {
     if (Date.now() - this.checked < 60_000) return; this.checked = Date.now()
     const o = (await keyInfo(this.settings)).owner; if (!o) return
-    for (const p of this.library.list()) { const u = p.uploads[o]; if (u && !/approved|rejected/i.test(u.state ?? '') && Date.now() - u.at < 14 * 864e5) { const state = await moderation(this.settings, u.id).catch(() => undefined); if (state && state !== u.state) this.library.uploaded(p.id, o, { ...u, state }) } }
+    for (const p of this.library.list()) { const u = p.uploads[o]; if (u && !/approved|rejected/i.test(u.state ?? '') && Date.now() - u.at < 14 * 864e5) { const state = await moderation(this.settings, u.id).catch(() => undefined); if (state && state !== u.state) this.library.judged(p.id, o, { ...u, state }) } }
   }
 }

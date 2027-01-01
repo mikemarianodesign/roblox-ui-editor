@@ -27,6 +27,8 @@ export class Settings {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 })
     writeFileSync(this.path + '.tmp', JSON.stringify(this.now, null, 2) + '\n', { mode: 0o600 }); renameSync(this.path + '.tmp', this.path)
   }
+  /** A file beside this one. */
+  beside(name: string) { return join(dirname(this.path), name) }
   get robloxKey(): string {
     const { robloxKey, robloxKeyFile: f } = this.now
     if (robloxKey) return robloxKey
