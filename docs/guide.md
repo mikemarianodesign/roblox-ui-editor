@@ -129,11 +129,21 @@ Renaming a field in one item of a list renames it in all of them. A list in a li
 
 ## React and Vide
 
-**Sync** > **React or Vide** writes each screen as a view into a folder of your game, such as `~/Games/MyGame/src/UI/Generated`. Rojo takes it to Studio, and Git keeps it. It happens when you press **Write**, not by itself.
+**Sync** > **React or Vide** writes each screen as a view: a module that your code gives data to. It happens when you press **Write**, not by itself. Choose where the views go:
 
-The folder gets one file for each screen, such as `LoadoutView.luau`, and one `Runtime.luau` that they share. The runtime does what the design says: windows, tabs, sliders, menus, animations, gamepad and particles. Your own code goes in other files:
+- **Open Studio place:** into `ReplicatedStorage.Views` of the place that is open in Studio. Rojo is not needed. The place is not saved, and one undo in Studio takes a write back.
+- **Folder, for Rojo:** into a folder of your project, such as `~/Games/MyGame/src/shared/Views`. Rojo takes it to Studio, and Git keeps it.
 
-    local LoadoutView = require(Generated.LoadoutView)
+The first time, the same press also makes the game ready:
+
+- **React or Vide, if the game has none.** React 17.2.1 or Vide 0.4.1 is downloaded from [Wally](https://wally.run), checked against the copy this was tried with, and put in `ReplicatedStorage.Packages`. Wally itself is not needed. In a Rojo project, `default.project.json` gets a line for Packages if it has none, and `wally.toml`, if there is one, lists the package. A copy that your game has already is left alone.
+- **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is made once. After that it is yours: give the views their data in it, or delete it. If the game already has React or Vide it is off to start with, as you have your own way to show things.
+
+The dialog says all of this before you write. A screen that is also in StarterGui is left out of the script, so it does not show twice.
+
+There is one file for each screen, such as `LoadoutView.luau`, and one `Runtime.luau` that they share. The runtime does what the design says: windows, tabs, sliders, menus, animations, gamepad and particles. Your own code goes in other scripts:
+
+    local LoadoutView = require(ReplicatedStorage.Views.LoadoutView)
 
     return e(LoadoutView, {
         items = gear,
@@ -144,10 +154,10 @@ The folder gets one file for each screen, such as `LoadoutView.luau`, and one `R
 
 - **Everything can be left out.** Then the samples of the design show, so a new view works before any code is written for it.
 - **Who decides what is open:** if code gives `selected`, `shopOpen` or the value of a switch, a tap only calls the event, and code decides. If it gives none, the view does it by itself and tells code. A slider always follows the finger.
-- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. Type another path if yours is elsewhere.
+- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. If yours is elsewhere, type its path under **Where React is**.
 - **Which screens:** uncheck one to leave it out, such as the `ExampleBackground` of an example.
 
-The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays in the folder, and the dialog names it.
+The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays there, and the dialog names it.
 
 The folder is remembered on this computer only, for each project, so each person in a team chooses their own.
 

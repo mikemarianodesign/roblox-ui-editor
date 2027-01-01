@@ -14,6 +14,36 @@ export type Way = 'React' | 'Vide'
 export const PACKAGE: Record<Way, string> = { React: 'ReplicatedStorage.Packages.React', Vide: 'ReplicatedStorage.Packages.Vide' }
 export const isPackage = (s: string) => /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$/.test(s)
 export const MARK = '-- Made by Roblox UI Editor'
+/** A script that shows views, for a game that has none. It is made once: from then on it is the engineer's. */
+export function starter(way: Way, views: string[], base: string, lib: string): string {
+  const get = (at: string) => { const [s, ...rest] = at.split('.'); return s + rest.map(r => /^[A-Za-z_]\w*$/.test(r) ? `.${r}` : `[${luaString(r)}]`).join('') }, services = [...new Set([lib, base].map(x => x.split('.')[0]!))].sort(), home = lib.split('.').slice(0, -1).join('.')
+  const need = [...(way === 'React' ? [`local React = require(${get(lib)})`, `local ReactRoblox = require(${get(`${home}.ReactRoblox`)})`] : [`local vide = require(${get(lib)})`]), ...views.map(v => `local ${v} = require(${get(`${base}.${v}`)})`)]
+  const show = way === 'React' ? `-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.
+local function App()
+	return React.createElement(React.Fragment, nil, {
+${views.map(v => `\t\t${v.replace(/View$/, '') || v} = React.createElement(${v}, {}),`).join('\n')}
+	})
+end
+
+local root = ReactRoblox.createRoot(Instance.new("Folder"))
+root:render(ReactRoblox.createPortal(React.createElement(App), playerGui))
+` : `-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.
+vide.mount(function()
+	return {
+${views.map(v => `\t\t${v}({}),`).join('\n')}
+	}
+end, playerGui)
+`
+  return `-- Shows the screens. Roblox UI Editor made this file once and does not write it again, so it is yours to change.
+local Players = game:GetService("Players")
+${services.map(s => `local ${s} = game:GetService("${s}")`).join('\n')}
+
+${need.join('\n')}
+
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+${show}`
+}
 const big = (s: string) => s[0]!.toUpperCase() + s.slice(1), named = (s: string) => /^[A-Za-z_]\w*$/.test(s) ? s : `[${luaString(s)}]`
 const inner = (n: Node): Node[] => [n, ...(n.children ?? []).flatMap(inner)]
 

@@ -3,10 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { deflateRawSync } from 'node:zlib'
 import { find } from '../src/core/agent.ts'
 import { nameEvent, nameProp, repeat } from '../src/core/code.ts'
 import { apply, parse, type Doc, type Edit } from '../src/core/edits.ts'
 import { runtime, toView } from '../src/core/views.ts'
+import { tree, unzip } from '../src/server/packages.ts'
+import { folder, mapped } from '../src/server/places.ts'
 import { Library } from '../src/server/library.ts'
 import { Settings } from '../src/server/settings.ts'
 import { Store } from '../src/server/store.ts'
@@ -31,27 +34,27 @@ test('the example makes a view in both, and the same runtime serves them', () =>
   assert.match(runtime(), /function Runtime\.screen/)
 })
 test('views go into the folder, and what may cost someone something is asked about', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'rbxui-views-')), store = new Store(join(dir, 'files')), settings = new Settings(join(dir, 'settings.json')), work = new Work(store, new Library(join(dir, 'files'), () => {}), settings), h = new Handoff(work), out = join(dir, 'game', 'Generated')
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-views-')), store = new Store(join(dir, 'files')), settings = new Settings(join(dir, 'settings.json')), work = new Work(store, new Library(join(dir, 'files'), () => {}), settings), h = new Handoff(work, { list: async () => [], run: async () => '{}' }), out = join(dir, 'game', 'Generated')
   t.after(() => { store.flush(); rmSync(dir, { recursive: true, force: true }) })
   store.create('Game', shop()); const edit = (e: Edit[]) => store.edit('Game', e), view = join(out, 'ShopView.luau'), one = async () => (await h.look('Game')).views[0]!
-  assert.match((await h.look('Game')).problem!, /Choose the folder/); await assert.rejects(h.send('Game'), /Choose the folder/)
+  assert.match((await h.look('Game')).problem!, /not open in Studio/); h.choose('Game', { to: 'folder' }); assert.match((await h.look('Game')).problem!, /Choose the folder/); await assert.rejects(h.send('Game'), /Choose the folder/)
   h.choose('Game', { folder: 'game/Generated' }); assert.match((await h.look('Game')).problem!, /whole path/); h.choose('Game', { folder: out }); assert.match((await h.look('Game')).problem!, /no folder/); mkdirSync(join(dir, 'game'))
-  assert.equal((await one()).state, 'new'); assert.ok(!existsSync(out), 'looking writes nothing')
-  assert.deepEqual(await h.send('Game'), { written: ['Runtime.luau', 'ShopView.luau'], folder: out }); assert.deepEqual(readdirSync(out).sort(), ['Runtime.luau', 'ShopView.luau'])
-  assert.deepEqual(await h.send('Game'), { written: [], folder: out }); assert.equal((await one()).state, 'same')
+  assert.match((await h.look('Game')).notes.join(), /in no Rojo project/); assert.equal((await one()).state, 'new'); assert.ok(!existsSync(out), 'looking writes nothing')
+  assert.deepEqual(await h.send('Game'), { written: ['Runtime.luau', 'ShopView.luau'], where: out }); assert.deepEqual(readdirSync(out).sort(), ['Runtime.luau', 'ShopView.luau'])
+  assert.deepEqual(await h.send('Game'), { written: [], where: out }); assert.equal((await one()).state, 'same')
   // Git on Windows may have changed the ends of the lines.
   writeFileSync(view, readFileSync(view, 'utf8').replace(/\n/g, '\r\n')); assert.equal((await one()).state, 'same')
   // A new name is fine; one that is gone is not.
   edit(nameProp(store.read('Game').doc, 'b', 'Text', 'buyText')); let w = await one(); assert.deepEqual([w.state, w.ask, w.fresh], ['changed', [], ['buyText']]); assert.ok('written' in await h.send('Game'))
   edit(nameEvent(store.read('Game').doc, 'b', 'onEquip')); w = await one(); assert.match(w.ask.join(), /no longer has onBuy/); const r = await h.send('Game'); assert.ok('ask' in r && r.ask[0]!.name === 'ShopView'); assert.match(readFileSync(view, 'utf8'), /onBuy/, 'nothing was written')
-  assert.ok('written' in await h.send('Game', true)); assert.doesNotMatch(readFileSync(view, 'utf8'), /onBuy/)
+  assert.ok('written' in await h.send('Game', { anyway: true })); assert.doesNotMatch(readFileSync(view, 'utf8'), /onBuy/)
   // A field that each item has to have now.
-  edit([{ op: 'set', id: 'p0', props: { TextColor3: '#ff0000' } }]); w = await one(); assert.match(w.ask.join(), /Each item now needs/); await h.send('Game', true)
+  edit([{ op: 'set', id: 'p0', props: { TextColor3: '#ff0000' } }]); w = await one(); assert.match(w.ask.join(), /Each item now needs/); await h.send('Game', { anyway: true })
   // By hand, here or on another computer.
-  writeFileSync(view, `${readFileSync(view, 'utf8')}-- mine\n`); assert.match((await one()).ask.join(), /by hand/); assert.ok('ask' in await h.send('Game')); assert.match(readFileSync(view, 'utf8'), /-- mine/); await h.send('Game', true); assert.doesNotMatch(readFileSync(view, 'utf8'), /-- mine/)
-  writeFileSync(join(out, 'Runtime.luau'), `${readFileSync(join(out, 'Runtime.luau'), 'utf8')}-- mine\n`); assert.ok('ask' in await h.send('Game')); await h.send('Game', true)
+  writeFileSync(view, `${readFileSync(view, 'utf8')}-- mine\n`); assert.match((await one()).ask.join(), /by hand/); assert.ok('ask' in await h.send('Game')); assert.match(readFileSync(view, 'utf8'), /-- mine/); await h.send('Game', { anyway: true }); assert.doesNotMatch(readFileSync(view, 'utf8'), /-- mine/)
+  writeFileSync(join(out, 'Runtime.luau'), `${readFileSync(join(out, 'Runtime.luau'), 'utf8')}-- mine\n`); assert.ok('ask' in await h.send('Game')); await h.send('Game', { anyway: true })
   // Someone's own file is never written over, whatever is said.
-  writeFileSync(view, 'return {}'); assert.match((await one()).trouble.join(), /did not make it/); await assert.rejects(h.send('Game', true), /did not make it/); assert.equal(readFileSync(view, 'utf8'), 'return {}'); rmSync(view)
+  writeFileSync(view, 'return {}'); assert.match((await one()).trouble.join(), /did not make it/); await assert.rejects(h.send('Game', { anyway: true }), /did not make it/); assert.equal(readFileSync(view, 'utf8'), 'return {}'); rmSync(view)
   // Another name leaves the old file, and says so.
   await h.send('Game'); edit([{ op: 'set', id: 's', name: 'StoreGui' }]); const l = await h.look('Game'); assert.deepEqual(l.left, ['ShopView.luau']); await h.send('Game'); assert.ok(existsSync(view))
   // Two with one name, and one that is left out.
@@ -67,4 +70,45 @@ test('a slider gives its value too, and a popup says when it opens', () => {
     { class: 'Frame', name: 'Vol', id: 'v', interaction: { does: 'Slider', value: 40 }, code: { event: 'onMusic' }, children: [{ class: 'Frame', name: 'Fill', id: 'f' }] },
     { class: 'TextButton', name: 'Go', id: 'g', interaction: { does: 'Open', target: 'p' } }, { class: 'Frame', name: 'Shop', id: 'p', props: { Visible: false }, code: { props: { Visible: 'shopOpen' } } }] }] })
   for (const way of ['React', 'Vide'] as const) { const v = toView(d, 'm', way); assert.deepEqual(v.trouble, []); assert.deepEqual([...names(v.code)].sort(), [['music', true], ['onMusic', true], ['onShopOpenChange', true], ['shopOpen', true]]) }
+})
+
+/** A .zip with these files in it, one of them packed. */
+function zip(files: Record<string, string>): Buffer {
+  const head: Buffer[] = [], body: Buffer[] = []; let at = 0
+  for (const [name, text] of Object.entries(files)) {
+    const raw = Buffer.from(text), pack = raw.length > 20, data = pack ? deflateRawSync(raw) : raw, n = Buffer.from(name), l = Buffer.alloc(30), c = Buffer.alloc(46)
+    l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(n.length, 26); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(pack ? 8 : 0, 10); c.writeUInt32LE(data.length, 20); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42)
+    body.push(l, n, data); head.push(c, n); at += 30 + n.length + data.length
+  }
+  const h = Buffer.concat(head), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 10); e.writeUInt32LE(h.length, 12); e.writeUInt32LE(at, 16); return Buffer.concat([...body, h, e])
+}
+test('what comes from Wally is unpacked, and becomes what Rojo would make of it', () => {
+  const long = `return "${'x'.repeat(200)}"`, got = unzip(zip({ 'src/init.lua': 'return {}', 'src/Sub/a.b.luau': long })); assert.equal(got.get('src/Sub/a.b.luau')!.toString(), long); assert.throws(() => unzip(zip({ '../x.lua': '' })), /cannot be read/); assert.throws(() => unzip(Buffer.from('no')), /cannot be read/)
+  const b = (s: string) => Buffer.from(s), P = '_Index/me_lib@1.0.0/lib', t = tree(new Map([['Lib.lua', b('L')], [`${P}/default.project.json`, b('{"name":"lib","tree":{"$path":"./src"}}')], [`${P}/LICENSE`, b('MIT')], [`${P}/src/init.lua`, b('I')], [`${P}/src/Sub/a.b.luau`, b('A')], [`${P}/test/x.lua`, b('no')]]))
+  assert.deepEqual(t, [{ n: 'Lib', k: [], s: 'L' }, { n: '_Index', k: [{ n: 'me_lib@1.0.0', k: [{ n: 'LICENSE', v: 'MIT', k: [] }, { n: 'lib', k: [{ n: 'Sub', k: [{ n: 'a.b', k: [], s: 'A' }] }], s: 'I' }] }] }])
+})
+test('a project gets Packages, and is otherwise as it was written', () => {
+  const was = '{\n  "name": "g",\n  "tree": {\n    "$className": "DataModel",\n\n    "ReplicatedStorage": {\n      "Shared": { "$path": "src" }\n    }\n  }\n}', now = mapped(was, 'Packages')!
+  assert.equal(now, was.replace('      "Shared"', '      "Packages": { "$path": "Packages" },\n      "Shared"')); assert.equal(mapped(now, 'Packages'), undefined)
+  for (const s of ['{\n  "tree": {\n    "$className": "DataModel"\n  }\n}', '{\n  "tree": {\n    "ReplicatedStorage": {}\n  }\n}']) assert.deepEqual(JSON.parse(mapped(s, 'P')!).tree.ReplicatedStorage, { P: { $path: 'P' } }); assert.equal(mapped('// no', 'P'), undefined)
+})
+test('a Rojo project is told what it lacks, and nothing is written without a download', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-rojo-')), game = join(dir, 'game'), views = join(game, 'src', 'shared', 'Views'), file = join(game, 'default.project.json'), look = (way: 'React' | 'Vide' = 'React', lib = `ReplicatedStorage.Packages.${way}`) => folder(views, way, lib); t.after(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.RBXUI_WALLY; delete process.env.RBXUI_PACKAGES })
+  process.env.RBXUI_WALLY = 'http://127.0.0.1:9'; process.env.RBXUI_PACKAGES = join(dir, 'kept'); mkdirSync(join(game, 'src', 'shared'), { recursive: true }); mkdirSync(join(game, 'src', 'client'))
+  const json = { name: 'g', tree: { $className: 'DataModel', ReplicatedStorage: { Shared: { $path: 'src/shared' } }, StarterPlayer: { StarterPlayerScripts: { Client: { $path: 'src/client' } } } } }; writeFileSync(file, JSON.stringify(json, null, 2)); const was = readFileSync(file, 'utf8')
+  let s = look(); assert.deepEqual([s.base, s.has, s.also, s.starter.at], ['ReplicatedStorage.Shared.Views', 'missing', 'default.project.json', join('src', 'client', 'Screens.client.luau')])
+  await assert.rejects(s.put({ files: [['A.luau', 'x']], packages: 'React', starter: 'y' }), /could not be downloaded/); assert.equal(readFileSync(file, 'utf8'), was); assert.ok(!existsSync(views) && !existsSync(join(game, 'Packages')))
+  writeFileSync(join(game, 'wally.toml'), '[dependencies]\nReact = "a/b@1"\n'); s = look(); assert.equal(s.has, 'no'); assert.match(s.note!, /wally install/); assert.equal(look('Vide').also, 'wally.toml and default.project.json')
+  json.tree.ReplicatedStorage = { ...json.tree.ReplicatedStorage, Packages: { $path: 'Packages' } } as any; writeFileSync(file, JSON.stringify(json)); mkdirSync(join(game, 'Packages')); writeFileSync(join(game, 'Packages', 'React.lua'), ''); s = look(); assert.equal(s.has, 'there'); assert.equal(s.starter.at, undefined, 'nothing to show it with'); writeFileSync(join(game, 'Packages', 'ReactRoblox.lua'), ''); assert.ok(look().starter.at)
+  await look().put({ files: [['A.luau', 'x']], starter: 'mine' }); await look().put({ files: [], starter: 'other' }); assert.equal(readFileSync(join(game, 'src', 'client', 'Screens.client.luau'), 'utf8'), 'mine', 'made once'); assert.equal(look('React', 'ReplicatedStorage.Lib.Other').has, 'no')
+})
+test('an open place gets the framework, the views and the script, but no screen twice', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-place-')), store = new Store(dir), work = new Work(store, new Library(dir, () => {}), new Settings(join(dir, 'settings.json'))); t.after(() => { store.flush(); rmSync(dir, { recursive: true, force: true }) })
+  let there: object = { views: {}, has: { React: true, ReactRoblox: true }, guis: [] }, open = [{ id: '1', name: 'A', playing: false }], sent: string[] = []
+  const h = new Handoff(work, { list: async () => open, run: async (id, code) => { assert.equal(id, '1'); if (code.includes('local views,has')) return JSON.stringify(there); sent.push(code); return '{"ok":true}' } }); store.create('Game', shop())
+  let l = await h.look('Game'); assert.deepEqual([l.to, l.studio, l.adds, l.starter], ['studio', 'A', undefined, { at: 'StarterPlayerScripts.Screens', make: false }], 'a game with its own React has its own way to show things')
+  assert.deepEqual(await h.send('Game'), { written: ['Runtime.luau', 'ShopView.luau'], where: 'ReplicatedStorage.Views of “A”' }); const last = await h.send('Game', { starter: true }); assert.ok('starter' in last && last.starter); assert.match(sent.join(''), /createPortal/)
+  there = { views: {}, has: {}, guis: ['ShopGui'] }; l = await h.look('Game'); assert.equal(l.adds, 'React 17.2.1'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /also in StarterGui/)
+  there = { views: {}, has: { Vide: true }, guis: [], starter: 'ReactRoblox.createRoot() ShopView' }; h.choose('Game', { way: 'Vide' }); assert.match((await h.look('Game')).notes.join(), /shows them with React/); there = { ...there, starter: 'vide.mount' }; assert.match((await h.look('Game')).notes.join(), /does not show ShopView/)
+  open.push({ id: '2', name: 'B', playing: true }); assert.match((await h.look('Game')).problem!, /Say which/); assert.match((await h.look('Game', 'B')).problem!, /playing/); sent = []; await assert.rejects(h.send('Game'), /Say which/); assert.equal(sent.length, 0)
 })

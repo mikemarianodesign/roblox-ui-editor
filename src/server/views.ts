@@ -1,24 +1,30 @@
-// Writing the screens as React or Vide views, into a folder of the person's game. Only the editor's own files are ever
+// Writing the screens as React or Vide views, into a folder of the person's game or the place that is open in Studio. Only the editor's own files are ever
 // written there, and one that was changed by hand, or that code may depend on, is asked about first.
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { slim } from '../core/components.ts'
 import { resolved } from '../core/images.ts'
 import { leafOf } from '../core/names.ts'
-import { isPackage, MARK, PACKAGE, runtime, toView, type Way } from '../core/views.ts'
+import { isPackage, MARK, PACKAGE, runtime, starter, toView, type Way } from '../core/views.ts'
+import { versionOf } from './packages.ts'
+import { folder, place, type Spot } from './places.ts'
+import type { Open, Studios } from './studio.ts'
 import type { Work } from './work.ts'
 
 /** What was chosen for a project, or for a file that is in none. It is kept on this computer, as the folder is. */
-export interface Target { way: Way; folder: string; package?: string; /** Screens that are not written, by id. */ skip?: string[] }
+export interface Target { way: Way; /** Into the place that is open in Studio, or into a folder. */ to?: 'studio' | 'folder'; folder: string; package?: string; /** Screens that are not written, by id. */ skip?: string[] }
 export interface Written {
   screen: string; name: string; file: string; on: boolean; state: 'new' | 'same' | 'changed'
   /** Why it is asked about first: it was changed by hand, came from another file, or code may use what it does not have any more. */
   ask: string[]; /** Names code can give or be told of since then. */ fresh: string[]; /** Why it cannot be written. */ trouble: string[]
 }
-export interface Views { way: Way; folder: string; package: string; /** What is wrong with the folder or the package. */ problem?: string; views: Written[]; runtime: 'new' | 'same' | 'changed'; /** Images that are not on Roblox yet. */ images: string[]; /** Views of this file whose screen is gone. They are left there. */ left: string[] }
+export interface Views {
+  way: Way; to: 'studio' | 'folder'; folder: string; package: string; /** Where in the game they go, if that is known. */ base?: string; /** What is wrong with where they go. */ problem?: string; /** The place that is open. */ studio?: string
+  views: Written[]; runtime: 'new' | 'same' | 'changed'; /** Images that are not on Roblox yet. */ images: string[]; /** Views of this file whose screen is gone. They are left there. */ left: string[]
+  /** The framework and its version, if it is added with the views. */ adds?: string; /** What is changed for it besides. */ also?: string; /** What is not done, and why. */ notes: string[]
+  /** The script that shows them: where it goes if it is not there, and whether it is made unless someone says otherwise. */ starter?: { at: string; make: boolean }
+}
 
 const CHECK = /^-- Check: ([0-9a-f]{16})$/m, even = (s: string) => s.replace(/\r\n/g, '\n')
 const sum = (s: string) => createHash('sha256').update(even(s).replace(CHECK, '-- Check: ')).digest('hex').slice(0, 16)
@@ -31,26 +37,33 @@ export function names(code: string): Map<string, boolean> { const out = new Map<
 const said = (l: string[]) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`
 
 export class Handoff {
-  private work: Work
-  constructor(work: Work) { this.work = work }
+  private work: Work; private studios: Studios
+  constructor(work: Work, studios: Studios) { this.work = work; this.studios = studios }
   private key(name: string) { return this.work.project === null ? join(this.work.folder, leafOf(name)) : this.work.folder }
   target(name: string): Target | undefined { return this.work.settings.now.views[this.key(name)] }
   choose(name: string, o: Partial<Target>) {
-    const was = this.target(name), way = o.way ?? was?.way ?? 'React', folder = (o.folder ?? was?.folder ?? '').trim(), lib = (o.package ?? (o.way && o.way !== was?.way ? '' : was?.package) ?? '').trim(), skip = o.skip ?? was?.skip
-    this.work.settings.set({ views: { ...this.work.settings.now.views, [this.key(name)]: { way, folder, ...(lib && lib !== PACKAGE[way] ? { package: lib } : {}), ...(skip?.length ? { skip } : {}) } } })
+    const was = this.target(name), way = o.way ?? was?.way ?? 'React', dir = (o.folder ?? was?.folder ?? '').trim(), lib = (o.package ?? (o.way && o.way !== was?.way ? '' : was?.package) ?? '').trim(), skip = o.skip ?? was?.skip, to = o.to ?? was?.to ?? (dir ? 'folder' : 'studio')
+    this.work.settings.set({ views: { ...this.work.settings.now.views, [this.key(name)]: { way, to, folder: dir, ...(lib && lib !== PACKAGE[way] ? { package: lib } : {}), ...(skip?.length ? { skip } : {}) } } })
   }
   /** What was chosen goes along with a project or a file that gets another name. */
   moved(was: string, now: string) { const { [was]: t, ...rest } = this.work.settings.now.views; if (t) this.work.settings.set({ views: { ...rest, [now]: t } }) }
-  private async made(name: string) {
-    const { doc } = this.work.store.read(name), t = this.target(name) ?? { way: 'React' as Way, folder: '' }, folder = t.folder && resolve(t.folder.replace(/^~(?=\/|$)/, homedir())), lib = t.package ?? PACKAGE[t.way]
-    const ids = await this.work.ids(), r = resolved(slim(doc, doc.screens), ids), { without } = resolved(slim(doc, doc.screens.filter(s => !t.skip?.includes(s.id!))), ids), good = isPackage(lib), views = doc.screens.map(s => ({ s, v: toView(r.doc, s.id!, t.way, { from: name, ...(good ? { package: lib } : {}) }) })), read = (f: string) => { try { return readFileSync(join(folder, f), 'utf8') } catch { return undefined } }
-    const problem = !folder ? 'Choose the folder of your game to write to' : !isAbsolute(t.folder.replace(/^~/, homedir())) ? 'Give the whole path of the folder, from / or ~' : existsSync(folder) ? statSync(folder).isDirectory() ? undefined : 'That is a file, not a folder' : existsSync(dirname(folder)) ? undefined : `There is no folder ${dirname(folder)}`
-    return { doc, t, folder, lib, views, without, read: problem ? () => undefined : read, problem: problem ?? (good ? undefined : `${lib} is not a way to a module, such as ${PACKAGE[t.way]}`) }
+  private async spot(t: Target, lib: string, studio?: string): Promise<Spot & { place?: Open }> {
+    if (t.to === 'folder') return folder(t.folder, t.way, lib)
+    const no = (problem: string, place?: Open): Spot & { place?: Open } => ({ problem, ...(place ? { place } : {}), read: () => undefined, list: () => [], has: 'no', starter: {}, guis: [], put: async () => {} })
+    let all: Open[]; try { all = await this.studios.list() } catch (e) { return no((e as Error).message) }
+    const s = studio === undefined ? all.length === 1 ? all[0] : undefined : all.find(x => x.id === studio || x.name === studio)
+    if (!s) return no(all.length && studio === undefined ? `Several places are open in Studio: ${all.map(x => x.name).join(', ')}. Say which` : 'That place is not open in Studio. Open it, and turn the connection on there')
+    return s.playing ? no('The place is playing. Stop the playtest first', s) : { ...await place(this.studios, s.id, t.way, lib), place: s }
+  }
+  private async made(name: string, studio?: string) {
+    const { doc } = this.work.store.read(name), was = this.target(name), t: Target = { way: 'React', folder: '', ...was, to: was?.to ?? (was?.folder ? 'folder' : 'studio') }, lib = t.package ?? PACKAGE[t.way], good = isPackage(lib), spot = await this.spot(t, good ? lib : PACKAGE[t.way], studio)
+    const ids = await this.work.ids(), r = resolved(slim(doc, doc.screens), ids), { without } = resolved(slim(doc, doc.screens.filter(s => !t.skip?.includes(s.id!))), ids), views = doc.screens.map(s => ({ s, v: toView(r.doc, s.id!, t.way, { from: name, ...(good ? { package: lib } : {}) }) }))
+    return { t, lib, spot, views, without, problem: spot.problem ?? (good ? undefined : `${lib} is not a way to a module, such as ${PACKAGE[t.way]}`) }
   }
   private judge(m: Awaited<ReturnType<Handoff['made']>>, name: string) {
     const skip = new Set(m.t.skip), count = new Map<string, number>(); for (const { s, v } of m.views) if (!skip.has(s.id!)) count.set(v.name.toLowerCase(), (count.get(v.name.toLowerCase()) ?? 0) + 1)
     return m.views.map(({ s, v }) => {
-      const file = `${v.name}.luau`, had = m.read(file), code = signed(v.code), trouble = [...v.trouble], ask: string[] = [], fresh: string[] = [], on = !skip.has(s.id!)
+      const file = `${v.name}.luau`, had = m.spot.read(file), code = signed(v.code), trouble = [...v.trouble], ask: string[] = [], fresh: string[] = [], on = !skip.has(s.id!)
       if (on && count.get(v.name.toLowerCase())! > 1) trouble.push(`Two screens would both be ${v.name}: give one another name`)
       if (had !== undefined && even(had) !== code) {
         if (!isMade(had)) trouble.push(`${file} is there already, and the editor did not make it. Move it, or give the screen another name`)
@@ -66,22 +79,29 @@ export class Handoff {
       return { code, w: { screen: s.id!, name: v.name, file, on, state: had === undefined ? 'new' : even(had) === code ? 'same' : 'changed', ask, fresh, trouble } satisfies Written }
     })
   }
-  async look(name: string): Promise<Views> {
-    const m = await this.made(name), r = m.read('Runtime.luau'), all = this.judge(m, name), mine = new Set(m.views.map(x => `${x.v.name}.luau`.toLowerCase()))
-    const left = m.problem || !existsSync(m.folder) ? [] : readdirSync(m.folder).filter(f => f.endsWith('View.luau') && !mine.has(f.toLowerCase())).filter(f => { const t = m.read(f); return t && isMade(t) && from(t) === name })
-    return { way: m.t.way, folder: m.t.folder, package: m.lib, ...(m.problem ? { problem: m.problem } : r !== undefined && !isMade(r) ? { problem: 'Runtime.luau in that folder is not the editor’s. Choose a folder that is only for views' } : {}), views: all.map(x => x.w), runtime: r === undefined ? 'new' : even(r) === signed(runtime()) ? 'same' : 'changed', images: m.without.map(id => this.work.library.has(id) ? this.work.library.get(id).name : id), left }
+  private async all(name: string, studio?: string) {
+    const m = await this.made(name, studio), { spot } = m, r = spot.read('Runtime.luau'), all = this.judge(m, name), mine = new Set(m.views.map(x => `${x.v.name}.luau`.toLowerCase())), on = all.filter(x => x.w.on).map(x => x.w)
+    const left = spot.list().filter(f => f.endsWith('View.luau') && !mine.has(f.toLowerCase())).filter(f => { const t = spot.read(f); return t && isMade(t) && from(t) === name })
+    // One that is in StarterGui as well would be there twice.
+    const twice = m.views.filter(x => on.some(w => w.screen === x.s.id) && spot.guis.includes(x.s.name ?? 'ScreenGui')), shown = on.filter(w => !twice.some(x => x.s.id === w.screen)).map(w => w.name), old = spot.starter.text, lacks = old === undefined ? [] : shown.filter(n => !new RegExp(`\\b${n}\\b`).test(old))
+    const gone = twice.map(x => `“${x.s.name}”`), notes = m.problem ? [] : [...[spot.note, spot.starter.why].filter(x => x !== undefined), ...(twice.length ? [`${said(gone)} ${gone.length > 1 ? 'are' : 'is'} also in StarterGui. ${old === undefined ? `${shown.length ? `The script leaves ${gone.length > 1 ? 'them' : 'it'} out` : 'No script is made'}, so ${gone.length > 1 ? 'they do' : 'it does'} not show twice. ` : ''}To use the ${gone.length > 1 ? 'views' : 'view'} instead, delete ${gone.length > 1 ? 'them' : 'it'} there`] : []), ...(old !== undefined && (m.t.way === 'Vide' ? /\bReactRoblox\b/ : /\bvide\.mount\b/).test(old) ? [`${spot.starter.at} shows them with ${m.t.way === 'Vide' ? 'React' : 'Vide'}. Delete it, and writing again makes one for ${m.t.way}`] : lacks.length ? [`${spot.starter.at} does not show ${said(lacks)} yet: add ${lacks.length > 1 ? 'them' : 'it'} there`] : [])]
+    const look: Views = {
+      way: m.t.way, to: m.t.to!, folder: m.t.folder, package: m.lib, ...(spot.base ? { base: spot.base } : {}), ...(spot.place ? { studio: spot.place.name } : {}), ...(m.problem ? { problem: m.problem } : r !== undefined && !isMade(r) ? { problem: `The Runtime that is ${m.t.to === 'folder' ? 'in that folder' : `in ${spot.base}`} is not the editor’s. ${m.t.to === 'folder' ? 'Choose a folder that is only for views' : 'Give it another name'}` } : {}),
+      views: all.map(x => x.w), runtime: r === undefined ? 'new' : even(r) === signed(runtime()) ? 'same' : 'changed', images: m.without.map(id => this.work.library.has(id) ? this.work.library.get(id).name : id), left, notes,
+      ...(!m.problem && spot.has === 'missing' ? { adds: `${m.t.way} ${versionOf(m.t.way)}`, ...(spot.also ? { also: spot.also } : {}) } : {}), ...(!m.problem && spot.starter.at && old === undefined && shown.length ? { starter: { at: spot.starter.at, make: spot.has === 'missing' } } : {}),
+    }
+    return { m, all: all.filter(x => x.w.on), look, shown, r }
   }
-  /** Writes what is new or different. Without `anyway`, nothing at all if one of them has to be asked about. */
-  async send(name: string, anyway = false, without = false): Promise<{ written: string[]; folder: string } | { ask: { name: string; why: string[] }[] }> {
-    const l = await this.look(name); if (l.problem) throw new Error(l.problem)
-    const m = await this.made(name), all = this.judge(m, name).filter(x => x.w.on), bad = all.find(x => x.w.trouble.length)
-    if (!all.length) throw new Error('There is no screen to write'); if (bad) throw new Error(`${bad.w.name}: ${bad.w.trouble[0]}`)
-    if (m.without.length && !without) throw new Error(`These images are not on Roblox yet: ${l.images.join(', ')}`)
-    const r = m.read('Runtime.luau'), hand = r !== undefined && !untouched(r), ask = [...all.filter(x => x.w.ask.length).map(x => ({ name: x.w.name, why: x.w.ask })), ...(hand ? [{ name: 'Runtime', why: ['It was changed by hand since. What was changed there is lost'] }] : [])]
-    if (ask.length && !anyway) return { ask }
-    mkdirSync(m.folder, { recursive: true }); const written: string[] = [], put = (f: string, code: string) => { const p = join(m.folder, f); writeFileSync(p + '.tmp', code); renameSync(p + '.tmp', p); written.push(f) }
+  async look(name: string, studio?: string): Promise<Views> { return (await this.all(name, studio)).look }
+  /** Writes what is new or different, and adds the framework if the game has none. Without `anyway`, nothing at all if one of them has to be asked about. */
+  async send(name: string, o: { anyway?: boolean; without?: boolean; starter?: boolean; studio?: string } = {}): Promise<{ written: string[]; where: string; added?: string; starter?: string } | { ask: { name: string; why: string[] }[] }> {
+    const { m, all, look: l, shown, r } = await this.all(name, o.studio); if (l.problem) throw new Error(l.problem)
+    const bad = all.find(x => x.w.trouble.length); if (!all.length) throw new Error('There is no screen to write'); if (bad) throw new Error(`${bad.w.name}: ${bad.w.trouble[0]}`)
+    if (m.without.length && !o.without) throw new Error(`These images are not on Roblox yet: ${l.images.join(', ')}`)
+    const ask = [...all.filter(x => x.w.ask.length).map(x => ({ name: x.w.name, why: x.w.ask })), ...(r !== undefined && !untouched(r) ? [{ name: 'Runtime', why: ['It was changed by hand since. What was changed there is lost'] }] : [])]; if (ask.length && !o.anyway) return { ask }
     // The runtime first, as the views go by it.
-    if (l.runtime !== 'same') put('Runtime.luau', signed(runtime())); for (const x of all) if (x.w.state !== 'same') put(x.w.file, x.code)
-    return { written, folder: m.folder }
+    const files: [string, string][] = [...(l.runtime !== 'same' ? [['Runtime.luau', signed(runtime())] as [string, string]] : []), ...all.filter(x => x.w.state !== 'same').map(x => [x.w.file, x.code] as [string, string])], script = l.starter && (o.starter ?? l.starter.make) ? starter(m.t.way, shown, l.base!, m.lib) : undefined
+    if (files.length || l.adds || script) await m.spot.put({ files, packages: l.adds ? m.t.way : undefined, starter: script })
+    return { written: files.map(f => f[0]), where: m.t.to === 'folder' ? m.t.folder : `${l.base} of “${l.studio}”`, ...(l.adds ? { added: l.adds } : {}), ...(script ? { starter: l.starter!.at } : {}) }
   }
 }
