@@ -11,6 +11,9 @@ export const rgb = (hex: string): [number, number, number] => {
   return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 }
 
+/** Roblox keeps offsets as whole pixels. It reads 2.5 in a file as 0, and Luau cuts it to 2, so they are rounded here. */
+export const offset = (v: number | undefined) => Math.round(v!)
+
 /** Studio has two kinds of these: ids as text, and Content, which can also be something made while the game runs. */
 const isContent = (name: string) => name.endsWith('Content')
 function xml(name: string, kind: Kind, v: Value): string {
@@ -18,8 +21,8 @@ function xml(name: string, kind: Kind, v: Value): string {
   const a = v as number[]
   if (kind.startsWith('Enum.')) return tag('token', String(ENUMS[kind.slice(5)]![v as string]))
   switch (kind) {
-    case 'UDim': return tag('UDim', `<S>${a[0]}</S><O>${a[1]}</O>`)
-    case 'UDim2': return tag('UDim2', `<XS>${a[0]}</XS><XO>${a[1]}</XO><YS>${a[2]}</YS><YO>${a[3]}</YO>`)
+    case 'UDim': return tag('UDim', `<S>${a[0]}</S><O>${offset(a[1])}</O>`)
+    case 'UDim2': return tag('UDim2', `<XS>${a[0]}</XS><XO>${offset(a[1])}</XO><YS>${a[2]}</YS><YO>${offset(a[3])}</YO>`)
     case 'Vector2': return tag('Vector2', `<X>${a[0]}</X><Y>${a[1]}</Y>`)
     case 'Rect': return tag('Rect2D', `<min><X>${a[0]}</X><Y>${a[1]}</Y></min><max><X>${a[2]}</X><Y>${a[3]}</Y></max>`)
     case 'Color3': { const [r, g, b] = rgb(v as string); return tag('Color3', `<R>${r}</R><G>${g}</G><B>${b}</B>`) }
@@ -61,8 +64,8 @@ export function luaValue(kind: Kind, v: Value): string {
   const a = v as number[], c3 = (c: string) => `Color3.new(${rgb(c).join(',')})`
   if (kind.startsWith('Enum.')) return `${kind}.${v}`
   switch (kind) {
-    case 'UDim': return `UDim.new(${a})`
-    case 'UDim2': return `UDim2.new(${a})`
+    case 'UDim': return `UDim.new(${a[0]},${offset(a[1])})`
+    case 'UDim2': return `UDim2.new(${a[0]},${offset(a[1])},${a[2]},${offset(a[3])})`
     case 'Vector2': return `Vector2.new(${a})`
     case 'Rect': return `Rect.new(${a})`
     case 'Color3': return c3(v as string)
