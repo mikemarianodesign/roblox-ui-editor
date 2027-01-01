@@ -28,7 +28,7 @@ A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), ha
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
 - **Components:** ⌥⌘K (Ctrl+Alt+K on Windows) turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
-- **Code:** for a team that writes its UI in React or Vide, give what the game controls a name: see [Names for code](#names-for-code).
+- **Code:** for a team that writes its UI in React, Vide, Fusion or Facet, give what the game controls a name: see [Names for code](#names-for-code).
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
 - **Images:** drop PNG, JPEG or SVG files on the canvas, paste, import or generate them. They land where you drop them; one dropped on another image takes its place, unless that is a 9-slice, a pattern or a background. Dragging one out of the Images window works the same way. An SVG becomes a PNG, since Roblox has no SVG: up to 1024 px, sharp at four times its own size, and with `currentColor` as white so that `ImageColor3` tints it. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Without an API key, an export or a send to Studio can go on without them: they stay empty. Roblox images can't be changed, so new art gets a new id.
 - **Uploaded once:** the editor knows an image by what is in it, and an upload belongs to your Roblox account or group. So an image that any of your projects on this computer uploaded is not uploaded again in another project or a new place, under whatever name. It does not know of images that were uploaded in Studio or on the Roblox site.
@@ -40,15 +40,15 @@ A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), ha
 
 Choose two things, then press *Send*:
 
-- **Send as:** Roblox instances, or code for [React or Vide](#react-and-vide).
-- **To:** a place that is open in Studio, a place on Roblox by its ID, or, for React and Vide, a folder for Rojo.
+- **Send as:** Roblox instances, or code for [React, Vide, Fusion or Facet](#react-vide-fusion-and-facet).
+- **To:** a place that is open in Studio, a place on Roblox by its ID, or, for code, a folder for Rojo.
 
 Below that it says what the press does. The choice is remembered for each project.
 
 - **Instances, to an open place:** puts the screens in StarterGui of a place that is open in Studio on this computer. It goes through the MCP program that comes with Studio, so there is no plugin and no key. The place is not saved, and one undo in Studio takes a send back. When the dialog opens, and on *Check again*, it lists what was changed by hand in Studio since the last send, with a checkbox for each; *Bring in* takes those into the file as one undo step. Sending over changes that were not brought in asks first.
 - **Instances, to a place on Roblox:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
 
-You can change your mind about instances, React or Vide. What you send takes the place of what the editor sent before, so no screen shows twice. It leaves alone what someone changed or wrote, and says so.
+You can change your mind about what you send. What you send takes the place of what the editor sent before, so no screen shows twice. It leaves alone what someone changed or wrote, and says so.
 
 A sync makes the screen anew, so properties changed in Studio go back to what the file says. What you add there stays: scripts, sounds, extra elements, attributes and tags, also when the element they are on was renamed or moved in the editor. It stops and asks before anything would be lost, before it replaces a screen that did not come from the file, and when Roblox has an older place than the last sync left. An object value that points at an element has to be set again.
 
@@ -126,27 +126,27 @@ Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.
 
 ## Names for code
 
-For a game whose UI is written in React or Vide: name what the game's own code controls. What is in the design stays as the sample. **Sync** then [writes the views](#react-and-vide). The names change nothing about how the file looks, exports or syncs to Studio.
+For a game whose UI is written in React, Vide, Fusion or Facet: name what the game's own code controls. What is in the design stays as the sample. **Sync** then [writes the views](#react-vide-fusion-and-facet). The names change nothing about how the file looks, exports or syncs to Studio.
 
 - **A property:** point at it in Properties, press the small button at its right and choose **Set from code**. The same name on two properties of one kind gives both the same value.
 - **A list:** select the Frame that holds the items and turn on **Repeat from code**. The items need the same elements in them, and what differs between them is found and named. If each item is a tab, the pages they open are part of the list, and the game gets `selected` and `onSelect`. An item's own name is its `key`.
 - **An event:** select a button, a slider or a TextBox and turn on **Tell code when it is used**. In a list, code gets the key of the item.
 - **What opens, slides or switches:** give a popup's `Visible` a name, such as `shopOpen`, and code also gets `onShopOpenChange`. A slider or switch with the event `onMusic` also takes `music`.
-- **The Code tab** lists it all. Click one to find it on the canvas, or press the pencil to rename it. With nothing selected, the right side shows how an engineer would use it, in React or in Vide.
+- **The Code tab** lists it all. Click one to find it on the canvas, or press the pencil to rename it. With nothing selected, the right side shows how an engineer would use it, in React, Vide, Fusion or Facet.
 
 Renaming a field in one item of a list renames it in all of them. A list in a list is not possible yet.
 
-## React and Vide
+## React, Vide, Fusion and Facet
 
-Press **Sync**, and choose React or Vide under **Send as**. *Send* writes each screen as a view: a module that your code gives data to. Choose where the views go under **To**:
+Press **Sync**, and choose React, Vide, Fusion or Facet under **Send as**. *Send* writes each screen as a view: a module that your code gives data to. Choose where the views go under **To**:
 
 - **A place open in Studio:** into `ReplicatedStorage.Views` of the place that is open in Studio. Rojo is not needed. The place is not saved, and one undo in Studio takes it back.
 - **A folder, for Rojo:** into a folder of your project, such as `~/Games/MyGame/src/shared/Views`. Rojo takes it to Studio, and Git keeps it.
 
 The first time, the same press also makes the game ready:
 
-- **React or Vide, if the game has none.** React 17.2.1 or Vide 0.4.1 is downloaded from [Wally](https://wally.run), checked against the copy this was tried with, and put in `ReplicatedStorage.Packages`. Wally itself is not needed. In a Rojo project, `default.project.json` gets a line for Packages if it has none, and `wally.toml`, if there is one, lists the package. A copy that your game has already is left alone.
-- **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is yours to change: give the views their data in it, or delete it. Once you have changed it, the editor leaves it as it is. Until then, a later send may make it anew, such as when there are more screens. If the game already has React or Vide it is off to start with, as you have your own way to show things.
+- **The framework, if the game has none.** React 17.2.1, Vide 0.4.1 or Fusion 0.3.0 is downloaded from [Wally](https://wally.run), checked against the copy this was tried with, and put in `ReplicatedStorage.Packages`. Wally itself is not needed. In a Rojo project, `default.project.json` gets a line for Packages if it has none, and `wally.toml`, if there is one, lists the package. Facet is not on Wally: version 0.27.1 comes from [GitHub](https://github.com/josha/Facet), with the Compose it is built on, is checked in the same way, and goes to `ReplicatedStorage.Facet`. It is 50 MB to download the first time, and 6 MB in the game. A copy that your game has already is left alone.
+- **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is yours to change: give the views their data in it, or delete it. Once you have changed it, the editor leaves it as it is. Until then, a later send may make it anew, such as when there are more screens. If the game already has the framework it is off to start with, as you have your own way to show things.
 - **Screens that were sent as instances,** and are in StarterGui, would show twice, so the views can take their place. If a script in the game seems to use them, this is off to start with, and the script leaves those screens out.
 
 The dialog says this before you send, and **Options** has a checkbox for each part and each screen.
@@ -164,16 +164,27 @@ There is one file for each screen, such as `LoadoutView.luau`, and one `Runtime.
         onEquip = equip,
     })
 
+That is React. The others are called in their own way, and take their own kinds of values:
+
+| | A view | What it takes for a value |
+| --- | --- | --- |
+| React | `e(LoadoutView, { … })` | a value |
+| Vide | `LoadoutView { … }` | a value or a source |
+| Fusion | `LoadoutView(scope, { … })` | a value or a state object |
+| Facet | `LoadoutView(runtime, { … })` | a value, a cell or formula, or a function of `use` |
+
+A view for Facet is made of native elements, so it looks as designed. It does not take Facet's own controls or theme, but can be used next to them. For those, Facet asks for `PlayerScriptsUseInputActionSystem` in Workspace to be on, which is yours to set.
+
 - **Everything can be left out.** Then the samples of the design show, so a new view works before any code is written for it.
 - **Who decides what is open:** if code gives `selected`, `shopOpen` or the value of a switch, a tap only calls the event, and code decides. If it gives none, the view does it by itself and tells code. A slider always follows the finger.
-- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. If yours is elsewhere, type its path under **Options**.
+- **Where the framework is:** in `ReplicatedStorage.Packages`, as Wally puts it there, or `ReplicatedStorage.Facet`. If yours is elsewhere, type its path under **Options**.
 - **Which screens:** uncheck one to leave it out, such as the `ExampleBackground` of an example.
 
 The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays there, and the dialog names it.
 
 The folder is remembered on this computer only, for each project, so each person in a team chooses their own.
 
-Not there yet: components as views of their own, a list in a list, and bringing changes in a view back into the editor. Run in Studio on Dec 31 2026 with React 17 and Vide, in a playtest on a Mac. Not tried: hover and dragging a slider with a mouse, and a real phone.
+Not there yet: components as views of their own, a list in a list, and bringing changes in a view back into the editor. Run in Studio on Dec 31 2026 with all four, in a playtest on a Mac. Not tried: hover and dragging a slider with a mouse, and a real phone.
 
 ## Particles
 

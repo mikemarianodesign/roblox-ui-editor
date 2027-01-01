@@ -1,4 +1,4 @@
-// A screen as a React or a Vide component: the view, which the editor owns, for the engineer's own file to give data to.
+// A screen as a component of React, Vide, Fusion or Facet: the view, which the editor owns, for the engineer's own file to give data to.
 // What it does when it is used is the script of a normal export, in one Runtime module for all views (src/core/script.ts).
 
 import { expand, type Path } from './components.ts'
@@ -9,9 +9,12 @@ import { CLASSES, get, isGui, isToken, type Kind, type Node, type Value } from '
 import { BODY, LISTS, lua, partsOf, Raw, SELECTED, type Parts } from './script.ts'
 import { compile, conditions, kinds, paths, started, type Piece } from './sheet.ts'
 
-export type Way = 'React' | 'Vide'
+/** What a view can be written for. Facet's state and elements are those of Compose, which comes with it. */
+export const WAYS = ['React', 'Vide', 'Fusion', 'Facet'] as const
+export type Way = typeof WAYS[number]
+export const isWay = (x: unknown): x is Way => WAYS.includes(x as Way)
 /** Where the library is in the game, as the code says it. */
-export const PACKAGE: Record<Way, string> = { React: 'ReplicatedStorage.Packages.React', Vide: 'ReplicatedStorage.Packages.Vide' }
+export const PACKAGE: Record<Way, string> = { React: 'ReplicatedStorage.Packages.React', Vide: 'ReplicatedStorage.Packages.Vide', Fusion: 'ReplicatedStorage.Packages.Fusion', Facet: 'ReplicatedStorage.Facet' }
 export const isPackage = (s: string) => /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$/.test(s)
 export const MARK = '-- Made by Roblox UI Editor'
 /** How a view is when it is first there: a closed one is opened by a button or by code. One the design has off shows all the same, as code would not use it otherwise; a cover hides all that is behind it. */
@@ -22,10 +25,24 @@ export const shows = (views: Shown[]) => { const on = new Set(views.filter(v => 
 /** A script that shows views, for a game that has none. It is made once: from then on it is the engineer's. */
 export function starter(way: Way, views: Shown[], base: string, lib: string): string {
   const get = (at: string) => { const [s, ...rest] = at.split('.'); return s + rest.map(r => /^[A-Za-z_]\w*$/.test(r) ? `.${r}` : `[${luaString(r)}]`).join('') }, services = [...new Set([lib, base].map(x => x.split('.')[0]!))].sort(), home = lib.split('.').slice(0, -1).join('.')
-  const need = [...(way === 'React' ? [`local React = require(${get(lib)})`, `local ReactRoblox = require(${get(`${home}.ReactRoblox`)})`] : [`local vide = require(${get(lib)})`]), ...views.map(v => `local ${v.name} = require(${get(`${base}.${v.name}`)})`)]
-  const on = shows(views), short = (v: Shown) => v.name.replace(/View$/, '') || v.name, choice = views.filter(v => v.start === 'off' || v.start === 'cover'), make = (v: Shown) => { const c = way === 'React' ? `React.createElement(${v.name}, {})` : `${v.name}({})`; return choice.includes(v) ? `if show.${short(v)} then ${c} else nil` : c }
+  const need = [...(way === 'React' ? [`local React = require(${get(lib)})`, `local ReactRoblox = require(${get(`${home}.ReactRoblox`)})`] : [`local ${LIB[way]} = require(${get(lib)})`]), ...views.map(v => `local ${v.name} = require(${get(`${base}.${v.name}`)})`)]
+  const on = shows(views), short = (v: Shown) => v.name.replace(/View$/, '') || v.name, choice = views.filter(v => v.start === 'off' || v.start === 'cover'), make = (v: Shown) => { const c = `React.createElement(${v.name}, {})`; return choice.includes(v) ? `if show.${short(v)} then ${c} else nil` : c }
   const closed = views.filter(v => on.has(v.name)).every(v => v.start === 'closed') ? views.find(v => on.has(v.name)) : undefined, samples = '-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.'
-  const show = way === 'React' ? `${samples}
+  const each = (f: (v: Shown) => string) => views.map(v => choice.includes(v) ? `if show.${short(v)} then\n\t${f(v)}\nend` : f(v)).join('\n')
+  const show = way === 'Fusion' ? `${samples}
+local scope = Fusion.scoped(Fusion)
+${each(v => `${v.name}(scope, {}).Parent = playerGui`)}
+` : way === 'Facet' ? `-- The views are native elements. Facet's own controls go with them: local UI = Facet.controls(runtime)
+local runtime = Facet.Roblox.createRuntime()
+
+${samples}
+local function show_(view)
+	runtime.mount(function()
+		return view(runtime, {})
+	end, playerGui)
+end
+${each(v => `show_(${v.name})`)}
+`.replaceAll('show_', 'mount') : way === 'React' ? `${samples}
 local function App()
 	return React.createElement(React.Fragment, nil, {
 ${views.map(v => `\t\t${short(v)} = ${make(v)},`).join('\n')}
@@ -65,7 +82,7 @@ function cut(doc: Doc, root: string, view: View): { doc: Doc; tree: Node; lists:
     const items = g.items.map(id => byId.get(id)!), pages = items.map(n => byId.get(inner(n).find(x => x.interaction?.does === 'Tab')?.interaction?.target ?? '')), tabs = g.open !== undefined
     items.slice(1).forEach(n => away.add(n.id!)); if (tabs) pages.slice(1).forEach(n => away.add(n!.id!))
     const key = g.fields![0]!.samples[0] as string, name = tabs ? pages[0]!.name ?? '' : '', tail = tabs && pages.every((p, i) => p!.name === `${g.fields![0]!.samples[i]}${name.slice(key.length)}`) ? name.slice(key.length) : 'Page'
-    let one = /[^s]s$/i.test(g.name) && g.name.length > 3 ? g.name.slice(0, -1) : `${g.name}Item`; one = big(one); while (/^(Props|React|Runtime|SAMPLES|STYLES|SPEC)$/.test(one) || one === view.name || lists.some(l => l.one === one)) one += 'Item'
+    let one = /[^s]s$/i.test(g.name) && g.name.length > 3 ? g.name.slice(0, -1) : `${g.name}Item`; one = big(one); while (/^(Props|React|Fusion|Facet|Compose|Computed|Children|Host|Runtime|SAMPLES|STYLES|SPEC)$/.test(one) || one === view.name || lists.some(l => l.one === one)) one += 'Item'
     lists.push({ given: g, home: all.find(n => n.children?.includes(items[0]!))!.id!, item: items[0]!, ...(tabs ? { page: pages[0]! } : {}), one, suffix: tail })
   }
   // What differs between the items is given by code, so that no style says it for all of them.
@@ -84,19 +101,27 @@ function source(m: Making, id: string, k: string): { g: Given; list?: Made } | u
   const on = (g: Given) => g.places.some(p => p.k === k && p.ids.includes(id))
   for (const g of m.view.given) { if (g.kind !== 'list' && on(g)) return { g }; const f = g.fields?.find(on), list = f && m.lists.find(l => l.given === g); if (list) return { g: f!, list } }
 }
+/** How those that keep values in sources say it: one that is read again when it changes, what is read in it, and the item that an element of a list is made from. */
+const SAY: Record<Way, { live: (body: string) => string; read: (x: string) => string; item: string }> = {
+  React: { live: b => b, read: x => x, item: 'item' },
+  Vide: { live: b => `function() ${b} end`, read: x => `read(${x})`, item: 'item()' },
+  Fusion: { live: b => `Computed(scope, function(use) ${b} end)`, read: x => `use(${x})`, item: 'use(item)' },
+  Facet: { live: b => `function(use) ${b} end`, read: x => `value(use, ${x})`, item: 'use(item)' },
+}
+const LIB: Record<Way, string> = { React: 'React', Vide: 'vide', Fusion: 'Fusion', Facet: 'Facet' }
 /** One property, as Luau; undefined if it is not set here at all. */
 function property(m: Making, p: Piece, k: string): string | undefined {
   const kind = CLASSES[p.class]![k]!, own = p.props[k], s = p.id === undefined ? undefined : source(m, p.id, k), plain = own === undefined ? undefined : content(k, literal(m, kind, own)); if (!s) return plain
   // The runtime opens and closes it, with its animation.
   if (s.g.places.length && (k === 'Visible' || k === 'Enabled') && m.windows.has(p.id!)) return plain
-  const from = s.list ? m.way === 'React' ? 'item' : 'item()' : 'props', at = `${from}.${s.g.name}`, vide = m.way === 'Vide'
+  const react = m.way === 'React', say = SAY[m.way], from = s.list ? say.item : 'props', at = `${from}.${s.g.name}`
   const shape = (v: string) => { if (s.g.part === undefined) return content(k, v); const a = [...get<number[]>(m.nodes.get(p.id!)!, k)].map((x, i) => i === s.g.part ? i % 2 ? `math.round(${v})` : v : i % 2 ? String(Math.round(x)) : String(x)); return `UDim2.new(${a.join(', ')})` }
   // In a list every item has its own. What is the same in all of them, and what is on the screen, can be left out.
-  if (s.list && s.g.found) return vide ? `function() return ${shape(`read(${at})`)} end` : shape(at)
+  if (s.list && s.g.found) return react ? shape(at) : say.live(`return ${shape(say.read(at))}`)
   const bool = kind === 'bool', easy = s.g.part === undefined && !k.endsWith('Content')
-  if (!vide) return plain === undefined ? easy ? at : `${at} and ${shape(at)}` : bool ? `if ${at} == nil then ${plain} else ${at}` : easy ? `${at} or ${plain}` : `if ${at} then ${shape(at)} else ${plain}`
-  // Nothing cannot be given to a property in Vide, so without one from the start it is left to the styles.
-  const sample = plain ?? content(k, literal(m, kind, get(m.nodes.get(p.id!)!, k))), now = `function() local v = read(${at}) return if v == nil then ${sample} else ${shape('v')} end`
+  if (react) return plain === undefined ? easy ? at : `${at} and ${shape(at)}` : bool ? `if ${at} == nil then ${plain} else ${at}` : easy ? `${at} or ${plain}` : `if ${at} then ${shape(at)} else ${plain}`
+  // Nothing cannot be given to a property in these, so without one from the start it is left to the styles.
+  const sample = plain ?? content(k, literal(m, kind, get(m.nodes.get(p.id!)!, k))), now = say.live(`local v = ${say.read(at)} return if v == nil then ${sample} else ${shape('v')}`)
   return plain === undefined ? `if ${at} == nil then nil else ${now}` : now
 }
 
@@ -105,35 +130,38 @@ const hidden = (m: Making, p: Piece) => p.props.Enabled === false && !m.windows.
 /** Whether one thing in it is all over the screen, and can't be seen through. */
 const covers = (p: Piece) => p.children.some(c => { const s = c.props.Size as number[] | undefined; return 'AnchorPoint' in (CLASSES[c.class] ?? {}) && c.props.Visible !== false && Array.isArray(s) && s[0]! >= 1 && s[2]! >= 1 && ((c.props.BackgroundTransparency as number | undefined) ?? 0) < .1 })
 
-/** The tree, as calls of React.createElement or vide.create. */
+/** The tree, as calls of React.createElement, or of what makes an element in the others. */
 function tree(m: Making, p: Piece, d: number, top: 'screen' | 'item' | 'page' | null, list: Made | null): string {
-  const t = '\t'.repeat(d), lines: string[] = [], react = m.way === 'React', name = top === 'item' ? 'key' : top === 'page' ? list!.suffix ? `key .. ${luaString(list!.suffix)}` : 'key' : luaString(p.name)
+  const t = '\t'.repeat(d), lines: string[] = [], react = m.way === 'React', vide = m.way === 'Vide', fusion = m.way === 'Fusion', name = top === 'item' ? 'key' : top === 'page' ? list!.suffix ? `key .. ${luaString(list!.suffix)}` : 'key' : luaString(p.name)
   lines.push(`Name = ${name}`)
   for (const k of new Set([...Object.keys(p.props), ...m.view.given.flatMap(g => [g, ...g.fields ?? []]).flatMap(g => g.places.filter(x => p.id !== undefined && x.ids.includes(p.id)).map(x => x.k))])) {
     if (top === 'screen' && k === 'Enabled' && hidden(m, p)) continue
     if (top === 'item' && k === 'LayoutOrder' || top === 'page' && k === 'Visible' || top === 'screen' && k === 'ResetOnSpawn') continue
     const v = property(m, p, k); if (v !== undefined) lines.push(`${k} = ${v}`)
   }
-  if (top === 'item') lines.push(`LayoutOrder = ${react ? 'props.index' : 'function() return at()[key] or 0 end'}`)
+  if (top === 'item') lines.push(`LayoutOrder = ${react ? 'props.index' : vide ? 'function() return at()[key] or 0 end' : fusion ? 'Computed(scope, function(use) return use(at)[key] or 0 end)' : 'index'}`)
   if (top === 'page') lines.push('Visible = false')
   if (top === 'screen') lines.push('ResetOnSpawn = false')
   const tags = p.tags.filter(x => !(list && x === SELECTED && p.id !== undefined && m.nodes.get(p.id)?.interaction?.does === 'Tab' && m.nodes.get(p.id)?.interaction?.target === list.page?.id))
-  if (tags.length) lines.push(react ? `[React.Tag] = ${luaString(tags.join(' '))}` : `tag(${tags.map(luaString).join(', ')})`)
-  if (top) lines.push(react ? 'ref = ref' : 'vide.action(made)')
+  const tagged = tags.map(x => `, ${luaString(x)}`).join('')
+  if (tags.length && (react || vide)) lines.push(react ? `[React.Tag] = ${luaString(tags.join(' '))}` : `tag(${tagged.slice(2)})`)
+  if (top && (react || vide)) lines.push(react ? 'ref = ref' : 'vide.action(made)')
   const seen = new Map<string, number>(), kids: string[] = []
   for (const c of p.children) {
     const l = m.lists.find(l => c.id === l.item.id || c.id === l.page?.id)
-    if (l) { const what = `${l.one}${c.id === l.item.id ? '' : 'Page'}`; kids.push(react ? `${t}\t\teach(${what}, lists.${l.given.name}, screen)` : `${t}\tvide.indexes(lists.${l.given.name}.byKey, function(item, key) return ${what}(item, key, lists.${l.given.name}.at, screen) end)`); continue }
+    if (l) { const what = `${l.one}${c.id === l.item.id ? '' : 'Page'}`; const n = l.given.name; kids.push(react ? `${t}\t\teach(${what}, lists.${n}, screen)` : fusion ? `${t}\t\teach(scope, ${what}, lists.${n}, screen)` : !vide ? `${t}\teach(runtime, ${what}, lists.${n}, screen)` : `${t}\tvide.indexes(lists.${l.given.name}.byKey, function(item, key) return ${what}(item, key, lists.${l.given.name}.at, screen) end)`); continue }
     const n = (seen.get(c.name) ?? 0) + 1; seen.set(c.name, n)
-    const body = tree(m, c, react ? d + 2 : d + 1, null, list)
+    const body = tree(m, c, react || fusion ? d + 2 : d + 1, null, list)
     kids.push(react ? body.replace(/^(\t+e\("\w+", \{\n)/, `$1${t}\t\t\tkey = ${luaString(n > 1 ? `${c.name} ${n}` : c.name)},\n`) : body)
   }
   if (react) return `${t}e(${luaString(p.class)}, {\n${lines.map(x => `${t}\t${x},\n`).join('')}${t}}${kids.length ? `, {\n${kids.map(k => `${k},\n`).join('')}${t}}` : ''})`
+  if (fusion) return `${t}create(scope, ${luaString(p.class)}${tagged}) {\n${lines.map(x => `${t}\t${x},\n`).join('')}${kids.length ? `${t}\t[Children] = {\n${kids.map(k => `${k},\n`).join('')}${t}\t},\n` : ''}${t}}`
+  if (!vide) return `${t}${tags.length ? 'tag(' : ''}Host.${p.class} {\n${[...lines.map(x => `${t}\t${x}`), ...kids].map(x => `${x},\n`).join('')}${t}}${tags.length ? `${tagged})` : ''}`
   return `${t}create ${luaString(p.class)} {\n${[...lines.map(x => `${t}\t${x}`), ...kids].map(x => `${x},\n`).join('')}${t}}`
 }
 
 const TYPES: Record<string, string> = { int: 'number' }
-const typed = (m: Making, g: Given, optional: boolean) => { const t = `${g.kind === 'list' ? `{ ${m.lists.find(l => l.given === g)!.one} }` : g.name === 'key' && g.kind === 'key' ? 'string' : TYPES[g.kind] ?? typeOf(g)}${optional ? '?' : ''}`; return m.way === 'React' || g.kind === 'key' ? t : `(${t}) | (() -> ${t})` }
+const typed = (m: Making, g: Given, optional: boolean) => { const t = `${g.kind === 'list' ? `{ ${m.lists.find(l => l.given === g)!.one} }` : g.name === 'key' && g.kind === 'key' ? 'string' : TYPES[g.kind] ?? typeOf(g)}${optional ? '?' : ''}`; return m.way === 'React' || g.kind === 'key' ? t : m.way === 'Vide' ? `(${t}) | (() -> ${t})` : m.way === 'Fusion' ? `Fusion.UsedAs<${t}>${optional ? '?' : ''}` : `(${t}) | Facet.ReadOnlyValue<${t}> | ((use: Facet.Use) -> ${t})` }
 const GIVES: Record<string, string> = { key: 'key: string', value: 'value: any', text: 'text: string', open: 'open: boolean' }
 
 /** Each part of the screen that does something, and below it the same for one item of each list. */
@@ -150,6 +178,156 @@ function split(m: Making, parts: Parts | null): { screen: Parts; of: Map<Made, P
   return { screen, of, trouble }
 }
 
+const both = (l: Made) => [['item', l.item, l.one] as const, ...(l.page ? [['page', l.page, `${l.one}Page`] as const] : [])]
+type Body = (of?: { of: Made; what: 'item' | 'page' }) => string
+const inFusion = (head: string, name: string, lists: Made[], body: Body, given: boolean) => `${head}-- Fusion's New gives an element colors and a font of its own, which would win over the styles.
+local function create(scope, class, ...)
+	local tags = { ... }
+	return function(props)
+		local i = Fusion.Hydrate(scope, Instance.new(class))(props)
+		for _, t in tags do
+			i:AddTag(t)
+		end
+		table.insert(scope, i)
+		return i
+	end
+end
+
+${lists.length ? `-- A list by the keys of its items, so that one that moves stays the same element.
+local function keyed(scope, now)
+	return {
+		now = now,
+		byKey = Computed(scope, function(use)
+			local out = {}
+			for _, item in use(now) do
+				out[item.key] = item
+			end
+			return out
+		end),
+		keys = Computed(scope, function(use)
+			local out = {}
+			for _, item in use(now) do
+				out[item.key] = true
+			end
+			return out
+		end),
+		at = Computed(scope, function(use)
+			local out = {}
+			for i, item in use(now) do
+				out[item.key] = i
+			end
+			return out
+		end),
+	}
+end
+local function each(scope, component, list, screen)
+	return Fusion.ForPairs(scope, list.keys, function(_, scope, key)
+		-- One that is on its way out is still asked for.
+		local last
+		local item = Computed(scope, function(use)
+			last = use(list.byKey)[key] or last
+			return last
+		end)
+		return key, component(scope, item, key, list.at, screen)
+	end)
+end
+
+` : ''}${lists.flatMap(l => both(l).map(([what, , called]) => `local function ${called}(scope, item, key, at, screen)
+	local i = ${body({ of: l, what })}
+	table.insert(scope, screen.hold(${luaString(l.given.name)}, key, ${luaString(what)}, i))
+	return i
+end
+
+`)).join('')}local function ${name}(scope: Fusion.Scope<any>, props: Props): ScreenGui
+	local screen = Runtime.screen(SPEC)
+${given ? '	local lists = {}\n' : ''}${lists.map(({ given: { name: n } }) => `	lists.${n} = keyed(scope, Computed(scope, function(use)
+		return use(props.${n}) or SAMPLES.${n}
+	end))
+`).join('')}	local gui = ${body()}
+	table.insert(scope, screen.mount(gui))
+${given ? `	-- All that code gives, as it is now.
+	local given = Computed(scope, function(use)
+		local function read(t)
+			local out = {}
+			for k, v in t do
+				out[k] = use(v)
+			end
+			return out
+		end
+		local now = { props = read(props), lists = {} }
+		for name, list in lists do
+			now.lists[name] = {}
+			for i, item in use(list.now) do
+				now.lists[name][i] = read(item)
+			end
+		end
+		return now
+	end)
+	Fusion.Observer(scope, given):onBind(function()
+		local now = Fusion.peek(given)
+		screen.update(now.props, now.lists)
+	end)
+` : ''}	return gui
+end
+return ${name}
+`
+const inFacet = (head: string, name: string, lists: Made[], body: Body, given: boolean) => `${head}local function tag(i, ...)
+	for _, t in { ... } do
+		i:AddTag(t)
+	end
+	return i
+end
+
+${given ? `-- What code gives: a value, a cell or a formula, or a function of \`use\`.
+local function value(use, v)
+	if type(v) == "function" then
+		return v(use)
+	end
+	return if Compose.isValue(v) then use(v) else v
+end
+
+` : ''}${lists.length ? `-- A list by the keys of its items, so that one that moves stays the same element.
+local function each(runtime, component, list, screen)
+	return Compose.keyed({
+		from = list,
+		key = function(item)
+			return item.key
+		end,
+		render = function(item, index, key)
+			return component(runtime, item, index, key, screen)
+		end,
+	})
+end
+
+` : ''}${lists.flatMap(l => both(l).map(([what, , called]) => `local function ${called}(runtime, item, index, key, screen)
+	local Host = runtime.constructors
+	local i = ${body({ of: l, what })}
+	Compose.cleanup(screen.hold(${luaString(l.given.name)}, key, ${luaString(what)}, i))
+	return i
+end
+
+`)).join('')}-- Call it where a component of Facet is called: in what \`app.mount\` or \`runtime.mount\` shows.
+local function ${name}(runtime: Facet.Runtime, props: Props)
+	local Host = runtime.constructors
+	local screen = Runtime.screen(SPEC)
+${given ? '	local lists = {}\n' : ''}${lists.map(({ given: { name: n } }) => `	lists.${n} = Compose.formula(function(use)
+		return value(use, props.${n}) or SAMPLES.${n}
+	end)
+`).join('')}	local gui = ${body()}
+	Compose.cleanup(screen.mount(gui))
+${given ? `	Compose.watch(function(use)
+		local now = {}
+		for name, list in lists do
+			now[name] = use(list)
+		end
+		screen.update(props, now, function(v)
+			return value(use, v)
+		end)
+	end)
+` : ''}	return gui
+end
+return ${name}
+`
 const HEAD = (from: string) => `${MARK}${from ? `, from ${from.replace(/[\r\n]/g, ' ')}` : ''}. Sending the design again writes this file again, so keep your own code in another one.\n`
 /** What is in the way of writing this screen as a view, and the view. */
 export function toView(doc: Doc, root: string, way: Way, o: { package?: string; from?: string } = {}): { name: string; code: string; trouble: string[]; start: Start } {
@@ -186,10 +364,9 @@ export function toView(doc: Doc, root: string, way: Way, o: { package?: string; 
   const types = `${lists.map(l => `export type ${l.one} = {\n${l.given.fields!.map(f => `\t${f.name}: ${typed(m, f, !f.found)},\n`).join('')}}\n`).join('')}-- Everything can be left out: then the samples of the design show.\nexport type Props = {\n${view.given.map(g => `\t${g.name}: ${typed(m, g, true)},\n`).join('')}${view.told.map(t => `\t${t.name}: ((${t.gives.map(x => x === 'value' ? `value: ${typeOf(view.given.flatMap(g => [g, ...g.fields ?? []]).find(g => g.name === t.sets && g.value)!)}` : GIVES[x]).join(', ')}) -> ())?,\n`).join('')}}\n`
   const lib = o.package ?? PACKAGE[way], service = lib.split('.')[0]!, known = service !== 'script'
   const spec = `local SPEC = {\n\tname = ${luaString(view.name)},\n\tstyles = STYLES,\n\tgiven = ${lua(names(top))},\n\tparts = ${table({ ...screen, ...top }, '\t')},\n\tlists = {${listed.length ? `\n${listed.map(({ l, w, t, sel, parts }) => `\t\t${l.given.name} = {\n${t ? `\t\t\tselected = ${luaString(sel!.name)},\n\t\t\tonSelect = ${luaString(t.name)},\n\t\t\tfirst = ${luaString(String(sel!.samples[0]))},\n` : ''}\t\t\tgiven = ${lua(names(w))},\n\t\t\tparts = function(item, page)\n\t\t\t\treturn ${parts.replace(/\n/g, '\n\t')}\n\t\t\tend,\n\t\t},\n`).join('')}\t` : ''}},\n}\n`
-  const head = `${HEAD(o.from ?? '')}${known ? `local ${service} = game:GetService(${luaString(service)})\n` : ''}local ${react ? 'React' : 'vide'} = require(${lib})\nlocal Runtime = require(script.Parent.Runtime)\n${react ? 'local e = React.createElement\n' : 'local create, read = vide.create, vide.read\n'}\n${types}\n${lists.length ? `local SAMPLES = {\n${samples}}\n\n` : ''}local STYLES = ${styles}\n\n-- What does what, for the runtime.\n${spec}\n`
+  const head = `${HEAD(o.from ?? '')}${known ? `local ${service} = game:GetService(${luaString(service)})\n` : ''}local ${LIB[way]} = require(${lib})\nlocal Runtime = require(script.Parent.Runtime)\n${{ React: 'local e = React.createElement\n', Vide: 'local create, read = vide.create, vide.read\n', Fusion: 'local Computed, Children = Fusion.Computed, Fusion.Children\n', Facet: 'local Compose = Facet.Compose\n' }[way]}\n${types}\n${lists.length ? `local SAMPLES = {\n${samples}}\n\n` : ''}local STYLES = ${styles}\n\n-- What does what, for the runtime.\n${spec}\n`
   const byId = new Map<string, Piece>(), walk = (p: Piece) => { if (p.id !== undefined) byId.set(p.id, p); p.children.forEach(walk) }; walk(piece)
-  const both = (l: Made) => [['item', l.item, l.one] as const, ...(l.page ? [['page', l.page, `${l.one}Page`] as const] : [])]
-  const code = react ? `${head}${lists.length ? `local function each(component, items, screen)
+  const code = way === 'Fusion' || way === 'Facet' ? (way === 'Fusion' ? inFusion : inFacet)(head, view.name, lists, n => tree(m, n ? byId.get(n.of[n.what]!.id!)! : piece, 1, n?.what ?? 'screen', n?.of ?? null).trim(), !!view.given.length) : react ? `${head}${lists.length ? `local function each(component, items, screen)
 	local out = {}
 	for i, item in items do
 		out[i] = e(component, { key = item.key, item = item, index = i, screen = screen })

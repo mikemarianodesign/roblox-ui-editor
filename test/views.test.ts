@@ -7,13 +7,13 @@ import { deflateRawSync } from 'node:zlib'
 import { find } from '../src/core/agent.ts'
 import { nameEvent, nameProp, repeat } from '../src/core/code.ts'
 import { apply, parse, type Doc, type Edit } from '../src/core/edits.ts'
-import { runtime, starter, toView } from '../src/core/views.ts'
+import { PACKAGE, runtime, starter, toView, WAYS, type Way } from '../src/core/views.ts'
 import { tree, unzip } from '../src/server/packages.ts'
 import { folder, mapped } from '../src/server/places.ts'
 import { Library } from '../src/server/library.ts'
 import { Settings } from '../src/server/settings.ts'
 import { Store } from '../src/server/store.ts'
-import { Handoff, names, signed } from '../src/server/views.ts'
+import { Handoff, names, showsWith, signed } from '../src/server/views.ts'
 import { Work } from '../src/server/work.ts'
 
 const shop = (): Doc => parse({ version: 1, screens: [{ class: 'ScreenGui', name: 'ShopGui', id: 's', children: [
@@ -22,15 +22,15 @@ const shop = (): Doc => parse({ version: 1, screens: [{ class: 'ScreenGui', name
 const examples = (): Doc => parse(JSON.parse(readFileSync(new URL('../examples/Loadout.json', import.meta.url), 'utf8')))
 
 test('a view says what it takes, and keeps the design as samples', () => {
-  for (const way of ['React', 'Vide'] as const) {
+  for (const way of WAYS) {
     const v = toView(shop(), 's', way); assert.equal(v.name, 'ShopView'); assert.deepEqual(v.trouble, []); const n = names(v.code)
     assert.deepEqual([...n.keys()].sort(), ['Item.key', 'Item.price', 'items', 'onBuy', 'title']); assert.equal(n.get('title'), true, 'can be left out'); assert.equal(n.get('Item.price'), false)
-    assert.match(v.code, way === 'React' ? /ReplicatedStorage\.Packages\.React\)/ : /ReplicatedStorage\.Packages\.Vide\)/); assert.match(v.code, /price = "10"/); assert.match(toView(shop(), 's', way, { package: 'ReplicatedStorage.Shared.Lib' }).code, /Shared\.Lib\)/)
+    assert.ok(v.code.includes(`require(${PACKAGE[way]})`)); assert.match(v.code, /price = "10"/); assert.match(toView(shop(), 's', way, { package: 'ReplicatedStorage.Shared.Lib' }).code, /Shared\.Lib\)/)
   }
 })
-test('the example makes a view in both, and the same runtime serves them', () => {
+test('the example makes a view in each, and the same runtime serves them', () => {
   const was = examples(), d = apply(was, repeat(was, find(was, 'Slots').id!)), id = (d.screens.find(s => s.name === 'LoadoutGui') ?? d.screens[0]!).id!
-  for (const way of ['React', 'Vide'] as const) { const v = toView(d, id, way); assert.ok(!v.trouble.length, v.trouble.join()); assert.match(v.code, /onSelect/) }
+  for (const way of WAYS) { const v = toView(d, id, way); assert.ok(!v.trouble.length, v.trouble.join()); assert.match(v.code, /onSelect/) }
   assert.match(runtime(), /function Runtime\.screen/)
 })
 test('views go into the folder, and what may cost someone something is asked about', async t => {
@@ -69,7 +69,7 @@ test('a slider gives its value too, and a popup says when it opens', () => {
   const d = parse({ version: 1, screens: [{ class: 'ScreenGui', name: 'MixGui', id: 'm', children: [
     { class: 'Frame', name: 'Vol', id: 'v', interaction: { does: 'Slider', value: 40 }, code: { event: 'onMusic' }, children: [{ class: 'Frame', name: 'Fill', id: 'f' }] },
     { class: 'TextButton', name: 'Go', id: 'g', interaction: { does: 'Open', target: 'p' } }, { class: 'Frame', name: 'Shop', id: 'p', props: { Visible: false }, code: { props: { Visible: 'shopOpen' } } }] }] })
-  for (const way of ['React', 'Vide'] as const) { const v = toView(d, 'm', way); assert.deepEqual(v.trouble, []); assert.deepEqual([...names(v.code)].sort(), [['music', true], ['onMusic', true], ['onShopOpenChange', true], ['shopOpen', true]]) }
+  for (const way of WAYS) { const v = toView(d, 'm', way); assert.deepEqual(v.trouble, []); assert.deepEqual([...names(v.code)].sort(), [['music', true], ['onMusic', true], ['onShopOpenChange', true], ['shopOpen', true]]) }
 })
 
 /** A .zip with these files in it, one of them packed. */
@@ -93,7 +93,7 @@ test('a project gets Packages, and is otherwise as it was written', () => {
   for (const s of ['{\n  "tree": {\n    "$className": "DataModel"\n  }\n}', '{\n  "tree": {\n    "ReplicatedStorage": {}\n  }\n}']) assert.deepEqual(JSON.parse(mapped(s, 'P')!).tree.ReplicatedStorage, { P: { $path: 'P' } }); assert.equal(mapped('// no', 'P'), undefined)
 })
 test('a Rojo project is told what it lacks, and nothing is written without a download', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'rbxui-rojo-')), game = join(dir, 'game'), views = join(game, 'src', 'shared', 'Views'), file = join(game, 'default.project.json'), look = (way: 'React' | 'Vide' = 'React', lib = `ReplicatedStorage.Packages.${way}`) => folder(views, way, lib); t.after(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.RBXUI_WALLY; delete process.env.RBXUI_PACKAGES })
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-rojo-')), game = join(dir, 'game'), views = join(game, 'src', 'shared', 'Views'), file = join(game, 'default.project.json'), look = (way: Way = 'React', lib = PACKAGE[way]) => folder(views, way, lib); t.after(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.RBXUI_WALLY; delete process.env.RBXUI_PACKAGES })
   process.env.RBXUI_WALLY = 'http://127.0.0.1:9'; process.env.RBXUI_PACKAGES = join(dir, 'kept'); mkdirSync(join(game, 'src', 'shared'), { recursive: true }); mkdirSync(join(game, 'src', 'client'))
   const json = { name: 'g', tree: { $className: 'DataModel', ReplicatedStorage: { Shared: { $path: 'src/shared' } }, StarterPlayer: { StarterPlayerScripts: { Client: { $path: 'src/client' } } } } }; writeFileSync(file, JSON.stringify(json, null, 2)); const was = readFileSync(file, 'utf8')
   let s = look(); assert.deepEqual([s.base, s.has, s.also, s.starter.at], ['ReplicatedStorage.Shared.Views', 'missing', 'default.project.json', join('src', 'client', 'Screens.client.luau')])
@@ -122,6 +122,14 @@ test('an open place gets the framework, the views and the script, but no screen 
 test('a screen that the design has off still shows, but not one that covers the rest', () => {
   const gui = (name: string, children: any[]) => ({ id: name.toLowerCase(), class: 'ScreenGui', name, props: { Enabled: false }, children }), d = { version: 1, screens: [gui('Hud', [{ id: 'hudbar', class: 'Frame', name: 'Bar', props: { Size: [0, 10, 0, 10] } }]), gui('Loading', [{ id: 'cover1', class: 'Frame', name: 'Cover', props: { Size: [1, 0, 1, 0] } }])] } as any
   const [a, b] = d.screens.map((s: any) => toView(d, s.id, 'React')); assert.deepEqual([a.start, b.start], ['off', 'cover']); assert.doesNotMatch(a.code, /Enabled = false/)
-  const all = [a, b].map((v: any) => ({ name: v.name, gui: v.name, start: v.start })); for (const way of ['React', 'Vide'] as const) { const s = starter(way, all, 'ReplicatedStorage.Views', `ReplicatedStorage.Packages.${way}`); assert.match(s, /Hud = true,/); assert.match(s, /Loading = false, -- covers/) }
+  const all = [a, b].map((v: any) => ({ name: v.name, gui: v.name, start: v.start })); for (const way of WAYS) { const s = starter(way, all, 'ReplicatedStorage.Views', PACKAGE[way]); assert.equal(showsWith(s), way); assert.match(s, /Hud = true,/); assert.match(s, /Loading = false, -- covers/) }
   assert.match(starter('React', [all[1]!], 'R.V', 'R.P.React'), /Loading = true/); assert.match(starter('Vide', [{ name: 'ShopView', gui: 'Shop', start: 'closed' }], 'R.V', 'R.P.Vide'), /WaitForChild\("Shop"\)\.Enabled = true/)
+})
+
+test('Facet has a folder of its own, which wally.toml says nothing of', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-facet-')), views = join(dir, 'src', 'Views'), look = () => folder(views, 'Facet', PACKAGE.Facet); t.after(() => rmSync(dir, { recursive: true, force: true })); mkdirSync(views, { recursive: true })
+  writeFileSync(join(dir, 'default.project.json'), '{\n  "tree": {\n    "$className": "DataModel",\n    "ReplicatedStorage": {\n      "Shared": { "$path": "src" }\n    }\n  }\n}'); writeFileSync(join(dir, 'wally.toml'), '[dependencies]\n')
+  let s = look(); assert.equal(s.has, 'missing'); assert.equal(s.also, 'default.project.json')
+  writeFileSync(join(dir, 'default.project.json'), mapped(readFileSync(join(dir, 'default.project.json'), 'utf8'), 'Facet')!); mkdirSync(join(dir, 'Facet')); writeFileSync(join(dir, 'Facet', 'init.luau'), ''); s = look(); assert.equal(s.has, 'there'); assert.equal(s.also, undefined)
+  const b = (s: string) => Buffer.from(s); assert.deepEqual(tree(new Map([['Facet/LICENSE', b('MIT')], ['Facet/init.luau', b('F')], ['Facet/vendor/compose/src/core/init.luau', b('C')]])).map(x => [x.n, x.s, x.k.map(k => k.n)]), [['Facet', 'F', ['LICENSE', 'vendor']]])
 })

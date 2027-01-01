@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { luaString } from '../core/export.ts'
 import type { Way } from '../core/views.ts'
-import { files, lines, NEEDS, tree } from './packages.ts'
+import { files, lines, NEEDS, tree, fromWally } from './packages.ts'
 import type { Studios } from './studio.ts'
 
 /** `ours`: a sync put it there, with no script of someone else in it. `used`: a script elsewhere speaks of it. */
@@ -64,11 +64,12 @@ export function folder(typed: string, way: Way, lib: string): Spot {
   const problem = !dir ? 'Choose the folder of your game to write to' : !isAbsolute(typed.replace(/^~(?=\/|$)/, homedir())) ? 'Give the whole path of the folder, from / or ~' : existsSync(dir) ? statSync(dir).isDirectory() ? undefined : 'That is a file, not a folder' : existsSync(dirname(dir)) ? undefined : `There is no folder ${dirname(dir)}`
   if (problem) return { problem, ...nothing }
   const p = project(dir), { name, home } = parted(lib), at = p && inGame(p.maps, dir), base = at?.length && /^Replicated(Storage|First)$/.test(at[0]!) ? at.join('.') : undefined
-  const mapping = p && name === way && home.length === 2 && home[0] === 'ReplicatedStorage' && !onDisk(p.maps, home) ? mapped(readFileSync(join(p.dir, p.file), 'utf8'), home[1]!) : undefined, packs = p && (onDisk(p.maps, home) ?? (mapping && join(p.dir, home[1]!))), module = (n: string) => !!packs && ['.lua', '.luau', ''].some(e => existsSync(join(packs, n + e))), toml = p && join(p.dir, 'wally.toml'), wally = toml ? text(toml) : undefined, listed = wally !== undefined && new RegExp(`^\\s*"?${name}"?\\s*=`, 'm').test(wally)
+  // One that is not in a folder of packages is mapped by itself.
+  const line = lib.split('.')[1]!, mapping = p && name === way && lib.split('.').length - (fromWally(way) || home.length > 1 ? 1 : 0) === 2 && home[0] === 'ReplicatedStorage' && !onDisk(p.maps, [...home, name]) ? mapped(readFileSync(join(p.dir, p.file), 'utf8'), line) : undefined, packs = p && (onDisk(p.maps, home) ?? (mapping ? join(p.dir, ...home.slice(1)) : p.maps.find(m => m.at.join('.') === lib && m.dir.endsWith(`${sep}${name}`))?.dir.slice(0, -name.length - 1))), module = (n: string) => !!packs && ['.lua', '.luau', ''].some(e => existsSync(join(packs, n + e))), toml = p && join(p.dir, 'wally.toml'), wally = toml && fromWally(way) ? text(toml) : undefined, listed = wally !== undefined && new RegExp(`^\\s*"?${name}"?\\s*=`, 'm').test(wally)
   const has = module(name) && !mapping ? 'there' : p && packs && name === way && (!listed || module(name)) ? 'missing' : 'no', HOME = ['StarterPlayer', 'StarterPlayerScripts']
   // As a rule a project has a folder of its own in there, such as Client.
   const scripts = p && (onDisk(p.maps, HOME) ?? p.maps.find(m => m.at.length === 3 && HOME.every((x, i) => m.at[i] === x) && !/\.luau?$/.test(m.dir))?.dir), starter = scripts ? join(scripts, 'Screens.client.luau') : undefined
-  const note = has !== 'no' ? undefined : !p ? `This folder is in no Rojo project, so ${way} is not added and no script is made` : listed ? `wally.toml already asks for ${name}. Run wally install to get it` : name !== way ? elsewhere(way, lib) : `${p.file} brings nothing into ${home.join('.')}, so ${way} cannot be added. Give ${home.at(-1)} a folder there: "${home.at(-1)}": { "$path": "${home.at(-1)}" }`
+  const note = has !== 'no' ? undefined : !p ? `This folder is in no Rojo project, so ${way} is not added and no script is made` : listed ? `wally.toml already asks for ${name}. Run wally install to get it` : name !== way ? elsewhere(way, lib) : `${p.file} brings nothing into ${home.join('.')}, so ${way} cannot be added. Give ${home.length > 1 ? home.at(-1) : name} a folder there: "${line}": { "$path": "${line}" }`
   const ready = has === 'missing' || has === 'there' && Object.keys(NEEDS[way]).every(n => n === way || module(n))
   const all = () => existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.luau')) : [], short = (f: string) => p ? relative(p.dir, f) : f, old = starter === undefined ? undefined : text(starter)
   return {
@@ -100,13 +101,14 @@ local views,has,guis={},{},{}
 local f=at(${path(BASE.split('.'))})
 if f then for _,m in f:GetChildren() do if m:IsA("ModuleScript") and (m.Name=="Runtime" or string.sub(m.Name,-4)=="View") then views[m.Name..".luau"]=m.Source end end end
 local p=at(${path(home)})
+local kept=${home.length > 1 ? 'p' : `p and p:FindFirstChild(${luaString(name)})`}
 if p then for _,n in ${path([...new Set([name, ...needs])])} do if p:FindFirstChild(n) then has[n]=true end end end
 local Gui,others,mounts=game:GetService("StarterGui"),{},false
 for _,n in {"Workspace","ReplicatedStorage","ReplicatedFirst","ServerScriptService","StarterPlayer","StarterPack","StarterGui"} do
 	for _,x in game:GetService(n):GetDescendants() do
-		if x:IsA("LuaSourceContainer") and not (p and x:IsDescendantOf(p)) and not (f and x:IsDescendantOf(f)) then
+		if x:IsA("LuaSourceContainer") and not (kept and (x==kept or x:IsDescendantOf(kept))) and not (f and x:IsDescendantOf(f)) then
 			table.insert(others,x)
-			if string.find(x.Source,"ReactRoblox",1,true) or string.find(x.Source,"[%w_]%.mount%(") then mounts=true end
+			if string.find(x.Source,"ReactRoblox",1,true) or string.find(x.Source,"[%w_]%.mount%(") or string.find(x.Source,"%f[%w]scoped%(") then mounts=true end
 		end
 	end
 end

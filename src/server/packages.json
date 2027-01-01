@@ -4,6 +4,16 @@
   "sha256": "f48fb011962483f235c2aa144af86ae92c081a79e2360ac0910f249b62f33dd4",
   "links": {}
  },
+ "elttob/fusion": {
+  "version": "0.3.0",
+  "sha256": "1f54ad58470df338e7114d51a2ff0dbadf015f472b0ea0a5cfa79b1ed0eba0b0",
+  "links": {}
+ },
+ "josha/Facet": {
+  "version": "0.27.1",
+  "sha256": "536900c588ce392299edb24a270202f9422e0a433da1205baada68f722948fb7",
+  "links": {}
+ },
  "jsdotlua/boolean": {
   "version": "1.2.7",
   "sha256": "98c70f23f01c9990940aac88341a2777261ed514b72e2dc698b7b2567f49893a",
@@ -131,5 +141,10 @@
   "links": {
    "collections": "jsdotlua/collections"
   }
+ },
+ "voidmeld/compose": {
+  "version": "0.15.2",
+  "sha256": "61824839ba5419e4bf7134e8594c3e491937c8d5ac27ce35f1c070156a7ad6a6",
+  "links": {}
  }
 }

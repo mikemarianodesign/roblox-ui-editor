@@ -1,6 +1,7 @@
 // What the game's own code controls: properties, lists and events that have a name. A name is kept on the element, and
 // everything else here is worked out from the design, so that the design's own text and pictures stay as the samples.
 
+import type { Way } from './views.ts'
 import { definition, everywhere, expand, inside, instances } from './components.ts'
 import { flowOf, index, shown, type Doc, type Edit } from './edits.ts'
 import { range, snapped } from './live.ts'
@@ -189,15 +190,15 @@ export function brief(g: Given, i = 0): string {
 const TYPES: Partial<Record<Given['kind'], string>> = { string: 'string', Content: 'string', key: 'string', bool: 'boolean', int: 'number', float: 'number' }
 export const typeOf = (g: Given) => TYPES[g.kind] ?? g.kind
 /** How the engineer's own file uses it, as lines of words and what each is. */
-export function usage(v: View, way: 'React' | 'Vide'): [text: string, what: '' | 'name' | 'text' | 'note'][][] {
+export function usage(v: View, way: Way): [text: string, what: '' | 'name' | 'text' | 'note'][][] {
   const str = (s: string) => `"${s.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n')}"`, used = new Set(v.given.flatMap(g => g.kind === 'list' ? [] : v.told.flatMap(t => t.list ? [g.name] : [])))
   const value = (g: Given): [string, '' | 'text'] => g.kind === 'list' ? [g.name, ''] : (used.has(g.name) || g.value || g.opens) ? [g.name, ''] : g.kind === 'string' ? [str(String(g.samples[0] ?? '')), 'text'] : [g.name, '']
   const setter = (g: Given) => way === 'React' ? `set${big(g.name)}` : g.name, chosen = v.given.filter(g => !g.places.length && !g.value && g.kind !== 'list'), own = (t: Told) => t.gives[0] === 'key' ? undefined : v.given.find(g => g.name === t.sets)
   let tab = 0
-  return [[['-- the engineer\'s own file', 'note']], [[way === 'React' ? `e(${v.name}, {` : `${v.name} {`, '']],
+  return [[['-- the engineer\'s own file', 'note']], [[{ React: `e(${v.name}, {`, Vide: `${v.name} {`, Fusion: `${v.name}(scope, {`, Facet: `${v.name}(runtime, {` }[way], '']],
     ...v.given.map(g => [['  ', ''], [g.name, 'name'], [' = ', ''], value(g), [',', '']] as [string, '' | 'name' | 'text'][]),
     ...v.told.flatMap(t => t.list || own(t) ? [[['  ', ''], [t.name, 'name'], [` = ${setter(t.list ? chosen[tab++]! : own(t)!)},`, '']] as [string, '' | 'name'][]] : [[['  ', ''], [t.name, 'name'], [` = function(${t.gives.join(', ')})`, '']] as [string, '' | 'name'][], [['  end,', '']] as [string, ''][]]),
-    [[way === 'React' ? '})' : '}', '']]]
+    [[way === 'Vide' ? '}' : '})', '']]]
 }
 /** For an agent: everything there is, by screen. */
 export function spoken(doc: Doc): string {

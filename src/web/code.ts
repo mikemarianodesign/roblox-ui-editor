@@ -1,5 +1,6 @@
 // What the game's own code controls: naming it where it is, the Code tab that lists it all, and how code uses it.
 
+import { isWay, WAYS, type Way } from '../core/views.ts'
 import { brief, clash, eventName, givenAt, listAt, lists, misnamed, nameEvent, nameProp, propName, repeat, tells, toldAt, typeOf, usage, viewOf, type Given, type Told, type View } from '../core/code.ts'
 import { flowOf, apply, type CodeEdit } from '../core/edits.ts'
 import { get, isGui, isImage, type Node } from '../core/model.ts'
@@ -108,7 +109,7 @@ const source = (v: View, t: Told): Given | undefined => t.sets === undefined ? u
 export function drawCode(home: HTMLElement) {
   const all = roots().map(r => ({ r, v: viewOf(app.doc, r.id!) })).filter(x => x.v.given.length || x.v.told.length || x.v.trouble.length)
   const holder = (v: View, g: Given) => { const r = roots().find(x => x.id === v.id)!, first = g.items?.[0]; let out: string | undefined; const walk = (n: Node) => { if ((n.children ?? []).some(c => c.id === first)) out = n.id!; n.children?.forEach(walk) }; walk(r); return out }
-  if (!all.length) return home.replaceChildren(el('h3', {}, el('span', { textContent: 'Code' })), el('p', { textContent: 'Name what the game’s own code controls, for React or Vide.' }), el('p', { textContent: 'A property: point at it in Properties, press the small button at its right and choose Set from code.' }), el('p', { textContent: 'A list: select what holds the items and turn on Repeat from code.' }), el('p', { textContent: 'A button: select it and turn on Tell code when it is used.' }))
+  if (!all.length) return home.replaceChildren(el('h3', {}, el('span', { textContent: 'Code' })), el('p', { textContent: 'Name what the game’s own code controls, for React, Vide, Fusion or Facet.' }), el('p', { textContent: 'A property: point at it in Properties, press the small button at its right and choose Set from code.' }), el('p', { textContent: 'A list: select what holds the items and turn on Repeat from code.' }), el('p', { textContent: 'A button: select it and turn on Tell code when it is used.' }))
   home.replaceChildren(...all.flatMap(({ r, v }) => {
     const go = (ids: string[] | undefined) => () => { if (ids?.length) select(ids) }, rows = v.given.flatMap(g => {
       const of = g.kind === 'list' ? holder(v, g) : !g.places.length && !g.value ? v.told.find(t => t.list)?.list : undefined
@@ -120,13 +121,14 @@ export function drawCode(home: HTMLElement) {
   }), el('p', { textContent: 'Click one to find it on the canvas.' }))
 }
 const chosenList = (v: View, g: Given, f: (id: string) => void) => { const t = v.told.find(t => t.list && (whole(t.list)?.code?.list?.selected ?? 'selected') === g.name); if (t) f(t.list!) }
-let way: 'React' | 'Vide' = localStorage.getItem('rbxui.way') === 'Vide' ? 'Vide' : 'React'
+const last = localStorage.getItem('rbxui.way')
+let way: Way = isWay(last) ? last : 'React'
 /** What the engineer writes, in the place of the properties while nothing is selected. */
 export function using(): HTMLElement[] {
   const all = roots().map(r => viewOf(app.doc, r.id!)).filter(v => v.given.length || v.told.length); if (!all.length) return []
-  const pick = el('div', { className: 'segments words' }, ...(['React', 'Vide'] as const).map(w => el('button', { type: 'button', className: 'plain', textContent: w, ariaPressed: String(w === way), onclick: () => { way = w; localStorage.setItem('rbxui.way', w); refreshSoon() } })))
+  const pick = el('div', { className: 'segments words' }, ...WAYS.map(w => el('button', { type: 'button', className: 'plain', textContent: w, ariaPressed: String(w === way), onclick: () => { way = w; localStorage.setItem('rbxui.way', w); refreshSoon() } })))
   return [el('h2', {}, el('span', { textContent: 'How code uses it' })), el('section', {}, pick, ...all.flatMap(v => { const lines = usage(v, way), pre = el('pre', {}, ...lines.flatMap((l, i) => [...(i ? ['\n'] : []), ...l.map(([t, w]) => w ? el('span', { className: `c-${w}`, textContent: t }) : t)])); return [pre, el('div', {}, button('Copy', 'content_copy', () => attempt(async () => { await navigator.clipboard.writeText(lines.map(l => l.map(x => x[0]).join('')).join('\n')); toast('Copied') })))] }),
-    about('Everything can be left out. Then the samples show.'), about('Sync writes the view itself, into a folder of your game.'))]
+    about('Everything can be left out. Then the samples show.'), about('Sync writes the view itself, into your open place or a Rojo folder.'))]
 }
 export const usingShape = () => [way, roots().map(r => viewOf(app.doc, r.id!)).map(v => [v.name, v.given, v.told])]
 /** What to write on the canvas over what is selected. */

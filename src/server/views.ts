@@ -1,4 +1,4 @@
-// Writing the screens as React or Vide views, into a folder of the person's game or the place that is open in Studio. Only the editor's own files are ever
+// Writing the screens as views for React, Vide, Fusion or Facet, into a folder of the person's game or the place that is open in Studio. Only the editor's own files are ever
 // written there, and one that was changed by hand, or that code may depend on, is asked about first.
 
 import { createHash } from 'node:crypto'
@@ -33,7 +33,7 @@ const sum = (s: string) => createHash('sha256').update(even(s).replace(CHECK, '-
 export const signed = (s: string) => { const at = s.indexOf('\n', s.indexOf(MARK)) + 1, t = `${s.slice(0, at)}-- Check: ${'0'.repeat(16)}\n${s.slice(at)}`; return t.replace(CHECK, `-- Check: ${sum(t)}`) }
 export const untouched = (s: string) => CHECK.exec(even(s))?.[1] === sum(s)
 /** What the script that shows the views does it with. */
-export const showsWith = (s: string): Way | undefined => /\bReactRoblox\b/.test(s) ? 'React' : /\bvide\.mount\b/.test(s) ? 'Vide' : undefined
+export const showsWith = (s: string): Way | undefined => /\bReactRoblox\b/.test(s) ? 'React' : /\bFusion\.scoped\b/.test(s) ? 'Fusion' : /\bFacet\.(Roblox|app)\b/.test(s) ? 'Facet' : /\bvide\.mount\b/.test(s) ? 'Vide' : undefined
 const isMade = (s: string) => s.slice(0, 300).includes(MARK) && CHECK.test(even(s))
 const from = (s: string) => new RegExp(`^${MARK}, from (.*?)\\. Sending the design`, 'm').exec(s)?.[1]
 /** The names in its types: "title" and "Item.armor", with whether each can be left out. */

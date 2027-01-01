@@ -8,6 +8,7 @@ import type { Change } from '../core/studio.ts'
 import type { LiveAnswer, Look, State } from '../server/sync.ts'
 import type { Open } from '../server/studio.ts'
 import type { Target, Views, Written } from '../server/views.ts'
+import { WAYS, type Way } from '../core/views.ts'
 import { ready } from './images.ts'
 import { settings } from './settings.ts'
 import { leafOf, projectOf } from '../core/names.ts'
@@ -47,10 +48,10 @@ export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'views';
   ? question(`Sync “${m.file}” anyway?`, troubles(m.trouble), 'Sync anyway', true, drop)
   : question('Your agent wants to sync to Roblox', [`It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.`], 'Sync', false, drop)
 
-type As = 'Instances' | 'React' | 'Vide'
+type As = 'Instances' | Way
 type To = 'studio' | 'place' | 'folder'
-const AS: [As, string][] = [['Instances', 'Roblox instances'], ['React', 'React'], ['Vide', 'Vide']]
-const SAY: Record<As, string> = { Instances: 'Ready-made screens, in StarterGui.', React: 'Code for a game that uses React.', Vide: 'Code for a game that uses Vide.' }
+const AS: [As, string][] = [['Instances', 'Roblox instances'], ...WAYS.map(w => [w, w] as [As, string])]
+const SAY: Record<As, string> = { Instances: 'Ready-made screens, in StarterGui.', React: 'Code for a game that uses React.', Vide: 'Code for a game that uses Vide.', Fusion: 'Code for a game that uses Fusion.', Facet: 'Native elements, to use in a game with Facet.' }
 const and = (a: string[]) => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`
 
 /** What to send and where it goes are two choices. All that follows from them is said in a line or two, and there is one button. */
@@ -157,7 +158,7 @@ export async function sync() {
     }; tell()
     const row = (x: Written) => { const box = el('input', { type: 'checkbox', checked: x.on, onchange: () => set({ skip: v.views.filter(y => y === x ? !box.checked : !y.on).map(y => y.screen) }) }); return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.name }), ` ${!x.on ? 'is not sent' : x.state === 'new' ? 'is new' : x.state === 'same' ? 'is up to date' : 'has changes'}`), ...(x.on && x.fresh.length ? [el('small', { textContent: `New: ${x.fresh.join(', ')}. ${x.fresh.length > 1 ? 'They' : 'It'} can be left out.` })] : [])) }
     const less = v.problem ? [] : [el('div', { className: 'changes' }, ...v.views.map(row), ...(v.starter ? [el('label', { className: 'change' }, script, el('span', {}, 'Make a script that shows them'), el('small', { textContent: `${v.starter.at}. It is yours to change: after that, it is left as it is.` }))] : []), ...(v.replace ? [el('label', { className: 'change' }, swap, el('span', {}, 'Take the place of the screens in StarterGui'), el('small', { textContent: `${v.replace.names.join(', ')}. ${v.replace.make ? 'What was changed in them in Studio goes too.' : 'Something in this game may use them, so look at that first.'} Without this they stay, and the script leaves them out.` }))] : [])),
-      ...v.aside.map(n => el('small', { textContent: `${n}.` })), ...(v.adds ? [el('small', { textContent: `${v.adds} is downloaded from Wally${v.also ? `, and ${v.also} ${v.also.includes(' and ') ? 'get' : 'gets'} a line for it` : ''}.` })] : []), ...(v.left.length ? [el('small', { textContent: `No longer in this file, but still there: ${v.left.join(', ')}.` })] : [])]
+      ...v.aside.map(n => el('small', { textContent: `${n}.` })), ...(v.adds ? [el('small', { textContent: `${v.adds} is downloaded from ${v.way === 'Facet' ? 'GitHub, with Compose' : 'Wally'}${v.also ? `, and ${v.also} ${v.also.includes(' and ') ? 'get' : 'gets'} a line for it` : ''}.` })] : []), ...(v.left.length ? [el('small', { textContent: `No longer in this file, but still there: ${v.left.join(', ')}.` })] : [])]
     const extra = el('details', { open, ontoggle: () => { open = extra.open } }, el('summary', { textContent: 'Options' }), el('div', {}, ...less, el('label', { className: 'pair' }, el('span', { textContent: `${v.way} is at` }), text(v.package, `Where ${v.way} is`, '', lib => set({ package: lib })))))
     return { rows: [...where, ...(v.problem ? [note(`${v.problem}.`, 'bad')] : [sum, ...bad.map(t => note(t, 'bad')), ...v.notes.map(n => note(`${n}.`))]), extra], go: [go] }
   }
