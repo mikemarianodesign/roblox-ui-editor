@@ -10,14 +10,16 @@ import { screenArea } from '../core/layout.ts'
 import { DEVICES } from '../core/devices.ts'
 import { INPUTS, inputOf, type Input } from '../core/input.ts'
 import { insert, makeComponent, makeStyle, remove } from './actions.ts'
+import { drawCode } from './code.ts'
 import { icon, iconButton, keys } from './icons.ts'
 import { app, ask as server, commit, keep, openComponent, own, refresh, select, single, styleOf, view, watch } from './state.ts'
 import { $, ask, button, confirm, el, menu, toast } from './ui.ts'
 import { thumb, zoomTo } from './view.ts'
 
-const components = $('componentlist'), styles = $('stylelist')
+const components = $('componentlist'), styles = $('stylelist'), code = $('codelist')
 let panel = 'elements'
-export function show(p: string) { panel = p; for (const b of document.querySelectorAll<HTMLElement>('#panels button')) b.ariaPressed = String(b.dataset.panel === p); $('elements').hidden = p !== 'elements'; components.hidden = p !== 'components'; styles.hidden = p !== 'styles'; was = ''; refresh() }
+export const showing = () => panel
+export function show(p: string) { panel = p; for (const b of document.querySelectorAll<HTMLElement>('#panels button')) b.ariaPressed = String(b.dataset.panel === p); $('elements').hidden = p !== 'elements'; components.hidden = p !== 'components'; styles.hidden = p !== 'styles'; code.hidden = p !== 'code'; was = ''; refresh() }
 for (const b of document.querySelectorAll<HTMLElement>('#panels button')) b.onclick = () => show(b.dataset.panel!)
 
 const word = (s: string) => s.replace(/(?:^|[^A-Za-z0-9_]+)([A-Za-z0-9_])/g, (_, c: string) => c.toUpperCase()).replace(/^[^A-Za-z]+/, '')
@@ -102,7 +104,7 @@ export function edit(name: string | null) {
 let was = '', queued = 0
 function draw() {
   const now = JSON.stringify([panel, app.name, app.component, [...app.selected], app.query, panel === 'elements' ? 0 : [app.doc.components, app.doc.styles, app.doc.tokens, app.doc.queries, app.doc.screens]]); if (now === was) return
-  was = now; if (panel === 'styles') drawStyles()
+  was = now; if (panel === 'styles') drawStyles(); if (panel === 'code') drawCode(code)
   // Small pictures of them all are not worth drawing at every step of a drag.
   if (panel === 'components') { clearTimeout(queued); queued = window.setTimeout(drawComponents, components.childElementCount ? 120 : 0) }
 }

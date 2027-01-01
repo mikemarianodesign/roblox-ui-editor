@@ -13,7 +13,9 @@ import { FROM, glyphKey, isEmitter, type Burst, SHORTCUTS, type Interaction, typ
 import { nearest, type Family } from '../core/fonts.ts'
 import { addModifier, setAll } from './actions.ts'
 import { families, fontButton, loadFamilies, weightOptions } from './fonts.ts'
-import { newStyle, tokenDialog } from './library.ts'
+import { newStyle, showing, tokenDialog } from './library.ts'
+import { askProp, chip as codeChip, codeOf, codeShape, nameable, setRefresh, using, usingShape } from './code.ts'
+import { givenAt } from '../core/code.ts'
 import { icon, iconButton } from './icons.ts'
 import { assetOf, chooser, imageOf, loadImages } from './images.ts'
 import { shown } from '../core/images.ts'
@@ -33,7 +35,7 @@ const timedKeys = (t: Transition | undefined) => t && [t, ...STATES.map(s => t.w
 const mods = (n: Node) => (n.children ?? []).filter(c => !isGui(c))
 function show() {
   const all = chosen(), n = all[0]
-  const next = JSON.stringify([app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && [whole(n.id!)?.shortcut, (own(n.id!)?.node.children ?? []).length, inside(n).some(c => glyphKey(c.props?.Image))], n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), isEmitter(m) && [m.name, SEQS.map(k => [get<NumberSeq>(m, k).length, level(m, k)]), when(m), whole(m.id!)?.burst?.button, get(m, 'FlipbookLayout')], child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
+  const next = JSON.stringify([!n && showing() === 'code' && usingShape(), n && codeShape(n), app.name, families.length, all.map(x => x.id), app.state, app.doc.components?.map(c => c.name), all.map(x => written(x.id!)?.styles?.map(s => app.doc.styles?.find(y => y.id === s)?.name)), n && timedKeys(written(n.id!)?.transition), n && varies(n.id!, n.class), n && whole(n.id!)?.interaction, n && [whole(n.id!)?.shortcut, (own(n.id!)?.node.children ?? []).length, inside(n).some(c => glyphKey(c.props?.Image))], n && whole(n.id!)?.motion && [whole(n.id!)!.motion!.from, whole(n.id!)!.motion!.close && (whole(n.id!)!.motion!.close!.from ?? '=')], n && opened(n.id!).length, n && [mods(n).map(m => [m.id, m.class, m.styled, seqLength(m), m.class === 'UIShadow' && get(m, 'Mode'), isEmitter(m) && [m.name, SEQS.map(k => [get<NumberSeq>(m, k).length, level(m, k)]), when(m), whole(m.id!)?.burst?.button, get(m, 'FlipbookLayout')], child(m, 'UIGradient')?.id]), parent(n.id!)?.id, flowOf(parent(n.id!))?.class, isImage(n) && get(n, 'ScaleType'), n.class === 'ScrollingFrame', isText(n) && [get(n, 'TextScaled'), get<any>(n, 'FontFace').family]]])
   if (next !== shape) { shape = next; refreshers = []; const top = panel.scrollTop; panel.replaceChildren(...(n ? build(all, n) : nothing())); panel.scrollTop = top }
   for (const r of refreshers) r()
 }
@@ -104,12 +106,13 @@ function sum(s: string): number | null {
   const v = add(); return Number.isFinite(v) && i === t.length ? v : null
 }
 /** What a control is for can also come from a token, a style or a component; a small button at its side says so and changes it. */
-function linked<T extends HTMLElement>(t: Target, k: string, c: T): HTMLElement {
+function linked<T extends HTMLElement>(t: Target, k: string, c: T, first = true): HTMLElement {
   const kind = CLASSES[t.n.class]![k]!, tokens = () => (app.doc.tokens ?? []).filter(x => fits(kind, x)), can = !fixed(t.n.class, k) && TOKEN_KINDS.some(x => fits(kind, { name: '', kind: x, value: 0 }))
-  const id = t.n.id!, chip = el('button', { type: 'button', className: 'token' }), dot = iconButton('tag', k), box = div('value', c, chip, dot); dot.className = 'dot'
+  const id = t.n.id!, chip = el('button', { type: 'button', className: 'token' }), dot = iconButton('tag', k), named = codeChip(id, k), codes = first && t.ids.length === 1 && nameable(id), box = div('value', codes ? named.button : null, c, chip, dot); dot.className = 'dot'
   const open = (under: HTMLElement) => {
     const now_ = said(id, k), used = isToken(now_) ? now_.token : null
     menu(under, [
+      ...(codes && !givenAt(app.doc, id, k) ? [['input', 'Set from code…', () => askProp(under, id, k)] as [string, string, () => void], ...(can && (tokens().length || !used) || resets(id, k) ? [null] : [])] : []),
       ...(can ? tokens().map(x => ['tag', x.name, () => put(t, { [k]: { token: x.name } })] as [string, string, () => void]) : []),
       ...(can && !used ? [['add', 'Create token…', async () => { const name = await tokenDialog(null, kind === 'int' || kind === 'float' ? 'number' : kind as any, get(now(t), k)); if (name) put(t, { [k]: { token: name } }) }] as [string, string, () => void]] : []),
       ...(used ? [['edit', `Edit ${used}…`, () => { const x = app.doc.tokens!.find(x => x.name === used)!; void tokenDialog(x) }], ['close', 'Detach token', () => put(t, { [k]: get(now(t), k) })]] as [string, string, () => void][] : []),
@@ -118,7 +121,7 @@ function linked<T extends HTMLElement>(t: Target, k: string, c: T): HTMLElement 
   }
   dot.onclick = () => open(dot); chip.onclick = () => open(chip)
   refreshers.push(() => {
-    const v = said(id, k), used = isToken(v) ? v.token : null, own_ = resets(id, k); c.hidden = !!used; chip.hidden = !used; dot.hidden = !!used || !can && !own_; const at = where(id, k); box.classList.toggle('set', own_); box.classList.toggle('varied', !!at); box.classList.toggle('unset', v === undefined && !!styleOf(id)); dot.title = at ? `${k} is set for ${at}: changes go there` : own_ ? `${k} is set here: reset it${can ? ', or use a token' : ''}` : `Use a token for ${k}`; delete dot.dataset.tip
+    const v = said(id, k), used = isToken(v) ? v.token : null, own_ = resets(id, k); c.hidden = !!used; chip.hidden = !used; const code = codes && named.fill(); c.classList.toggle('coded', !!code); dot.hidden = !!used || !can && !own_ && !codes; const at = where(id, k); box.classList.toggle('set', own_); box.classList.toggle('varied', !!at); box.classList.toggle('unset', v === undefined && !!styleOf(id)); dot.title = at ? `${k} is set for ${at}: changes go there` : own_ ? `${k} is set here: reset it${can ? ', or use a token' : ''}` : can ? `Use a token for ${k}, or set it from code` : `Set ${k} from code`; delete dot.dataset.tip
     if (used) { const g = get(now(t), k); chip.textContent = used; chip.title = `${k} is the token ${used}`; if (kind === 'Color3') chip.prepend(Object.assign(el('i'), { style: `background:${g}` })) }
   })
   return box
@@ -129,7 +132,7 @@ const part = (t: Target, k: string, i: number, o: Parameters<typeof number>[2] =
 /** Clearness from 0 to 1, as Roblox has it. */
 const clear = (t: Target, k: string) => num(t, k, { glyph: '◐', tip: `${k} (0 = opaque, 1 = invisible)`, min: 0, max: 1, step: 0.05 })
 /** A share of the parent and pixels, side by side. */
-const udim = (t: Target, k: string, at: number, glyph: string, name: string) => linked(t, k, div('pair', part(t, k, at, { glyph, tip: `${name} Scale (fraction of parent)`, step: 0.01 }), part(t, k, at + 1, { glyph: 'px', tip: `${name} Offset (pixels)` })))
+const udim = (t: Target, k: string, at: number, glyph: string, name: string) => linked(t, k, div('pair', part(t, k, at, { glyph, tip: `${name} Scale (fraction of parent)`, step: 0.01 }), part(t, k, at + 1, { glyph: 'px', tip: `${name} Offset (pixels)` })), at === 0)
 const vec = (t: Target, k: string, o: Parameters<typeof number>[2] = {}) => linked(t, k, div('pair', part(t, k, 0, { glyph: 'X', tip: `${k} X`, ...o }), part(t, k, 1, { glyph: 'Y', tip: `${k} Y`, ...o })))
 
 function choice(t: Target, k: string, names: Record<string, string> = {}) {
@@ -160,7 +163,7 @@ function text(t: Target, k: string, long = false) {
 
 // MARK: the panel
 
-const nothing = () => [el('h2', {}, el('span', { textContent: 'Nothing selected' })), el('section', {}, el('p', { className: 'about', textContent: 'Click something on the canvas or in the list to change it. Double-click goes one level in.' }))]
+const nothing = () => showing() === 'code' && using().length ? using() : [el('h2', {}, el('span', { textContent: 'Nothing selected' })), el('section', {}, el('p', { className: 'about', textContent: 'Click something on the canvas or in the list to change it. Double-click goes one level in.' }))]
 function build(all: Node[], n: Node): HTMLElement[] {
   const t: Target = { n, ids: all.map(x => x.id!) }, one = all.length === 1, every = (f: (n: Node) => boolean) => all.every(f), style = styleOf(n.id), name = el('span', { textContent: one ? n.name ?? n.class : `${all.length} selected` }), more = iconButton('more_horiz', 'More', () => elementMenu(more))
   if (one) refreshers.push(() => { name.textContent = now(t).name ?? n.class })
@@ -175,7 +178,7 @@ function build(all: Node[], n: Node): HTMLElement[] {
   if (every(isButton)) out.push(section('State', [states(), ...(style ? [] : moving(t)), toggle(t, 'AutoButtonColor'), style ? null : toggle(t, 'Interactable'), style ? null : toggle(t, 'Selectable')]))
   // What is in a button follows its state.
   else if (one && !style && isGui(n) && (written(n.id!)?.transition || varies(n.id!, n.class).length)) out.push(section('Transition', moving(t)))
-  if (one && !style) out.push(doing(t)); if (one && !style && (whole(n.id!)?.motion || [n.id!, parent(n.id!)?.id].some(id => id && opened(id).length))) out.push(animated(t))
+  if (one && !style) out.push(doing(t)); const coded = one && !style ? codeOf(n) : null; if (coded) out.push(section('Code', coded)); if (one && !style && (whole(n.id!)?.motion || [n.id!, parent(n.id!)?.id].some(id => id && opened(id).length))) out.push(animated(t))
   if (!flow && !style) out.push(section('Position', [
     div('aligns', ...([['x', 0, 'align_horizontal_left', 'Left'], ['x', 0.5, 'align_horizontal_center', 'Middle'], ['x', 1, 'align_horizontal_right', 'Right'], ['y', 0, 'align_vertical_top', 'Top'], ['y', 0.5, 'align_vertical_center', 'Center'], ['y', 1, 'align_vertical_bottom', 'Bottom']] as const).map(([k, f, i, tip]) => iconButton(i, `Align ${tip.toLowerCase()}`, () => align(k, f)))),
     udim(t, 'Position', 0, 'X', 'X'), udim(t, 'Position', 2, 'Y', 'Y'), field('AnchorPoint', anchor(t), vec(t, 'AnchorPoint', { step: 0.1 })),
@@ -214,7 +217,7 @@ function typed(t: Target) {
   wt.onchange = () => put(t, { FontFace: { ...face(), weight: Number(wt.value) } })
   refreshers.push(() => { fam.fill(); const f = face(), w = f.weight ?? 400, k = `${f.family} ${w}`; if (k !== listed) { listed = k; wt.replaceChildren(...weightOptions(f.family, w)) } wt.value = String(w) })
   const scaled = get(t.n, 'TextScaled'), wrong = el('small', { textContent: 'The tags are not well formed, so Roblox shows them as text.' }); refreshers.push(() => { wrong.hidden = !malformed(now(t)) })
-  return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), wrong, t.n.class === 'TextBox' && field('PlaceholderText', text(t, 'PlaceholderText')), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
+  return section('Text', [styleOf(t.n.id) ? null : linked(t, 'Text', text(t, 'Text', true)), wrong, t.n.class === 'TextBox' && field('PlaceholderText', linked(t, 'PlaceholderText', text(t, 'PlaceholderText'))), face_, div('pair', el('small', { textContent: 'TextSize' }), num(t, 'TextSize', { glyph: 'px', tip: scaled ? 'TextSize: ignored while TextScaled is on' : 'TextSize', min: 1, max: 200 })),
     field('Color', color(t, 'TextColor3')), t.n.class === 'TextBox' && field('PlaceholderColor3', color(t, 'PlaceholderColor3')), field('Transparency', clear(t, 'TextTransparency')),
     div('pair', segments(t, 'TextXAlignment', [['Left', 'format_align_left', 'Left'], ['Center', 'format_align_center', 'Center'], ['Right', 'format_align_right', 'Right']]), segments(t, 'TextYAlignment', [['Top', 'align_vertical_top', 'Top'], ['Center', 'align_vertical_center', 'Middle'], ['Bottom', 'align_vertical_bottom', 'Bottom']])),
     div('pair', toggle(t, 'TextWrapped'), toggle(t, 'TextScaled')), toggle(t, 'RichText'), field('TextTruncate', choice(t, 'TextTruncate')), field('LineHeight', num(t, 'LineHeight', { min: 1, max: 3, step: 0.05 }))])
@@ -227,7 +230,7 @@ function pictured(t: Target) {
   const how = get(t.n, 'ScaleType')
   const find = button('Find from the image', 'image', () => attempt(async () => { const p = imageOf(get<string>(now(t), 'Image')); if (!p) return; const { slice } = await ask('slice', { id: p.id }); await loadImages(); put(t, { SliceCenter: slice }) })); find.title = 'Find the corners, and set SliceCenter to the part between them'
   refreshers.push(() => { find.hidden = !imageOf(get<string>(now(t), 'Image')) })
-  return section('Image', [div('pair wide', i, chooser((v, p) => put(t, p ? shown(p) : { Image: v }))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), find, field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
+  return section('Image', [linked(t, 'Image', div('pair wide', i, chooser((v, p) => put(t, p ? shown(p) : { Image: v })))), about, field('ScaleType', choice(t, 'ScaleType')), ...(how === 'Slice' ? [el('small', { textContent: 'SliceCenter (source image pixels)' }), div('pair', part(t, 'SliceCenter', 0, { glyph: 'L', min: 0 }), part(t, 'SliceCenter', 1, { glyph: 'T', min: 0 })), div('pair', part(t, 'SliceCenter', 2, { glyph: 'R', min: 0 }), part(t, 'SliceCenter', 3, { glyph: 'B', min: 0 })), find, field('SliceScale', num(t, 'SliceScale', { min: 0, step: 0.05 }))] : how === 'Tile' ? [udim(t, 'TileSize', 0, 'W', 'Tile width'), udim(t, 'TileSize', 2, 'H', 'Tile height')] : []), field('ImageColor3', color(t, 'ImageColor3')), field('Transparency', clear(t, 'ImageTransparency'))])
 }
 
 // MARK: styles, components and states
@@ -474,4 +477,5 @@ function single(t: Target, e: Node) {
       group('Flipbook', field('FlipbookLayout', choice(m, 'FlipbookLayout')), ...(layout === 'None' ? [] : [layout === 'Custom' && field('Columns, rows', num(m, 'FlipbookSizeX', { min: 1, glyph: 'X', tip: 'FlipbookSizeX' }), num(m, 'FlipbookSizeY', { min: 1, glyph: 'Y', tip: 'FlipbookSizeY' })), field('FlipbookMode', choice(m, 'FlipbookMode')), between(m, 'FlipbookFramerate', { min: 0 }), toggle(m, 'FlipbookStartRandom'), toggle(m, 'FlipbookBlendFrames')])))
 }
 export type { Kind }
+setRefresh(() => { shape = ''; refresh() })
 watch(show)

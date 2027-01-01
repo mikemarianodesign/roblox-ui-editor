@@ -1,7 +1,8 @@
 // What an agent says, made into edits. It may name elements instead of using ids, and leaves out what Studio would get wrong.
 
 import { bring, carried, componentize, detach, expand, type Pack } from './components.ts'
-import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
+import { apply, fits, flowOf, fresh, index, newId, NO_MAX, reorder, shown, TOKEN_KINDS, type CodeEdit, type Doc, type Edit, type Place, type Token, type TokenKind } from './edits.ts'
+import { nameEvent, nameProp, spoken, tells } from './code.ts'
 import { collapse, hint as shortcut } from './patterns.ts'
 import { familyOf, fontName } from './fonts.ts'
 import { parts as guess } from './suggest.ts'
@@ -15,7 +16,7 @@ export type Said1 = Omit<Node, 'children'> & { parts?: Record<string, Record<str
 export type Said2 = { [K in keyof Interaction]: Interaction[K] | null }
 export type Said =
   | { op: 'add'; in?: string; to?: 'components' | 'styles'; before?: string; node: Said1 }
-  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; name?: string }
+  | { op: 'set'; id: string | string[]; props?: Record<string, Value | null>; when?: string; styles?: string[] | null; transition?: Transition | null; interaction?: Said2 | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; name?: string; code?: CodeEdit | null }
   /** An emitter with a preset's settings and picture. */
   | { op: 'particles'; in: string; preset: string; on?: 'Press' | 'Open' | 'Always'; count?: number; button?: string; props?: Record<string, Value | null>; name?: string; scale?: number; color?: string; delay?: number }
   /** A gamepad button for this one, with its picture on it. */
@@ -178,6 +179,8 @@ export function edits(doc: Doc, said: Said[], read?: (file: string) => Doc, text
         for (const n of some) run([{ op: 'set', id: n.id!, ...(s.when !== undefined ? { when: s.when } : {}), ...(s.styles !== undefined ? { styles: s.styles && s.styles.map(x => style(d, x)) } : {}), ...(s.transition !== undefined ? { transition: s.transition } : {}), ...(s.props ? { props: Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, v === null ? v : enumed(n.class, k, v)])) } : {}), ...(s.name !== undefined ? { name: s.name } : {}) }, ...(s.when && parseWhen(s.when)?.state && isButton(n) && n.props?.AutoButtonColor === undefined && !d.styles?.some(x => n.styles?.includes(x.id!) && x.props?.AutoButtonColor !== undefined) ? [{ op: 'set', id: n.id!, props: { AutoButtonColor: false } } as Edit] : [])])
         if (s.interaction) for (const n of some) does(n.id!, s.interaction, i, s.op)
         if (s.burst) for (const n of some) bursts(n.id!, s.burst, i, s.op); else if (s.burst === null) run(some.map(n => ({ op: 'set', id: n.id!, burst: null })))
+        // In an item of a list a name goes to the same spot in every item, as it does for the person. The list comes first: it decides that.
+        if (s.code !== undefined) for (const n of some) { const { props, event, list } = s.code ?? {}; if (s.when) throw new Error('code is the same in every variant: leave out when'); if (s.code === null) run([{ op: 'set', id: n.id!, code: null }]); if (list !== undefined) run([{ op: 'set', id: n.id!, code: { list } }]); for (const [k, v] of Object.entries(props ?? {})) { if (!Object.hasOwn(CLASSES[n.class]!, k)) throw new Error(`${n.class} has no ${k}`); run(nameProp(d, n.id!, k, v)) } if (event !== undefined) { if (event !== null && tells(n) === null) throw new Error(`A ${n.class} is not used by players: an event goes on a button, a slider or a TextBox`); run(nameEvent(d, n.id!, event)) } }
       } else if (s.op === 'particles') {
         const whole = effect(s.preset), p = whole ? PRESETS[0]! : preset(s.preset), into = find(d, s.in); if (!isGui(into)) throw new Error(`Particles come out of an element, and ${s.in} is a ${into.class}`)
         if (!texture) throw new Error('There are no pictures for presets here')
@@ -282,15 +285,15 @@ export function hidden(doc: Doc): string[] {
 
 /** The tree in as few words as say it all: one line each, with only what is set. */
 export function outline(roots: Node[], depth = Infinity, doc?: Doc): string {
-  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}${l.shortcut ? ` shortcut ${l.shortcut}` : ''}${l.burst ? ` burst ${JSON.stringify(l.burst)}` : ''}`
+  const styled = (l: Layer) => `${l.styles?.length ? ` styles ${l.styles.map(id => doc?.styles?.find(s => s.id === id)?.name ?? id).join(', ')}` : ''}${Object.keys(l.props ?? {}).length ? ' ' + JSON.stringify(l.props, asSaid) : ''}${Object.entries(l.when ?? {}).map(([k, v]) => ` ${k} ${JSON.stringify(v, asSaid)}`).join('')}${l.transition ? ` transition ${JSON.stringify(l.transition)}` : ''}${l.interaction ? ` interaction ${JSON.stringify(l.interaction)}` : ''}${l.motion ? ` motion ${JSON.stringify(l.motion)}` : ''}${l.shortcut ? ` shortcut ${l.shortcut}` : ''}${l.burst ? ` burst ${JSON.stringify(l.burst)}` : ''}${l.code ? ` code ${JSON.stringify(l.code)}` : ''}`
   const line = (n: Node, d: number): string => { const c = n.component && doc?.components?.find(c => c.id === n.component); return `${'  '.repeat(d)}${n.class} ${n.name ?? n.class} #${n.id}${n.locked ? ' (locked)' : ''}${c ? ` (instance of ${c.name})` : ''}${styled(n)}${Object.entries(n.over ?? {}).map(([k, l]) => `\n${'  '.repeat(d + 1)}its #${n.id}/${k}:${styled(l)}`).join('')}` }
   const walk = (n: Node, d: number): string[] => [line(n, d), ...(d < depth ? (n.children ?? []).flatMap(c => walk(c, d + 1)) : n.children?.length ? [`${'  '.repeat(d + 1)}… ${n.children.length} in it`] : [])]
   return roots.flatMap(r => walk(r, 0)).join('\n')
 }
 /** A whole file: what is shared first, then the screens. */
 export function describe(doc: Doc, depth?: number): string {
-  const part = (title: string, body: string) => body ? `${title}\n${body}\n` : ''
+  const code = spoken(doc), part = (title: string, body: string) => body ? `${title}\n${body}\n` : ''
   return part('Tokens', (doc.tokens ?? []).map(t => `  ${t.name}: ${t.kind} ${JSON.stringify(t.value, asSaid)}`).join('\n')) + part('Queries', (doc.queries ?? []).map(q => `  @${q.name}${q.MinSize ? ` MinSize ${JSON.stringify(q.MinSize)}` : ''}${q.MaxSize ? ` MaxSize ${JSON.stringify(q.MaxSize.map(x => x === NO_MAX ? 0 : x))}` : ''}${q.PreferredInput ? ` PreferredInput ${q.PreferredInput}` : ''}`).join('\n'))
-    + part('Styles', outline(doc.styles ?? [], undefined, doc)) + part('Components', outline(doc.components ?? [], undefined, doc)) + (doc.styles || doc.components || doc.tokens || doc.queries ? 'Screens\n' : '') + (outline(doc.screens, depth, doc) || '(empty: add a ScreenGui)')
+    + part('Styles', outline(doc.styles ?? [], undefined, doc)) + part('Components', outline(doc.components ?? [], undefined, doc)) + (doc.styles || doc.components || doc.tokens || doc.queries ? 'Screens\n' : '') + (outline(doc.screens, depth, doc) || '(empty: add a ScreenGui)') + (code ? `\nFrom code\n${code}` : '')
 }
 export { TOKEN_KINDS }

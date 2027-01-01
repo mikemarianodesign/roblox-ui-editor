@@ -28,6 +28,7 @@ A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), ha
 - **Export:** .rbxmx, .rbxlx, Luau, or a PNG of the preview. Styles, tokens and variants come out as Roblox's own StyleSheet, tags and StyleQueries. A ScreenGui with interactions gets one LocalScript, `Interactions`, which the next export or sync replaces.
 - **Components:** ⌥⌘K (Ctrl+Alt+K on Windows) turns an element into one. Change it once and every instance follows; an instance can still override what is in it.
 - **Styles and tokens:** a style is a set of properties for one class, with its own UICorner and the like. A token is a named value. The dot beside a property says it is set here (blue) or in a variant (orange); the button in the field links a token or resets it.
+- **Code:** for a team that writes its UI in React or Vide, give what the game controls a name: see [Names for code](#names-for-code).
 - **Variants:** the bar over the canvas picks a style query (such as `@Short`, for phones held sideways) and a button state. While one is on, changes to properties are for that variant only.
 - **Images:** drop PNG, JPEG or SVG files on the canvas, paste, import or generate them. They land where you drop them; one dropped on another image takes its place, unless that is a 9-slice, a pattern or a background. Dragging one out of the Images window works the same way. An SVG becomes a PNG, since Roblox has no SVG: up to 1024 px, sharp at four times its own size, and with `currentColor` as white so that `ImageColor3` tints it. They are kept in `Images`, next to your files, as `local://` references. Exporting uploads those Roblox does not have yet, after asking, and fills in the asset ids. Without an API key, an export or a send to Studio can go on without them: they stay empty. Roblox images can't be changed, so new art gets a new id.
 - **9-slice frames:** check **9-slice frame** when you generate one, and `ScaleType`, `SliceCenter` and `SliceScale` are set when you use it. For a frame you imported, set `ScaleType` to Slice and press **Find from the image**. It looks for the part between the corners that is plain; a frame with a gem in the middle of an edge has none, so set `SliceCenter` by hand there. `SliceScale` makes the corners bigger or smaller.
@@ -113,6 +114,17 @@ The game's own scripts use attributes, and never have to change `Interactions`:
     buy.Shortcut.Action.Pressed:Connect(purchase) -- its gamepad shortcut, an InputAction
 
 Setting `Visible` or `Enabled` works too, without the animation. `src/core/live.ts` plays them in the editor and `src/core/script.ts` writes the script: a change to one belongs in the other. Playtested in Studio, Dec 30 2026, with a mouse: opening from another ScreenGui, tabs, a toggle, dragging a slider, closing halfway and turning round. Not tried: touch on a real phone. A slider has no gamepad control yet.
+
+## Names for code
+
+For a game whose UI is written in React or Vide: name what the game's own code controls. What is in the design stays as the sample. **The editor does not write React or Vide yet**: the names are kept in the file, and change nothing about how it looks, exports or syncs.
+
+- **A property:** point at it in Properties, press the small button at its right and choose **Set from code**. The same name on two properties of one kind gives both the same value.
+- **A list:** select the Frame that holds the items and turn on **Repeat from code**. The items need the same elements in them, and what differs between them is found and named. If each item is a tab, the pages they open are part of the list, and the game gets `selected` and `onSelect`. An item's own name is its `key`.
+- **An event:** select a button, a slider or a TextBox and turn on **Tell code when it is used**. In a list, code gets the key of the item.
+- **The Code tab** lists it all. Click one to find it on the canvas, or press the pencil to rename it. With nothing selected, the right side shows how an engineer would use it, in React or in Vide.
+
+Renaming a field in one item of a list renames it in all of them. A list in a list is not possible yet.
 
 ## Particles
 

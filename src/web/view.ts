@@ -15,6 +15,7 @@ import { fontsOf } from '../core/rich.ts'
 import { cssFont, hasFont, loadFont, measure } from '../render/fonts.ts'
 import { above, app, whole, chosen, commit, node, opens, parent, preview, refresh, rewind, screens, seen as file, select, single, tops, view, watch } from './state.ts'
 import { home, insert, make, setAll } from './actions.ts'
+import { canvasTag } from './code.ts'
 import { $, toast } from './ui.ts'
 
 type P = { x: number; y: number }
@@ -235,6 +236,7 @@ function marks() {
     s += `<line class="stem" x1="${top.x}" y1="${top.y}" x2="${knob.x}" y2="${knob.y}"/><circle class="knob" data-knob="1" cx="${knob.x}" cy="${knob.y}" r="5"/>`
     const low = Math.max(...k.map(p => p.y)), cx = (Math.min(...k.map(p => p.x)) + Math.max(...k.map(p => p.x))) / 2, tag = `${Math.round(t.box.w)} × ${Math.round(t.box.h)}`
     s += `<rect class="tag" x="${cx - tag.length * 3.4 - 6}" y="${low + 9}" width="${tag.length * 6.8 + 12}" height="18" rx="4"/><text class="size" x="${cx}" y="${low + 22}">${tag}</text>`
+    const code = app.selected.size === 1 ? canvasTag([...app.selected][0]!) : null; if (code) { const w = code.length * 6.8 + 32, x = Math.min(...k.map(p => p.x)), y = Math.min(...k.map(p => p.y)) - 24; s += `<rect class="tag code" x="${x}" y="${y}" width="${w}" height="18" rx="4"/><text class="size code" x="${x + w / 2}" y="${y + 13}">[] ${code}</text>` }
   }
   for (const [a, b] of guides) { const p = toStage(a), q = toStage(b); s += `<line class="guide" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>` }
   if (marquee) s += poly(corners(marquee, new DOMMatrix()), 'marquee')

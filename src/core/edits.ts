@@ -1,7 +1,7 @@
 // Every change to a file, by hand or by an agent, is a list of these. One list is one undo step.
 
 import { type Links, definition, detach, everywhere, holds, inner, inside, instances } from './components.ts'
-import { check, glides, unsound, REFS, isEmitter, type Burst, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2, ENUMS } from './model.ts'
+import { check, glides, unsound, type Code, type CodeList, REFS, isEmitter, type Burst, relinked, type Interaction, type Motion, CLASSES, CORNERS, fixed, isButton, isGui, isModifier, isText, isToken, parseWhen, valid, whenKey, type Kind, type Layer, type Node, type Props, type Transition, type Value, type Vec2, ENUMS } from './model.ts'
 
 export const TOKEN_KINDS = ['Color3', 'number', 'UDim', 'UDim2', 'Vector2', 'Font', 'string'] as const
 export type TokenKind = typeof TOKEN_KINDS[number]
@@ -14,13 +14,14 @@ export interface Doc { version: 1; screens: Node[]; components?: Node[]; styles?
 export type Top = 'screens' | 'components' | 'styles'
 export type Edit =
   | { op: 'add'; node: Node; parent: string | null; index?: number; /** With no parent: a screen, unless this says otherwise. */ to?: Top }
-  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null }
+  | { op: 'set'; id: string; props?: Record<string, Value | null>; /** In this variant only. */ when?: string; name?: string; locked?: boolean; styles?: string[] | null; transition?: Transition | null; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; /** Only what changes: null takes a name away, or all of them. */ code?: CodeEdit | null }
   | { op: 'move'; id: string; parent: string | null; index?: number }
   | { op: 'delete'; id: string }
   /** Add one, change it, rename it (with to.name), or with null remove it: what used a token keeps its value, and a query takes its variants with it. */
   | { op: 'token'; name: string; to: { name?: string; kind?: TokenKind; value?: Value } | null }
   | { op: 'query'; name: string; to: { name?: string; MinSize?: Vec2 | null; MaxSize?: Vec2 | null; PreferredInput?: string | null } | null }
 
+export interface CodeEdit { props?: Record<string, string | null>; event?: string | null; list?: CodeList | null }
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('')
 /** The same tree, with what its elements act on put through `f`: also what instances in it say of their parts. */
 export const relink = (n: Node, f: (id: string) => string): Node => ({ ...relinked(n, f), ...(n.over ? { over: Object.fromEntries(Object.entries(n.over).map(([k, l]) => [k, relinked(l, f)])) } : {}), ...(n.children ? { children: n.children.map(c => relink(c, f)) } : {}) })
@@ -74,6 +75,9 @@ const CALLED = /^[A-Za-z]\w*$/, STYLED = /^[A-Za-z][\w-]*$/
 const layers = (n: Node): Layer[] => [n, ...Object.values(n.over ?? {})]
 const sets = (l: Layer): Props[] => [...l.props ? [l.props] : [], ...Object.values(l.when ?? {})]
 
+const HOLDS = ['Frame', 'ScrollingFrame', 'CanvasGroup']
+/** Whether a player can use it in a way that code can be told of. */
+const hears = (l: Layer, cls: string) => isButton({ class: cls }) || cls === 'TextBox' || l.interaction?.does === 'Slider'
 /** What only makes sense with the rest of the file: names that have to lead somewhere. */
 function sound(doc: Doc) {
   const no = (s: string): never => { throw new Error(s) }, once = (what: string, names: (string | undefined)[], like: RegExp) => { const had = new Set<string>(); for (const n of names) { if (typeof n !== 'string' || !like.test(n)) no(`${JSON.stringify(n)} is not a name a ${what} can have: use letters, digits and _, starting with a letter`); if (had.has(n!)) no(`There already is a ${what} called ${n}`); had.add(n!) } }
@@ -83,10 +87,12 @@ function sound(doc: Doc) {
   for (const q of doc.queries ?? []) for (const k of ['MinSize', 'MaxSize'] as const) if (q[k] !== undefined && !valid('Vector2', q[k])) no(`Query ${q.name}: ${k} is [width, height]`)
   const tokens = new Map((doc.tokens ?? []).map(t => [t.name, t])), queries = new Set((doc.queries ?? []).map(q => q.name)), styles = new Map((doc.styles ?? []).map(s => [s.id!, s]))
   const ids = index(doc), what = (id: string) => ids.get(id)?.node ?? inner(doc, id)?.node
-  const act = (l: Layer, cls: string, who: string) => {
+  const act = (l: Layer, cls: string, who: string, under?: Layer) => {
     if (l.shortcut && !isButton({ class: cls })) no(`${who}: a shortcut is for a TextButton or an ImageButton, not a ${cls}`)
     if (l.burst) { if (!isEmitter({ class: cls })) no(`${who}: a burst is for a ParticleEmitter2D, not a ${cls}`); const id = l.burst.button, n = id === undefined ? undefined : what(id); if (id !== undefined && (!n || ids.get(id)?.in === 'styles')) delete l.burst.button; else if (n && !isButton(n)) no(`${who}: ${n.name ?? n.class} is a ${n.class}: a burst goes off with a TextButton or an ImageButton`) }
     if (l.transition && isEmitter({ class: cls })) no(`${who}: a ParticleEmitter2D has no transitions, only what goes over the life of each particle`)
+    // A name for what this no longer has goes with it.
+    if (l.code) { const c = l.code; for (const k of Object.keys(c.props ?? {})) if (!Object.hasOwn(CLASSES[cls]!, k)) delete c.props![k]; if (c.props && !Object.keys(c.props).length) delete c.props; if (!hears(l, cls) && !(under && hears(under, cls))) delete c.event; if (!HOLDS.includes(cls)) delete c.list; if (!Object.keys(c).length) delete l.code }
     const a = l.interaction; if (!a) return
     if (a.does !== 'Slider' && !isButton({ class: cls })) no(`${who}: ${a.does} is for a TextButton or an ImageButton, not a ${cls}`)
     if (a.does === 'Slider' && !isGui({ class: cls })) no(`${who}: a ${cls} cannot be a slider`)
@@ -99,14 +105,14 @@ function sound(doc: Doc) {
     for (const w of Object.keys(l.when ?? {})) { const p = parseWhen(w)!; if (p.query && !queries.has(p.query)) no(`${who}: there is no query ${p.query}`); if (p.state && !button) no(`${who}: a ${cls} has no ${p.state}. Styles for TextButton and ImageButton do, and what is in a button follows its state`) }
     for (const id of l.styles ?? []) { const s = styles.get(id) ?? no(`${who}: there is no style ${id}`); if (s.class !== cls) no(`${who} is a ${cls} and the style ${s.name} is for a ${s.class}`) }
   }
-  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.transition?.when && !isButton(s)) no(`Style ${s.name}: a ${s.class} has no states`); if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion || n.shortcut) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
+  for (const s of doc.styles ?? []) for (const n of [s, ...inside(s)]) { if (n.transition?.when && !isButton(s)) no(`Style ${s.name}: a ${s.class} has no states`); if (n.styles || n.component) no(`${s.name}: a style cannot have styles`); if (n.interaction || n.motion || n.shortcut || n.code) no(`${s.name}: a style cannot do anything`); layer(n, n.class, `Style ${s.name}`, isButton(s)) }
   for (const c of doc.components ?? []) if (inside(c).some(x => holds(doc, x, c.id!))) no(`${c.name} would be inside itself`)
   for (const n of [...doc.screens, ...doc.components ?? []].flatMap(r => [r, ...inside(r)])) {
-    const who = n.name ?? n.class; layer(n, n.class, who, true); act(n, n.class, who); if (n.motion && !isGui(n)) no(`${who}: a ${n.class} cannot be animated`)
+    const who = n.name ?? n.class; layer(n, n.class, who, true); act(n, n.class, who, definition(doc, n.component)); if (n.motion && !isGui(n)) no(`${who}: a ${n.class} cannot be animated`)
     if (n.component === undefined) { if (n.over) no(`${who} is not an instance`); continue }
     const d = definition(doc, n.component) ?? no(`${who}: there is no component ${n.component}`); if (d.class !== n.class) no(`${who} is a ${n.class} and ${d.name} is a ${d.class}`)
     // What was said of something that is gone from the component goes too.
-    for (const [path, l] of Object.entries(n.over ?? {})) { const at = inner(doc, `${n.id}/${path}`); if (!at) delete n.over![path]; else { layer(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`, true); act(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`); if (!Object.keys(l).length) delete n.over![path] } }
+    for (const [path, l] of Object.entries(n.over ?? {})) { const at = inner(doc, `${n.id}/${path}`); if (!at) delete n.over![path]; else { layer(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`, true); act(l, at.node.class, `${who}/${at.node.name ?? at.node.class}`, at.node); if (!Object.keys(l).length) delete n.over![path] } }
     if (n.over && !Object.keys(n.over).length) delete n.over
   }
 }
@@ -128,13 +134,21 @@ function write(l: Layer, cls: string, props: Record<string, Value | null>, when?
   else if (Object.keys(to).length) (l.when ??= {})[when] = to
   else if (l.when) { delete l.when[when]; if (!Object.keys(l.when).length) delete l.when }
 }
-function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null }) {
+function dress(l: Layer, cls: string, e: { styles?: string[] | null; transition?: Transition | null; when?: string; interaction?: Interaction | null; motion?: Motion | null; shortcut?: string | null; burst?: Burst | null; code?: CodeEdit | null }) {
   if (e.transition !== undefined && e.when !== undefined && !e.when.startsWith(':')) throw new Error('A transition can be for a state, such as :Hover, and not for a query')
   const bad = unsound({ ...(e.interaction ? { interaction: e.interaction } : {}), ...(e.motion ? { motion: e.motion } : {}), ...(e.shortcut ? { shortcut: e.shortcut } : {}), ...(e.burst ? { burst: e.burst } : {}), ...(e.transition ? { transition: e.when === undefined ? e.transition : { when: { [e.when]: e.transition } } } : {}) }, 'interaction'); if (bad.length) throw new Error(bad[0])
   if (e.interaction === null) delete l.interaction; else if (e.interaction) l.interaction = { ...e.interaction }
   if (e.motion === null) delete l.motion; else if (e.motion) l.motion = { ...e.motion }
   if (e.burst === null) delete l.burst; else if (e.burst) l.burst = { ...e.burst }
   if (e.shortcut === null) delete l.shortcut; else if (e.shortcut) l.shortcut = e.shortcut
+  if (e.code === null) delete l.code
+  else if (e.code) {
+    const c: Code = structuredClone(l.code ?? {}), { props, event, list, ...odd } = e.code; if (Object.keys(odd).length) throw new Error(`code has props, event and list, not ${Object.keys(odd)[0]}`)
+    for (const [k, v] of Object.entries(props ?? {})) { if (!Object.hasOwn(CLASSES[cls]!, k)) throw new Error(`${cls} has no ${k}`); if (v === null) delete c.props?.[k]; else (c.props ??= {})[k] = v } if (c.props && !Object.keys(c.props).length) delete c.props
+    if (event === null) delete c.event; else if (event !== undefined) c.event = event
+    if (list === null) delete c.list; else if (list) { if (!HOLDS.includes(cls)) throw new Error(`A list is what a ${HOLDS.join(', a ')} holds, not a ${cls}`); c.list = { ...list } }
+    const bad = unsound({ code: c }, 'code'); if (bad.length) throw new Error(bad[0]); if (Object.keys(c).length) l.code = c; else delete l.code
+  }
   // An instance with an empty list has none, whatever its component has.
   if (e.styles === null) delete l.styles; else if (e.styles) l.styles = [...new Set(e.styles)]
   if (e.transition === undefined) return

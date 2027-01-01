@@ -7,10 +7,10 @@ export const definition = (doc: Doc, id: string | undefined) => id === undefined
 const layered = (a: Record<string, Props> | undefined, b: Record<string, Props> | undefined) => { if (!a || !b) return a ?? b; const out = { ...a }; for (const [k, v] of Object.entries(b)) out[k] = { ...out[k], ...v }; return out }
 function mix<T extends Layer>(under: T, over: Layer | undefined): T {
   if (!over) return under
-  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = timed(under.transition, over.transition), motion = over.motion ?? under.motion, shortcut = over.shortcut ?? under.shortcut, burst = over.burst ?? under.burst
+  const when = layered(under.when, over.when), styles = over.styles ?? under.styles, transition = timed(under.transition, over.transition), motion = over.motion ?? under.motion, shortcut = over.shortcut ?? under.shortcut, burst = over.burst ?? under.burst, code = under.code && over.code ? { ...under.code, ...over.code, ...(under.code.props || over.code.props ? { props: { ...under.code.props, ...over.code.props } } : {}) } : over.code ?? under.code
   // What it does can be said in part, such as only its value.
   const interaction = over.interaction ? { ...(under.interaction?.does === over.interaction.does ? under.interaction : {}), ...over.interaction } : under.interaction
-  return { ...under, props: { ...under.props, ...over.props }, ...(when ? { when } : {}), ...(styles ? { styles } : {}), ...(transition ? { transition } : {}), ...(interaction ? { interaction } : {}), ...(motion ? { motion } : {}), ...(shortcut ? { shortcut } : {}), ...(burst ? { burst } : {}) }
+  return { ...under, props: { ...under.props, ...over.props }, ...(when ? { when } : {}), ...(styles ? { styles } : {}), ...(transition ? { transition } : {}), ...(interaction ? { interaction } : {}), ...(motion ? { motion } : {}), ...(shortcut ? { shortcut } : {}), ...(burst ? { burst } : {}), ...(code ? { code } : {}) }
 }
 /** An edit that puts what a layer goes by through `f`. */
 const relinking = (id: string, l: Layer, f: (id: string) => string): Edit => { const to = relinked(l, f); return { op: 'set', id, ...(to.interaction ? { interaction: to.interaction } : {}), ...(to.burst ? { burst: to.burst } : {}) } }
