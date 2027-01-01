@@ -9,13 +9,16 @@ import type { Way } from '../core/views.ts'
 import { files, lines, NEEDS, tree } from './packages.ts'
 import type { Studios } from './studio.ts'
 
-export interface Put { files: [string, string][]; packages?: Way | undefined; starter?: string | undefined }
+/** `ours`: a sync put it there, with no script of someone else in it. `used`: a script elsewhere speaks of it. */
+export interface Gui { name: string; ours: boolean; used: boolean }
+export interface Put { files: [string, string][]; packages?: Way | undefined; starter?: string | undefined; /** Of StarterGui, to take out. */ out?: string[] }
 export interface Spot {
   /** Nothing can be written there. */ problem?: string; /** The views and the runtime that are there, by file name in small letters. */ read(file: string): string | undefined; list(): string[]
   /** What code calls the folder of the views, such as ReplicatedStorage.Views, if that is known. */ base?: string
   /** Of the framework: there, to be added with the views, or neither, and then why. */ has: 'there' | 'missing' | 'no'; note?: string; /** More than the packages that is changed for it. */ also?: string
   /** The script that shows the views. Without `at`, none can be made, for a reason that `why` says. */ starter: { at?: string; text?: string; why?: string }
-  /** ScreenGuis of the place itself, which would show beside a view of the same one. */ guis: string[]
+  /** Whether something in the game shows views already, as far as can be seen. */ mounts?: boolean
+  /** ScreenGuis of the place itself, which would show beside a view of the same one. */ guis: Gui[]
   put(p: Put): Promise<void>
 }
 /** What the framework's module is called, and what holds it. */
@@ -98,14 +101,33 @@ local f=at(${path(BASE.split('.'))})
 if f then for _,m in f:GetChildren() do if m:IsA("ModuleScript") and (m.Name=="Runtime" or string.sub(m.Name,-4)=="View") then views[m.Name..".luau"]=m.Source end end end
 local p=at(${path(home)})
 if p then for _,n in ${path([...new Set([name, ...needs])])} do if p:FindFirstChild(n) then has[n]=true end end end
-for _,g in game:GetService("StarterGui"):GetChildren() do if g:IsA("ScreenGui") then table.insert(guis,g.Name) end end
+local Gui,others,mounts=game:GetService("StarterGui"),{},false
+for _,n in {"Workspace","ReplicatedStorage","ReplicatedFirst","ServerScriptService","StarterPlayer","StarterPack","StarterGui"} do
+	for _,x in game:GetService(n):GetDescendants() do
+		if x:IsA("LuaSourceContainer") and not (p and x:IsDescendantOf(p)) and not (f and x:IsDescendantOf(f)) then
+			table.insert(others,x)
+			if string.find(x.Source,"ReactRoblox",1,true) or string.find(x.Source,"[%w_]%.mount%(") then mounts=true end
+		end
+	end
+end
+for _,g in Gui:GetChildren() do
+	if g:IsA("ScreenGui") then
+		local ours,used=g:GetAttribute("UIWebSync")~=nil,false
+		for _,x in others do
+			if x:IsDescendantOf(g) then
+				if x.Name~="Interactions" or not string.find(x.Source,"Made by Roblox UI ",1,true) then ours=false end
+			elseif string.find(x.Source,"%f[%w_]"..string.gsub(g.Name,"%p","%%%0").."%f[^%w_]") and not string.find(x.Source,"Made by Roblox UI ",1,true) then used=true end
+		end
+		table.insert(guis,{name=g.Name,ours=ours,used=used})
+	end
+end
 local s=at({"StarterPlayer","StarterPlayerScripts","Screens"})
-return game:GetService("HttpService"):JSONEncode({views=views,has=has,guis=guis,starter=if s then (if s:IsA("LuaSourceContainer") then s.Source else "") else nil})`)) as { views: Record<string, string>; has: Record<string, boolean>; guis: string[]; starter?: string }
+return game:GetService("HttpService"):JSONEncode({views=views,has=has,guis=guis,mounts=mounts,starter=if s then (if s:IsA("LuaSourceContainer") then s.Source else "") else nil})`)) as { views: Record<string, string>; has: Record<string, boolean>; guis: Gui[]; mounts?: boolean; starter?: string }
   const service = /^(ReplicatedStorage|ReplicatedFirst)$/.test(home[0] ?? ''), has = was.has[name] ? 'there' : name === way && service ? 'missing' : 'no', ready = has === 'missing' || has === 'there' && needs.every(n => was.has[n] || n === way)
   return {
-    read: f => was.views[f], list: () => Object.keys(was.views), base: BASE, has, ...(has === 'no' ? { note: elsewhere(way, lib) } : {}), guis: was.guis, starter: ready ? { at: 'StarterPlayerScripts.Screens', ...(was.starter !== undefined ? { text: was.starter } : {}) } : {},
+    read: f => was.views[f], list: () => Object.keys(was.views), base: BASE, has, ...(has === 'no' ? { note: elsewhere(way, lib) } : {}), guis: was.guis, mounts: !!was.mounts, starter: ready ? { at: 'StarterPlayerScripts.Screens', ...(was.starter !== undefined ? { text: was.starter } : {}) } : {},
     async put(w) {
-      const all = JSON.stringify({ packs: w.packages ? tree(await files(w.packages)) : [], views: w.files.map(([f, s]) => [f.replace(/\.luau$/, ''), s]), starter: w.starter })
+      const all = JSON.stringify({ packs: w.packages ? tree(await files(w.packages)) : [], views: w.files.map(([f, s]) => [f.replace(/\.luau$/, ''), s]), starter: w.starter, out: w.out ?? [] })
       // In parts, as one script can only be so long. The last makes everything, as one step that can be undone.
       const PART = 150_000; for (let i = 0; i < all.length; i += PART) await studios.run(id, `_G.UIWebIn=${i ? '_G.UIWebIn' : '{}'} table.insert(_G.UIWebIn,${luaString(all.slice(i, i + PART))}) return '{"ok":true}'`)
       const r = JSON.parse(await studios.run(id, `${AT}
@@ -138,6 +160,7 @@ local ok,why=pcall(function()
 		local m=v:FindFirstChild(f[1])
 		if not m then m=Instance.new("ModuleScript") m.Name=f[1] m.Source=f[2] m.Parent=v else m.Source=f[2] end
 	end
+	for _,n in all.out do for _,g in game:GetService("StarterGui"):GetChildren() do if g.Name==n and g:IsA("ScreenGui") and g:GetAttribute("UIWebSync") then g.Parent=nil end end end
 	local home=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
 	if all.starter and home and not home:FindFirstChild("Screens") then local s=Instance.new("LocalScript") s.Name="Screens" s.Source=all.starter s.Parent=home end
 end)

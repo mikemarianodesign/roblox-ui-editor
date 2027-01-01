@@ -140,7 +140,11 @@ The first time, the same press also makes the game ready:
 - **React or Vide, if the game has none.** React 17.2.1 or Vide 0.4.1 is downloaded from [Wally](https://wally.run), checked against the copy this was tried with, and put in `ReplicatedStorage.Packages`. Wally itself is not needed. In a Rojo project, `default.project.json` gets a line for Packages if it has none, and `wally.toml`, if there is one, lists the package. A copy that your game has already is left alone.
 - **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is made once. After that it is yours: give the views their data in it, or delete it. If the game already has React or Vide it is off to start with, as you have your own way to show things.
 
-The dialog says all of this before you write. A screen that is also in StarterGui is left out of the script, so it does not show twice.
+- **Screens that Send to Studio put in StarterGui** would show twice, so the views can take their place. If a script in the game seems to use them, this is off to start with, and the script leaves those screens out.
+
+The dialog says all of this before you write.
+
+A view shows when your code uses it, even if the design has the screen's `Enabled` off. At the top of `Screens` is a list of those, to turn each on or off. One that covers the whole screen, such as a loading screen, starts off there.
 
 There is one file for each screen, such as `LoadoutView.luau`, and one `Runtime.luau` that they share. The runtime does what the design says: windows, tabs, sliders, menus, animations, gamepad and particles. Your own code goes in other scripts:
 

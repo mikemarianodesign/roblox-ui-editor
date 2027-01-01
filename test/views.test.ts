@@ -7,7 +7,7 @@ import { deflateRawSync } from 'node:zlib'
 import { find } from '../src/core/agent.ts'
 import { nameEvent, nameProp, repeat } from '../src/core/code.ts'
 import { apply, parse, type Doc, type Edit } from '../src/core/edits.ts'
-import { runtime, toView } from '../src/core/views.ts'
+import { runtime, starter, toView } from '../src/core/views.ts'
 import { tree, unzip } from '../src/server/packages.ts'
 import { folder, mapped } from '../src/server/places.ts'
 import { Library } from '../src/server/library.ts'
@@ -104,11 +104,21 @@ test('a Rojo project is told what it lacks, and nothing is written without a dow
 })
 test('an open place gets the framework, the views and the script, but no screen twice', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'rbxui-place-')), store = new Store(dir), work = new Work(store, new Library(dir, () => {}), new Settings(join(dir, 'settings.json'))); t.after(() => { store.flush(); rmSync(dir, { recursive: true, force: true }) })
-  let there: object = { views: {}, has: { React: true, ReactRoblox: true }, guis: [] }, open = [{ id: '1', name: 'A', playing: false }], sent: string[] = []
+  let there: object = { views: {}, has: { React: true, ReactRoblox: true }, guis: [], mounts: true }, open = [{ id: '1', name: 'A', playing: false }], sent: string[] = []
   const h = new Handoff(work, { list: async () => open, run: async (id, code) => { assert.equal(id, '1'); if (code.includes('local views,has')) return JSON.stringify(there); sent.push(code); return '{"ok":true}' } }); store.create('Game', shop())
-  let l = await h.look('Game'); assert.deepEqual([l.to, l.studio, l.adds, l.starter], ['studio', 'A', undefined, { at: 'StarterPlayerScripts.Screens', make: false }], 'a game with its own React has its own way to show things')
+  let l = await h.look('Game'); assert.deepEqual([l.to, l.studio, l.adds, l.starter], ['studio', 'A', undefined, { at: 'StarterPlayerScripts.Screens', make: false, alone: true }], 'a game with its own React has its own way to show things')
   assert.deepEqual(await h.send('Game'), { written: ['Runtime.luau', 'ShopView.luau'], where: 'ReplicatedStorage.Views of “A”' }); const last = await h.send('Game', { starter: true }); assert.ok('starter' in last && last.starter); assert.match(sent.join(''), /createPortal/)
-  there = { views: {}, has: {}, guis: ['ShopGui'] }; l = await h.look('Game'); assert.equal(l.adds, 'React 17.2.1'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /also in StarterGui/)
+  there = { views: {}, has: { React: true, ReactRoblox: true }, guis: [{ name: 'ShopGui', ours: true, used: false }], mounts: false }; l = await h.look('Game'); assert.deepEqual([l.starter, l.replace], [{ at: 'StarterPlayerScripts.Screens', make: true, alone: false }, { names: ['ShopGui'], make: true }])
+  sent = []; const kept = await h.send('Game'); assert.ok('written' in kept && !kept.starter && !kept.replaced, 'nothing leaves StarterGui unasked'); const swapped = await h.send('Game', { replace: true }); assert.ok('written' in swapped && swapped.starter && swapped.replaced?.[0] === 'ShopGui')
+  there = { ...there, guis: [{ name: 'ShopGui', ours: true, used: true }] }; assert.equal((await h.look('Game')).replace?.make, false)
+  there = { views: {}, has: {}, guis: [{ name: 'ShopGui', ours: false, used: false }] }; l = await h.look('Game'); assert.equal(l.adds, 'React 17.2.1'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /also in StarterGui/)
   there = { views: {}, has: { Vide: true }, guis: [], starter: 'ReactRoblox.createRoot() ShopView' }; h.choose('Game', { way: 'Vide' }); assert.match((await h.look('Game')).notes.join(), /shows them with React/); there = { ...there, starter: 'vide.mount' }; assert.match((await h.look('Game')).notes.join(), /does not show ShopView/)
   open.push({ id: '2', name: 'B', playing: true }); assert.match((await h.look('Game')).problem!, /Say which/); assert.match((await h.look('Game', 'B')).problem!, /playing/); sent = []; await assert.rejects(h.send('Game'), /Say which/); assert.equal(sent.length, 0)
+})
+
+test('a screen that the design has off still shows, but not one that covers the rest', () => {
+  const gui = (name: string, children: any[]) => ({ id: name.toLowerCase(), class: 'ScreenGui', name, props: { Enabled: false }, children }), d = { version: 1, screens: [gui('Hud', [{ id: 'hudbar', class: 'Frame', name: 'Bar', props: { Size: [0, 10, 0, 10] } }]), gui('Loading', [{ id: 'cover1', class: 'Frame', name: 'Cover', props: { Size: [1, 0, 1, 0] } }])] } as any
+  const [a, b] = d.screens.map((s: any) => toView(d, s.id, 'React')); assert.deepEqual([a.start, b.start], ['off', 'cover']); assert.doesNotMatch(a.code, /Enabled = false/)
+  const all = [a, b].map((v: any) => ({ name: v.name, gui: v.name, start: v.start })); for (const way of ['React', 'Vide'] as const) { const s = starter(way, all, 'ReplicatedStorage.Views', `ReplicatedStorage.Packages.${way}`); assert.match(s, /Hud = true,/); assert.match(s, /Loading = false, -- covers/) }
+  assert.match(starter('React', [all[1]!], 'R.V', 'R.P.React'), /Loading = true/); assert.match(starter('Vide', [{ name: 'ShopView', gui: 'Shop', start: 'closed' }], 'R.V', 'R.P.Vide'), /WaitForChild\("Shop"\)\.Enabled = true/)
 })

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { slim } from '../core/components.ts'
 import { resolved } from '../core/images.ts'
 import { leafOf } from '../core/names.ts'
-import { isPackage, MARK, PACKAGE, runtime, starter, toView, type Way } from '../core/views.ts'
+import { isPackage, MARK, PACKAGE, runtime, shows, starter, toView, type Way } from '../core/views.ts'
 import { versionOf } from './packages.ts'
 import { folder, place, type Spot } from './places.ts'
 import type { Open, Studios } from './studio.ts'
@@ -23,7 +23,8 @@ export interface Views {
   way: Way; to: 'studio' | 'folder'; folder: string; package: string; /** Where in the game they go, if that is known. */ base?: string; /** What is wrong with where they go. */ problem?: string; /** The place that is open. */ studio?: string
   views: Written[]; runtime: 'new' | 'same' | 'changed'; /** Images that are not on Roblox yet. */ images: string[]; /** Views of this file whose screen is gone. They are left there. */ left: string[]
   /** The framework and its version, if it is added with the views. */ adds?: string; /** What is changed for it besides. */ also?: string; /** What is not done, and why. */ notes: string[]
-  /** The script that shows them: where it goes if it is not there, and whether it is made unless someone says otherwise. */ starter?: { at: string; make: boolean }
+  /** The script that shows them: where it goes if it is not there, and whether it is made unless someone says otherwise. */ starter?: { at: string; make: boolean; /** There is one to show even if nothing is replaced. */ alone: boolean }
+  /** Screens that a sync put into StarterGui, which the views can take the place of; `make` if nothing in the game seems to use them. */ replace?: { names: string[]; make: boolean }
 }
 
 const CHECK = /^-- Check: ([0-9a-f]{16})$/m, even = (s: string) => s.replace(/\r\n/g, '\n')
@@ -83,25 +84,29 @@ export class Handoff {
     const m = await this.made(name, studio), { spot } = m, r = spot.read('Runtime.luau'), all = this.judge(m, name), mine = new Set(m.views.map(x => `${x.v.name}.luau`.toLowerCase())), on = all.filter(x => x.w.on).map(x => x.w)
     const left = spot.list().filter(f => f.endsWith('View.luau') && !mine.has(f.toLowerCase())).filter(f => { const t = spot.read(f); return t && isMade(t) && from(t) === name })
     // One that is in StarterGui as well would be there twice.
-    const twice = m.views.filter(x => on.some(w => w.screen === x.s.id) && spot.guis.includes(x.s.name ?? 'ScreenGui')), shown = on.filter(w => !twice.some(x => x.s.id === w.screen)).map(w => w.name), old = spot.starter.text, lacks = old === undefined ? [] : shown.filter(n => !new RegExp(`\\b${n}\\b`).test(old))
-    const gone = twice.map(x => `“${x.s.name}”`), notes = m.problem ? [] : [...[spot.note, spot.starter.why].filter(x => x !== undefined), ...(twice.length ? [`${said(gone)} ${gone.length > 1 ? 'are' : 'is'} also in StarterGui. ${old === undefined ? `${shown.length ? `The script leaves ${gone.length > 1 ? 'them' : 'it'} out` : 'No script is made'}, so ${gone.length > 1 ? 'they do' : 'it does'} not show twice. ` : ''}To use the ${gone.length > 1 ? 'views' : 'view'} instead, delete ${gone.length > 1 ? 'them' : 'it'} there`] : []), ...(old !== undefined && (m.t.way === 'Vide' ? /\bReactRoblox\b/ : /\bvide\.mount\b/).test(old) ? [`${spot.starter.at} shows them with ${m.t.way === 'Vide' ? 'React' : 'Vide'}. Delete it, and writing again makes one for ${m.t.way}`] : lacks.length ? [`${spot.starter.at} does not show ${said(lacks)} yet: add ${lacks.length > 1 ? 'them' : 'it'} there`] : [])]
+    const gui = (x: { s: { name?: string } }) => x.s.name ?? 'ScreenGui', twice = m.views.filter(x => on.some(w => w.screen === x.s.id) && spot.guis.some(g => g.name === gui(x))), old = spot.starter.text
+    const swap = spot.guis.filter(g => g.ours && twice.some(x => gui(x) === g.name)), stuck = twice.filter(x => !swap.some(g => g.name === gui(x))), view = (x: typeof m.views[number]) => ({ name: x.v.name, gui: gui(x), start: x.v.start })
+    const shown = (replaced: boolean) => m.views.filter(x => on.some(w => w.screen === x.s.id) && !(replaced ? stuck : twice).includes(x)).map(view), lacks = old === undefined ? [] : shown(true).map(v => v.name).filter(n => !new RegExp(`\\b${n}\\b`).test(old))
+    const gone = stuck.map(x => `“${gui(x)}”`), them = gone.length > 1, lit = shows(shown(true)), dark = old === undefined && spot.starter.at ? shown(true).filter(v => v.start === 'cover' && !lit.has(v.name)).map(v => v.name) : []
+    const notes = m.problem ? [] : [...[spot.note, spot.starter.why].filter(x => x !== undefined), ...(gone.length ? [`${said(gone)} ${them ? 'are' : 'is'} also in StarterGui, and not only from here, so the script leaves ${them ? 'them' : 'it'} out. To use the ${them ? 'views' : 'view'} instead, delete ${them ? 'them' : 'it'} there`] : []), ...(dark.length ? [`${said(dark)} covers the whole screen, so the script has it off to start with`] : []), ...(old !== undefined && (m.t.way === 'Vide' ? /\bReactRoblox\b/ : /\bvide\.mount\b/).test(old) ? [`${spot.starter.at} shows them with ${m.t.way === 'Vide' ? 'React' : 'Vide'}. Delete it, and writing again makes one for ${m.t.way}`] : lacks.length ? [`${spot.starter.at} does not show ${said(lacks)} yet: add ${lacks.length > 1 ? 'them' : 'it'} there`] : [])]
     const look: Views = {
       way: m.t.way, to: m.t.to!, folder: m.t.folder, package: m.lib, ...(spot.base ? { base: spot.base } : {}), ...(spot.place ? { studio: spot.place.name } : {}), ...(m.problem ? { problem: m.problem } : r !== undefined && !isMade(r) ? { problem: `The Runtime that is ${m.t.to === 'folder' ? 'in that folder' : `in ${spot.base}`} is not the editor’s. ${m.t.to === 'folder' ? 'Choose a folder that is only for views' : 'Give it another name'}` } : {}),
       views: all.map(x => x.w), runtime: r === undefined ? 'new' : even(r) === signed(runtime()) ? 'same' : 'changed', images: m.without.map(id => this.work.library.has(id) ? this.work.library.get(id).name : id), left, notes,
-      ...(!m.problem && spot.has === 'missing' ? { adds: `${m.t.way} ${versionOf(m.t.way)}`, ...(spot.also ? { also: spot.also } : {}) } : {}), ...(!m.problem && spot.starter.at && old === undefined && shown.length ? { starter: { at: spot.starter.at, make: spot.has === 'missing' } } : {}),
+      ...(!m.problem && spot.has === 'missing' ? { adds: `${m.t.way} ${versionOf(m.t.way)}`, ...(spot.also ? { also: spot.also } : {}) } : {}), ...(!m.problem && spot.starter.at && old === undefined && shown(true).length ? { starter: { at: spot.starter.at, make: spot.has === 'missing' || spot.mounts === false, alone: shown(false).length > 0 } } : {}),
+      ...(!m.problem && swap.length ? { replace: { names: swap.map(g => g.name), make: swap.every(g => !g.used) && (old !== undefined || spot.has === 'missing' || spot.mounts === false) } } : {}),
     }
     return { m, all: all.filter(x => x.w.on), look, shown, r }
   }
   async look(name: string, studio?: string): Promise<Views> { return (await this.all(name, studio)).look }
   /** Writes what is new or different, and adds the framework if the game has none. Without `anyway`, nothing at all if one of them has to be asked about. */
-  async send(name: string, o: { anyway?: boolean; without?: boolean; starter?: boolean; studio?: string } = {}): Promise<{ written: string[]; where: string; added?: string; starter?: string } | { ask: { name: string; why: string[] }[] }> {
+  async send(name: string, o: { anyway?: boolean; without?: boolean; starter?: boolean; /** Take the same screens out of StarterGui. Not unless it is said. */ replace?: boolean; studio?: string } = {}): Promise<{ written: string[]; where: string; added?: string; starter?: string; replaced?: string[] } | { ask: { name: string; why: string[] }[] }> {
     const { m, all, look: l, shown, r } = await this.all(name, o.studio); if (l.problem) throw new Error(l.problem)
     const bad = all.find(x => x.w.trouble.length); if (!all.length) throw new Error('There is no screen to write'); if (bad) throw new Error(`${bad.w.name}: ${bad.w.trouble[0]}`)
     if (m.without.length && !o.without) throw new Error(`These images are not on Roblox yet: ${l.images.join(', ')}`)
     const ask = [...all.filter(x => x.w.ask.length).map(x => ({ name: x.w.name, why: x.w.ask })), ...(r !== undefined && !untouched(r) ? [{ name: 'Runtime', why: ['It was changed by hand since. What was changed there is lost'] }] : [])]; if (ask.length && !o.anyway) return { ask }
     // The runtime first, as the views go by it.
-    const files: [string, string][] = [...(l.runtime !== 'same' ? [['Runtime.luau', signed(runtime())] as [string, string]] : []), ...all.filter(x => x.w.state !== 'same').map(x => [x.w.file, x.code] as [string, string])], script = l.starter && (o.starter ?? l.starter.make) ? starter(m.t.way, shown, l.base!, m.lib) : undefined
-    if (files.length || l.adds || script) await m.spot.put({ files, packages: l.adds ? m.t.way : undefined, starter: script })
-    return { written: files.map(f => f[0]), where: m.t.to === 'folder' ? m.t.folder : `${l.base} of “${l.studio}”`, ...(l.adds ? { added: l.adds } : {}), ...(script ? { starter: l.starter!.at } : {}) }
+    const files: [string, string][] = [...(l.runtime !== 'same' ? [['Runtime.luau', signed(runtime())] as [string, string]] : []), ...all.filter(x => x.w.state !== 'same').map(x => [x.w.file, x.code] as [string, string])], out = o.replace && l.replace ? l.replace.names : [], show = shown(out.length > 0), script = l.starter && show.length && (o.starter ?? l.starter.make) ? starter(m.t.way, show, l.base!, m.lib) : undefined
+    if (files.length || l.adds || script || out.length) await m.spot.put({ files, packages: l.adds ? m.t.way : undefined, starter: script, ...(out.length ? { out } : {}) })
+    return { written: files.map(f => f[0]), where: m.t.to === 'folder' ? m.t.folder : `${l.base} of “${l.studio}”`, ...(l.adds ? { added: l.adds } : {}), ...(script ? { starter: l.starter!.at } : {}), ...(out.length ? { replaced: out } : {}) }
   }
 }

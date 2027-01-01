@@ -14,24 +14,31 @@ export type Way = 'React' | 'Vide'
 export const PACKAGE: Record<Way, string> = { React: 'ReplicatedStorage.Packages.React', Vide: 'ReplicatedStorage.Packages.Vide' }
 export const isPackage = (s: string) => /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$/.test(s)
 export const MARK = '-- Made by Roblox UI Editor'
+/** How a view is when it is first there: a closed one is opened by a button or by code. One the design has off shows all the same, as code would not use it otherwise; a cover hides all that is behind it. */
+export type Start = 'on' | 'off' | 'cover' | 'closed'
+export interface Shown { name: string; gui: string; start: Start }
+/** Which of them a script that only shows them has on: a cover only if there is nothing else. */
+export const shows = (views: Shown[]) => { const on = new Set(views.filter(v => v.start !== 'cover').map(v => v.name)); if (!on.size && views[0]) on.add(views[0].name); return on }
 /** A script that shows views, for a game that has none. It is made once: from then on it is the engineer's. */
-export function starter(way: Way, views: string[], base: string, lib: string): string {
+export function starter(way: Way, views: Shown[], base: string, lib: string): string {
   const get = (at: string) => { const [s, ...rest] = at.split('.'); return s + rest.map(r => /^[A-Za-z_]\w*$/.test(r) ? `.${r}` : `[${luaString(r)}]`).join('') }, services = [...new Set([lib, base].map(x => x.split('.')[0]!))].sort(), home = lib.split('.').slice(0, -1).join('.')
-  const need = [...(way === 'React' ? [`local React = require(${get(lib)})`, `local ReactRoblox = require(${get(`${home}.ReactRoblox`)})`] : [`local vide = require(${get(lib)})`]), ...views.map(v => `local ${v} = require(${get(`${base}.${v}`)})`)]
-  const show = way === 'React' ? `-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.
+  const need = [...(way === 'React' ? [`local React = require(${get(lib)})`, `local ReactRoblox = require(${get(`${home}.ReactRoblox`)})`] : [`local vide = require(${get(lib)})`]), ...views.map(v => `local ${v.name} = require(${get(`${base}.${v.name}`)})`)]
+  const on = shows(views), short = (v: Shown) => v.name.replace(/View$/, '') || v.name, choice = views.filter(v => v.start === 'off' || v.start === 'cover'), make = (v: Shown) => { const c = way === 'React' ? `React.createElement(${v.name}, {})` : `${v.name}({})`; return choice.includes(v) ? `if show.${short(v)} then ${c} else nil` : c }
+  const closed = views.filter(v => on.has(v.name)).every(v => v.start === 'closed') ? views.find(v => on.has(v.name)) : undefined, samples = '-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.'
+  const show = way === 'React' ? `${samples}
 local function App()
 	return React.createElement(React.Fragment, nil, {
-${views.map(v => `\t\t${v.replace(/View$/, '') || v} = React.createElement(${v}, {}),`).join('\n')}
+${views.map(v => `\t\t${short(v)} = ${make(v)},`).join('\n')}
 	})
 end
 
 local root = ReactRoblox.createRoot(Instance.new("Folder"))
 root:render(ReactRoblox.createPortal(React.createElement(App), playerGui))
-` : `-- Each view shows the samples of the design until you give it something, such as { title = "Shop" }.
+` : `${samples}
 vide.mount(function()
-	return {
-${views.map(v => `\t\t${v}({}),`).join('\n')}
-	}
+	local views = {}
+${views.map(v => choice.includes(v) ? `\tif show.${short(v)} then\n\t\ttable.insert(views, ${v.name}({}))\n\tend` : `\ttable.insert(views, ${v.name}({}))`).join('\n')}
+	return views
 end, playerGui)
 `
   return `-- Shows the screens. Roblox UI Editor made this file once and does not write it again, so it is yours to change.
@@ -42,7 +49,7 @@ ${need.join('\n')}
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
-${show}`
+${choice.length ? `-- The design has these turned off, as code says when they show. True shows one, with its samples.\nlocal show = {\n${choice.map(v => `\t${short(v)} = ${on.has(v.name)},${v.start === 'cover' ? ' -- covers the whole screen' : ''}`).join('\n')}\n}\n\n` : ''}${show}${closed ? `\n-- It starts closed, and nothing here opens it.\nplayerGui:WaitForChild(${luaString(closed.gui)}).Enabled = true\n` : ''}`
 }
 const big = (s: string) => s[0]!.toUpperCase() + s.slice(1), named = (s: string) => /^[A-Za-z_]\w*$/.test(s) ? s : `[${luaString(s)}]`
 const inner = (n: Node): Node[] => [n, ...(n.children ?? []).flatMap(inner)]
@@ -93,11 +100,17 @@ function property(m: Making, p: Piece, k: string): string | undefined {
   return plain === undefined ? `if ${at} == nil then nil else ${now}` : now
 }
 
+/** A screen that the design has off, which nothing but code would show. To code, a view that is there shows. */
+const hidden = (m: Making, p: Piece) => p.props.Enabled === false && !m.windows.has(p.id!) && !source(m, p.id!, 'Enabled')
+/** Whether one thing in it is all over the screen, and can't be seen through. */
+const covers = (p: Piece) => p.children.some(c => { const s = c.props.Size as number[] | undefined; return 'AnchorPoint' in (CLASSES[c.class] ?? {}) && c.props.Visible !== false && Array.isArray(s) && s[0]! >= 1 && s[2]! >= 1 && ((c.props.BackgroundTransparency as number | undefined) ?? 0) < .1 })
+
 /** The tree, as calls of React.createElement or vide.create. */
 function tree(m: Making, p: Piece, d: number, top: 'screen' | 'item' | 'page' | null, list: Made | null): string {
   const t = '\t'.repeat(d), lines: string[] = [], react = m.way === 'React', name = top === 'item' ? 'key' : top === 'page' ? list!.suffix ? `key .. ${luaString(list!.suffix)}` : 'key' : luaString(p.name)
   lines.push(`Name = ${name}`)
   for (const k of new Set([...Object.keys(p.props), ...m.view.given.flatMap(g => [g, ...g.fields ?? []]).flatMap(g => g.places.filter(x => p.id !== undefined && x.ids.includes(p.id)).map(x => x.k))])) {
+    if (top === 'screen' && k === 'Enabled' && hidden(m, p)) continue
     if (top === 'item' && k === 'LayoutOrder' || top === 'page' && k === 'Visible' || top === 'screen' && k === 'ResetOnSpawn') continue
     const v = property(m, p, k); if (v !== undefined) lines.push(`${k} = ${v}`)
   }
@@ -139,7 +152,7 @@ function split(m: Making, parts: Parts | null): { screen: Parts; of: Map<Made, P
 
 const HEAD = (from: string) => `${MARK}${from ? `, from ${from.replace(/[\r\n]/g, ' ')}` : ''}. Sending the design again writes this file again, so keep your own code in another one.\n`
 /** What is in the way of writing this screen as a view, and the view. */
-export function toView(doc: Doc, root: string, way: Way, o: { package?: string; from?: string } = {}): { name: string; code: string; trouble: string[] } {
+export function toView(doc: Doc, root: string, way: Way, o: { package?: string; from?: string } = {}): { name: string; code: string; trouble: string[]; start: Start } {
   const view = viewOf(doc, root), made = cut(doc, root, view), { lists } = made, at = doc.screens.findIndex(s => s.id === root), react = way === 'React'
   const piece = compile(made.doc)[at]!, live = started(made.doc, made.tree), nodes = made.nodes, ways = paths(piece)
   // What the runtime puts in is not for the framework to make.
@@ -264,7 +277,7 @@ ${lists.map(({ given: { name: n } }) => `	lists.${n} = keyed(function()
 end
 return ${view.name}
 `
-  return { name: view.name, code, trouble: [...view.trouble, ...trouble] }
+  return { name: view.name, code, trouble: [...view.trouble, ...trouble], start: m.windows.has(piece.id!) && piece.props.Enabled === false ? 'closed' : !hidden(m, piece) ? 'on' : covers(piece) ? 'cover' : 'off' }
 }
 
 /** What all views share. */
