@@ -11,7 +11,7 @@ import type { Studios } from './studio.ts'
 
 /** `ours`: a sync put it there, with no script of someone else in it. `used`: a script elsewhere speaks of it. */
 export interface Gui { name: string; ours: boolean; used: boolean }
-export interface Put { files: [string, string][]; packages?: Way | undefined; starter?: string | undefined; /** Of StarterGui, to take out. */ out?: string[] }
+export interface Put { files: [string, string][]; packages?: Way | undefined; starter?: string | undefined; /** In place of the script that is there. */ again?: boolean; /** Of StarterGui, to take out. */ out?: string[] }
 export interface Spot {
   /** Nothing can be written there. */ problem?: string; /** The views and the runtime that are there, by file name in small letters. */ read(file: string): string | undefined; list(): string[]
   /** What code calls the folder of the views, such as ReplicatedStorage.Views, if that is known. */ base?: string
@@ -83,7 +83,7 @@ export function folder(typed: string, way: Way, lib: string): Spot {
         if (mapping) write(join(p!.dir, p!.file), mapping)
         if (wally !== undefined && !listed) { const add = `${lines(w.packages!).join('\n')}\n`, h = /^\[dependencies\][^\n]*\n/m; write(toml!, h.test(wally) ? wally.replace(h, m => m + add) : `${wally.replace(/\n*$/, '\n')}\n[dependencies]\n${add}`) }
       }
-      for (const [f, code] of w.files) write(join(dir, f), code); if (w.starter !== undefined && starter && !existsSync(starter)) write(starter, w.starter)
+      for (const [f, code] of w.files) write(join(dir, f), code); if (w.starter !== undefined && starter && (w.again || !existsSync(starter))) write(starter, w.starter)
     },
   }
 }
@@ -127,7 +127,7 @@ return game:GetService("HttpService"):JSONEncode({views=views,has=has,guis=guis,
   return {
     read: f => was.views[f], list: () => Object.keys(was.views), base: BASE, has, ...(has === 'no' ? { note: elsewhere(way, lib) } : {}), guis: was.guis, mounts: !!was.mounts, starter: ready ? { at: 'StarterPlayerScripts.Screens', ...(was.starter !== undefined ? { text: was.starter } : {}) } : {},
     async put(w) {
-      const all = JSON.stringify({ packs: w.packages ? tree(await files(w.packages)) : [], views: w.files.map(([f, s]) => [f.replace(/\.luau$/, ''), s]), starter: w.starter, out: w.out ?? [] })
+      const all = JSON.stringify({ packs: w.packages ? tree(await files(w.packages)) : [], views: w.files.map(([f, s]) => [f.replace(/\.luau$/, ''), s]), starter: w.starter, again: w.again, out: w.out ?? [] })
       // In parts, as one script can only be so long. The last makes everything, as one step that can be undone.
       const PART = 150_000; for (let i = 0; i < all.length; i += PART) await studios.run(id, `_G.UIWebIn=${i ? '_G.UIWebIn' : '{}'} table.insert(_G.UIWebIn,${luaString(all.slice(i, i + PART))}) return '{"ok":true}'`)
       const r = JSON.parse(await studios.run(id, `${AT}
@@ -167,7 +167,9 @@ local ok,why=pcall(function()
 	end
 	for _,n in all.out do for _,g in game:GetService("StarterGui"):GetChildren() do if g.Name==n and g:IsA("ScreenGui") and g:GetAttribute("UIWebSync") then g.Parent=nil end end end
 	local home=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
-	if all.starter and home and not home:FindFirstChild("Screens") then local s=Instance.new("LocalScript") s.Name="Screens" s.Source=all.starter s.Parent=home end
+	local had=home and home:FindFirstChild("Screens")
+	if all.starter and had and all.again then had.Parent=nil had=nil end
+	if all.starter and home and not had then local s=Instance.new("LocalScript") s.Name="Screens" s.Source=all.starter s.Parent=home end
 end)
 return Http:JSONEncode({ok=ok,why=if ok then nil else tostring(why)})`)) as { ok: boolean; why?: string }
       if (!r.ok) throw new Error(`Studio could not write everything: ${r.why}. Undo in Studio takes back what was written`)

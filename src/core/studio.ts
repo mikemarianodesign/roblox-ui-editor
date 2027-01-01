@@ -106,9 +106,12 @@ for _,root in {game:GetService("StarterGui"),game:GetService("ReplicatedStorage"
 		end
 	end
 end
-${build.map(b => `out.built[${luaString(b.id)}]=READ((function()\n${b.make}end)())\n`).join('')}return Http:JSONEncode(out)
+${build.map(b => `out.built[${luaString(b.id)}]=READ((function()\n${b.make}end)())\n`).join('')}local s=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
+s=s and s:FindFirstChild("Screens")
+if s and s:IsA("LocalScript") and s.Enabled then out.script=s.Source end
+return Http:JSONEncode(out)
 `
-export interface Read { screens: { id: string; name: string; sent?: string; tree: Dump }[]; built: Record<string, Dump> }
+export interface Read { /** The script that shows views, if there is one. */ script?: string; screens: { id: string; name: string; sent?: string; tree: Dump }[]; built: Record<string, Dump> }
 /** Luau has one kind of empty table. */
 const table = <T>(v: T | undefined): T => (Array.isArray(v) && !v.length || v === undefined ? {} : v) as T
 export function tidy(d: Dump): Dump {

@@ -41,7 +41,7 @@ ${views.map(v => choice.includes(v) ? `\tif show.${short(v)} then\n\t\ttable.ins
 	return views
 end, playerGui)
 `
-  return `-- Shows the screens. Roblox UI Editor made this file once and does not write it again, so it is yours to change.
+  return `-- Shows the screens. Roblox UI Editor made this file. It is yours to change: after that, the editor leaves it as it is.
 local Players = game:GetService("Players")
 ${services.map(s => `local ${s} = game:GetService("${s}")`).join('\n')}
 

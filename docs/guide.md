@@ -38,13 +38,21 @@ A project is one game. **Files**, the first tab (⌘O, or Ctrl+O on Windows), ha
 
 **Sync**, at the top, sends the file to Studio or Roblox without exporting it.
 
-- **Open Studio place:** *Send to Studio* puts the screens in StarterGui of a place that is open in Studio on this computer. It goes through the MCP program that comes with Studio, so there is no plugin and no key. The place is not saved, and one undo in Studio takes a send back. When the panel opens, and on *Check again*, it lists what was changed by hand in Studio since the last send, with a checkbox for each; *Bring in* takes those into the file as one undo step. Sending over changes that were not brought in asks first.
-- **Place:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
-- **Packages:** each screen becomes a package, and a new version of it when it changes. Insert it once in Studio; with AutoUpdate on, copies you have not changed update when the place is opened there.
+Choose two things, then press *Send*:
+
+- **Send as:** Roblox instances, or code for [React or Vide](#react-and-vide).
+- **To:** a place that is open in Studio, a place on Roblox by its ID, or, for React and Vide, a folder for Rojo.
+
+Below that it says what the press does. The choice is remembered for each project.
+
+- **Instances, to an open place:** puts the screens in StarterGui of a place that is open in Studio on this computer. It goes through the MCP program that comes with Studio, so there is no plugin and no key. The place is not saved, and one undo in Studio takes a send back. When the dialog opens, and on *Check again*, it lists what was changed by hand in Studio since the last send, with a checkbox for each; *Bring in* takes those into the file as one undo step. Sending over changes that were not brought in asks first.
+- **Instances, to a place on Roblox:** give a place ID, then *Save to place* (not live) or *Publish* (live, with everything else saved there). The screens go in StarterGui, or wherever you moved them since. Studio is not needed. It can't save while the place is open in Team Create.
+
+You can change your mind about instances, React or Vide. What you send takes the place of what the editor sent before, so no screen shows twice. It leaves alone what someone changed or wrote, and says so.
 
 A sync makes the screen anew, so properties changed in Studio go back to what the file says. What you add there stays: scripts, sounds, extra elements, attributes and tags, also when the element they are on was renamed or moved in the editor. It stops and asks before anything would be lost, before it replaces a screen that did not come from the file, and when Roblox has an older place than the last sync left. An object value that points at an element has to be set again.
 
-The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. All files of a project go to the same place, kept in its `project.json`; a file outside any project has a place of its own. The rest is kept in `Sync.json` next to your files, so a duplicate starts with no packages.
+The key needs the Assets API system with Read and Write, and for places luau-execution-sessions with Write for that experience. All files of a project go to the same place, kept in its `project.json`; a file outside any project has a place of its own. The rest is kept in `Sync.json` next to your files.
 
 ### What comes back from Studio
 
@@ -71,7 +79,7 @@ Files are text, in a normal folder, so a team can share them with Git. Each pers
    *.tmp
    ```
 
-3. Keep `Images`, `Sync.json`, `Sent` and `project.json` in. With `Sync.json` and `Sent`, a teammate's editor knows what was last sent to Studio, and lists what was changed there since. Commit after the first *Send to Studio*, and after *Bring in*.
+3. Keep `Images`, `Sync.json`, `Sent` and `project.json` in. With `Sync.json` and `Sent`, a teammate's editor knows what was last sent to Studio, and lists what was changed there since. Commit after the first *Send*, and after *Bring in*.
 4. Pull before you start, and commit and push when you are done.
 
 You can pull while the editor is open. It opens a changed file again and says so; undo starts over from there, so that it can't take back a teammate's work. A change of yours that was not saved yet is kept as a file ending in “(mine)”.
@@ -130,19 +138,18 @@ Renaming a field in one item of a list renames it in all of them. A list in a li
 
 ## React and Vide
 
-**Sync** > **React or Vide** writes each screen as a view: a module that your code gives data to. It happens when you press **Write**, not by itself. Choose where the views go:
+Press **Sync**, and choose React or Vide under **Send as**. *Send* writes each screen as a view: a module that your code gives data to. Choose where the views go under **To**:
 
-- **Open Studio place:** into `ReplicatedStorage.Views` of the place that is open in Studio. Rojo is not needed. The place is not saved, and one undo in Studio takes a write back.
-- **Folder, for Rojo:** into a folder of your project, such as `~/Games/MyGame/src/shared/Views`. Rojo takes it to Studio, and Git keeps it.
+- **A place open in Studio:** into `ReplicatedStorage.Views` of the place that is open in Studio. Rojo is not needed. The place is not saved, and one undo in Studio takes it back.
+- **A folder, for Rojo:** into a folder of your project, such as `~/Games/MyGame/src/shared/Views`. Rojo takes it to Studio, and Git keeps it.
 
 The first time, the same press also makes the game ready:
 
 - **React or Vide, if the game has none.** React 17.2.1 or Vide 0.4.1 is downloaded from [Wally](https://wally.run), checked against the copy this was tried with, and put in `ReplicatedStorage.Packages`. Wally itself is not needed. In a Rojo project, `default.project.json` gets a line for Packages if it has none, and `wally.toml`, if there is one, lists the package. A copy that your game has already is left alone.
-- **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is made once. After that it is yours: give the views their data in it, or delete it. If the game already has React or Vide it is off to start with, as you have your own way to show things.
+- **A script that shows the screens,** called `Screens`. Press Play and they are there, with the samples of the design. It is yours to change: give the views their data in it, or delete it. Once you have changed it, the editor leaves it as it is. Until then, a later send may make it anew, such as when there are more screens. If the game already has React or Vide it is off to start with, as you have your own way to show things.
+- **Screens that were sent as instances,** and are in StarterGui, would show twice, so the views can take their place. If a script in the game seems to use them, this is off to start with, and the script leaves those screens out.
 
-- **Screens that Send to Studio put in StarterGui** would show twice, so the views can take their place. If a script in the game seems to use them, this is off to start with, and the script leaves those screens out.
-
-The dialog says all of this before you write.
+The dialog says this before you send, and **Options** has a checkbox for each part and each screen.
 
 A view shows when your code uses it, even if the design has the screen's `Enabled` off. At the top of `Screens` is a list of those, to turn each on or off. One that covers the whole screen, such as a loading screen, starts off there.
 
@@ -159,7 +166,7 @@ There is one file for each screen, such as `LoadoutView.luau`, and one `Runtime.
 
 - **Everything can be left out.** Then the samples of the design show, so a new view works before any code is written for it.
 - **Who decides what is open:** if code gives `selected`, `shopOpen` or the value of a switch, a tap only calls the event, and code decides. If it gives none, the view does it by itself and tells code. A slider always follows the finger.
-- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. If yours is elsewhere, type its path under **Where React is**.
+- **Where React or Vide is:** `ReplicatedStorage.Packages.React` or `.Vide`, as Wally puts it there. If yours is elsewhere, type its path under **Options**.
 - **Which screens:** uncheck one to leave it out, such as the `ExampleBackground` of an example.
 
 The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays there, and the dialog names it.

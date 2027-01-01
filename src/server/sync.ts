@@ -1,4 +1,4 @@
-// Where each file goes on Roblox, and sending it there: into a place, or as packages. It is kept beside the files and not
+// Where each file goes on Roblox, and sending it there: into a place, or an open Studio. It is kept beside the files and not
 // in them, so a copy of a file does not write over what the first one made.
 
 import { about, keep } from './about.ts'
@@ -6,25 +6,27 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { slim } from '../core/components.ts'
-import { toLuau, toRbxmx } from '../core/export.ts'
+import { toView, type Way } from '../core/views.ts'
+import { toLuau } from '../core/export.ts'
 import { resolved } from '../core/images.ts'
 import { apply, type Doc, type Edit } from '../core/edits.ts'
 import { compile } from '../core/sheet.ts'
 import { based, changes, merged, readScript, standing, tidy, type Change, type Found, type Read, type Sent as Was } from '../core/studio.ts'
 import { placeScript, savedScript, type Done, type Trouble } from '../core/sync.ts'
-import { findPlace, keyInfo, NEEDS, pack, run, Unsure, type Place } from './roblox.ts'
+import { findPlace, keyInfo, NEEDS, run, Unsure, type Place } from './roblox.ts'
 import { stamp, trouble } from './disk.ts'
 import { Helper, type Open, type Studios } from './studio.ts'
 import { leafOf } from '../core/names.ts'
+import { showsWith, untouched } from './views.ts'
 import type { Work } from './work.ts'
 
 interface Sent { at: number; hash: string }
-interface Link { key: string; place?: Place & { rev: number; last?: Sent & { published: boolean; version: number } }; /** By owner and screen. */ packages?: Record<string, Sent & { id: string; version: string }> }
-export interface State { /** The project whose place it is: all of its files go there. */ project: string | null; place: (Place & { at?: number; published?: boolean; same: boolean }) | null; packages: { screen: string; name: string; id?: string; version?: string; at?: number; same: boolean }[] }
+interface Link { key: string; place?: Place & { rev: number; last?: Sent & { published: boolean; version: number } } }
+export interface State { /** The project whose place it is: all of its files go there. */ project: string | null; place: (Place & { at?: number; published?: boolean; same: boolean }) | null }
 export type Answer = { done: Done & { ok: true } } | { trouble: Trouble }
 /** What is in an open Studio, next to the file. */
-export interface Look { studio: Open; screens: { screen: string; name: string; there: boolean; /** Sent before what was sent was kept, so changes made there cannot be told. */ unknown: boolean }[]; /** Nothing to send. */ same: boolean; changes: Change[] }
-export type LiveAnswer = { done: Done & { ok: true } } | { trouble: Trouble & { changes: Change[]; unknown: string[] } }
+export interface Look { studio: Open; screens: { screen: string; name: string; there: boolean; /** Sent before what was sent was kept, so changes made there cannot be told. */ unknown: boolean }[]; /** Nothing to send. */ same: boolean; changes: Change[]; /** A script there shows the same screens as views, which would be there twice. The editor's own goes when they are sent, unless it was changed. */ views?: { way: Way; goes: boolean } }
+export type LiveAnswer = { done: Done & { ok: true }; /** The script that showed them as views is gone. */ views?: Way } | { trouble: Trouble & { changes: Change[]; unknown: string[] } }
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 
@@ -76,10 +78,9 @@ export class Sync {
     return r.doc
   }
   async state(name: string): Promise<State> {
-    const l = this.all[leafOf(name)], { doc, without } = await this.out(name), owner = (await keyInfo(this.work.settings)).owner, p = this.goes(name)
+    const { doc, without } = await this.out(name), p = this.goes(name)
     return { project: this.work.project,
       place: p ? { place: p.place, universe: p.universe, name: p.name, at: p.last?.at, published: p.last?.published, same: !without.length && p.last?.hash === whole(doc) } : null,
-      packages: doc.screens.map(s => { const k = l?.packages?.[`${owner} ${s.id}`]; return { screen: s.id!, name: s.name ?? 'ScreenGui', ...(k ? { id: k.id, version: k.version, at: k.at } : {}), same: !without.length && !!k && k.hash === hash(toRbxmx(slim(doc, [s]))) } }),
     }
   }
 
@@ -151,11 +152,15 @@ export class Sync {
     for (const x of r.screens) { x.tree = tidy(x.tree); const w = were.get(at(x)); if (!w?.base[x.id]) { unknown.push(x.id); continue } if (!tops.has(x.id)) continue; const mine: Was = { doc: local.doc(w.doc), base: w.base }; live[x.id] = standing(w.base[x.id]!, x.tree); found.push(...changes(cur, mine, x.id, x.tree, local.id)) }
     return { link: l, cur, read: r, were, at, found: merged(found), live, unknown }
   }
+  private shows(r: Read, doc: Doc): Look['views'] {
+    const way = r.script && showsWith(r.script), has = way ? [...r.script!.matchAll(/^local (\w+View)\s*=\s*require\(/gm)].map(m => m[1]!) : []; if (!way || !has.length) return
+    const mine = new Set(doc.screens.map(s => toView(doc, s.id!, way).name)); return has.some(n => mine.has(n)) ? { way, goes: untouched(r.script!) && has.every(n => mine.has(n)) } : undefined
+  }
   async look(name: string, studio?: string): Promise<Look> {
     const s = await this.studio(studio), c = await this.compare(name, s), doc = (await this.out(name)).doc, now = (id: string) => hash(toLuau(slim(doc, doc.screens.filter(x => x.id === id)), true))
     const screens = doc.screens.map(x => ({ screen: x.id!, name: x.name ?? 'ScreenGui', there: c.read.screens.some(y => y.id === x.id), unknown: c.unknown.includes(x.id!) }))
     const same = c.read.screens.length > 0 && !c.found.length && doc.screens.every(x => { const y = c.read.screens.find(y => y.id === x.id), w = y && c.were.get(c.at(y)); return !!w && w.doc.screens.some(z => z.id === x.id) && hash(toLuau(slim(w.doc, w.doc.screens.filter(z => z.id === x.id)), true)) === now(x.id!) })
-    return { studio: s, screens, same, changes: c.found.map(shown) }
+    const views = this.shows(c.read, doc); return { studio: s, screens, same, changes: c.found.map(shown), ...(views ? { views } : {}) }
   }
   /** Takes changes made in Studio into the file, as one undo step. Those that cannot be are named. */
   bring(name: string, keys: string[] | 'all', studio?: string): Promise<{ brought: Change[]; left: Change[] }> {
@@ -179,12 +184,12 @@ export class Sync {
       const s = await this.studio(studio), doc = await this.ready(name, without), c = await this.compare(name, s), lose = c.found.filter(f => !f.kept), names = c.read.screens.filter(x => c.unknown.includes(x.id) && doc.screens.some(y => y.id === x.id)).map(x => x.name)
       const none = { stale: false, replace: [], lost: [] }; if (!anyway && (lose.length || names.length)) return { trouble: { ...none, changes: lose.map(shown), unknown: names } }
       const sent = this.keep(c.link.key, { doc, base: {} }); this.save()
-      const r = JSON.parse(await this.studios_.run(s.id, placeScript({ doc, key: c.link.key, rev: 0, last: 0, publish: false, anyway, sent, live: c.live }))) as Done
+      const views = this.shows(c.read, doc), r = JSON.parse(await this.studios_.run(s.id, placeScript({ doc, alone: !!views?.goes, key: c.link.key, rev: 0, last: 0, publish: false, anyway, sent, live: c.live }))) as Done
       if (typeof r?.ok !== 'boolean') throw new Error('Studio did not say what came of it. Look at the place before trying again.')
       if (!r.ok) rmSync(join(this.kept(c.link.key), `${sent}.json`), { force: true })
       if (!r.ok) return { trouble: { ...none, replace: list(r.replace), lost: list(r.lost), changes: [], unknown: [] } }
       this.keep(c.link.key, { doc, base: Object.fromEntries(doc.screens.map(x => [x.id!, based(tidy(r.trees![x.id!]!), compile(slim(doc, [x]))[0]!)])) }, sent); this.save()
-      const { trees: _, ...rest } = r; return { done: { ...rest, added: list(r.added), updated: list(r.updated), left: list(r.left) } }
+      const { trees: _, ...rest } = r; return { done: { ...rest, added: list(r.added), updated: list(r.updated), left: list(r.left) }, ...(views?.goes ? { views: views.way } : {}) }
     })
   }
 
@@ -193,19 +198,6 @@ export class Sync {
     const r = await run(this.work.settings, p, savedScript(key, p.rev + 1)).catch(() => { throw new Error(`${e.message.replace(/\.$/, '')}. It may have been saved all the same: look at the place before trying again.`) })
     if (!list(r?.names).length) throw e
     return { ok: true, added: [], updated: list(r.names), left: [], kept: 0, version: r.version, unsure: true }
-  }
-  /** Each screen that is new or has changed, as a package of its own. */
-  packages(name: string, screens?: string[]): Promise<{ name: string; id?: string; version?: string; made?: boolean; same?: boolean; error?: string }[]> {
-    return this.alone(name, async () => {
-      const info = await keyInfo(this.work.settings); if (!info.ready) throw new Error(info.note)
-      const doc = await this.ready(name), l = this.link(name), out = []
-      for (const s of doc.screens.filter(s => !screens || screens.includes(s.id!))) {
-        const k = `${info.owner} ${s.id}`, had = l.packages?.[k], file = toRbxmx(slim(doc, [s])), h = hash(file), called = s.name ?? 'ScreenGui'
-        if (had?.hash === h) { out.push({ name: called, id: had.id, version: had.version, same: true }); continue }
-        try { const r = await pack(this.work.settings, called, file, had?.id); (l.packages ??= {})[k] = { id: r.id, version: r.version, at: Date.now(), hash: h }; this.save(); out.push({ name: called, id: r.id, version: r.version, made: !had }) } catch (e) { out.push({ name: called, error: (e as Error).message }) }
-      }
-      return out
-    })
   }
 }
 const whole = (d: Doc) => hash(d.screens.map(s => toLuau(slim(d, [s]), true)).join('\n'))

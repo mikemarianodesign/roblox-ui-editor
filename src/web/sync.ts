@@ -1,4 +1,4 @@
-// Sending the file to Roblox without Studio: into a place, or as packages.
+// Sending the file to Roblox: as instances or as code, into an open Studio, a place or a folder.
 
 import { slim } from '../core/components.ts'
 import { fontName } from '../core/fonts.ts'
@@ -10,7 +10,7 @@ import type { Open } from '../server/studio.ts'
 import type { Target, Views, Written } from '../server/views.ts'
 import { ready } from './images.ts'
 import { settings } from './settings.ts'
-import { projectOf } from '../core/names.ts'
+import { leafOf, projectOf } from '../core/names.ts'
 import { app, ask, settled } from './state.ts'
 import { tick } from './steps.ts'
 import { $, ago, attempt, button, el, toast } from './ui.ts'
@@ -43,17 +43,44 @@ function question(title: string, lines: string[], yes: string, bad = false, drop
 /** What writing over the views that are there would cost. */
 const costs = (a: { name: string; why: string[] }[]) => a.flatMap(x => x.why.map(w => `${x.name}: ${w}.`))
 /** An agent wants to sync. */
-export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'packages' | 'views'; where: string; trouble?: Trouble & { unknown?: string[] }; costs?: { name: string; why: string[] }[] }, drop: AbortSignal) => m.to === 'views' ? m.costs ? question(`Write “${m.file}” anyway?`, costs(m.costs), 'Write anyway', true, drop) : question('Your agent wants to write views', [`It writes the screens of “${m.file}” for ${m.where}. Your own code is not touched.`], 'Write', false, drop) : m.to === 'studio' ? question(`Send “${m.file}” to “${m.where}” anyway?`, over(m.trouble!), 'Send anyway', true, drop) : m.trouble
+export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'views'; where: string; trouble?: Trouble & { unknown?: string[] }; costs?: { name: string; why: string[] }[] }, drop: AbortSignal) => m.to === 'views' ? m.costs ? question(`Write “${m.file}” anyway?`, costs(m.costs), 'Write anyway', true, drop) : question('Your agent wants to write views', [`It writes the screens of “${m.file}” for ${m.where}. Your own code is not touched.`], 'Write', false, drop) : m.to === 'studio' ? question(`Send “${m.file}” to “${m.where}” anyway?`, over(m.trouble!), 'Send anyway', true, drop) : m.trouble
   ? question(`Sync “${m.file}” anyway?`, troubles(m.trouble), 'Sync anyway', true, drop)
-  : question('Your agent wants to sync to Roblox', [m.to === 'place' ? `It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.` : `It sends “${m.file}” to Roblox as ${m.where}. Places that use an earlier version get this one when they are opened in Studio, if AutoUpdate is on.`], 'Sync', false, drop)
+  : question('Your agent wants to sync to Roblox', [`It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.`], 'Sync', false, drop)
 
+type As = 'Instances' | 'React' | 'Vide'
+type To = 'studio' | 'place' | 'folder'
+const AS: [As, string][] = [['Instances', 'Roblox instances'], ['React', 'React'], ['Vide', 'Vide']]
+const SAY: Record<As, string> = { Instances: 'Ready-made screens, in StarterGui.', React: 'Code for a game that uses React.', Vide: 'Code for a game that uses Vide.' }
+const and = (a: string[]) => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`
+
+/** What to send and where it goes are two choices. All that follows from them is said in a line or two, and there is one button. */
 export async function sync() {
   if (document.querySelector('dialog.sync')) return
-  const d = el('dialog', { className: 'sync' }), live = el('section'), code = el('section'), body = el('div'), file = app.name, seen = `rbxui.studio.${projectOf(file) ?? file}`; let busy = false
-  const run = (say: string, f: () => Promise<unknown>) => attempt(async () => {
-    if (busy) return; busy = true; toast(say, true); for (const b of d.querySelectorAll<HTMLButtonElement>('section button')) b.disabled = true
-    try { await f() } finally { busy = false; if (d.isConnected) { for (const b of d.querySelectorAll<HTMLButtonElement>('section button')) b.disabled = b.dataset.off === 'yes'; await load() } }
+  const file = app.name, home = projectOf(file) ?? file, d = el('dialog', { className: 'sync' }), form = el('fieldset'), acts = el('menu'), seen = `rbxui.studio.${home}`, kept = `rbxui.sync.${home}`
+  let as: As = 'Instances', to: To = 'studio', busy = false, studios: Open[] = [], studio = '', lack = '', look: Look | null = null, v: Views | null = null, cloud: { s: State; k: any } | null = null, open = false
+  try { const was = JSON.parse(localStorage.getItem(kept) ?? '{}'); if (AS.some(([a]) => a === was.as)) as = was.as; if (['studio', 'place', 'folder'].includes(was.to)) to = was.to } catch { /* nothing chosen yet */ }
+  const fits = () => { if (as === 'Instances' ? to === 'folder' : to === 'place') to = 'studio' }, here = () => studios.find(s => s.id === studio); fits()
+
+  // MARK: what is there
+  const find = async () => {
+    lack = ''; try { studios = (await ask<{ studios: Open[] }>('studios', {})).studios } catch (e) { studios = []; lack = (e as Error).message }
+    if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(seen)) ?? studios[0])?.id ?? ''
+  }
+  const load = async (more: object = {}) => {
+    look = v = cloud = null; await find()
+    if (as !== 'Instances') v = await ask<Views>('views', { name: file, to: { way: as, to, ...more }, studio })
+    else if (to === 'studio') look = here() && !here()!.playing ? await ask<Look>('studiolook', { name: file, studio }) : null
+    else { const [s, k] = await Promise.all([ask<State>(`sync?name=${encodeURIComponent(file)}`), ask('settings')]); cloud = { s, k: k.roblox } }
+  }
+  /** One thing at a time. What is shown is looked up again after it, unless it says what there is now. */
+  const run = (say: string, f: () => Promise<unknown>, after = true) => attempt(async () => {
+    if (busy) return; busy = true; toast(say, true); form.disabled = true; for (const b of acts.querySelectorAll<HTMLButtonElement>('.go')) b.disabled = true; const at = (document.activeElement as HTMLElement | null)?.ariaLabel
+    try { await f(); if (after) await load() } catch (e) { if (after && d.isConnected) await load().catch(() => {}); throw e } finally { busy = false; form.disabled = false; if (d.isConnected) { paint(); if (at) form.querySelector<HTMLElement>(`[aria-label="${CSS.escape(at)}"]`)?.focus() } }
   })
+  const check = (more: object = {}) => run('Checking…', async () => { await load(more); $('toast').hidden = true }, false)
+  const pick = (f: () => void) => { f(); fits(); localStorage.setItem(kept, JSON.stringify({ as, to })); paint(false); void check() }
+
+  // MARK: sending
   const place = (publish: boolean, name: string) => attempt(async () => {
     await settled(); if (!await ready(app.doc)) return
     if (publish && !await question(`Publish “${name}”?`, ['Players get the place as it is on Roblox now, with these screens in it. That includes anything else saved there and not yet published.'], 'Publish')) return
@@ -64,97 +91,83 @@ export async function sync() {
     let again = null as Trouble | null; await go(false)
     if (again) { const mild = again.sounds === 'unsure' && !again.stale && !again.replace.length && !again.lost.length; if (await question(mild ? `First sync to “${name}”` : 'Sync anyway?', troubles(again), mild ? 'Sync' : 'Sync anyway', !mild)) await go(true) }
   })
-  const packages = (screens?: string[]) => attempt(async () => {
-    await settled(); if (!await ready(app.doc)) return
-    await run('Sending to Roblox…', async () => {
-      const r = await ask<{ name: string; version?: string; made?: boolean; same?: boolean; error?: string }[]>('syncpackages', { name: file, screens }), bad = r.find(x => x.error), sent = r.filter(x => !x.error && !x.same)
-      toast(bad ? `${bad.name}: ${bad.error}` : !sent.length ? 'Nothing has changed since the last sync' : sent.map(x => x.made ? `Created the package ${x.name}` : `Updated ${x.name} to version ${x.version}`).join('. '), !!bad)
-    })
-  })
-  // MARK: an open Studio
-  let studios: Open[] = [], studio = '', look: Look | null = null
-  const here = () => studios.find(s => s.id === studio)
-  const check = () => live.isConnected ? run('Checking Studio…', async () => { look = null; await find(); if (here() && !here()!.playing) look = await ask<Look>('studiolook', { name: file, studio }); $('toast').hidden = true; paint() }) : undefined
-  const find = async () => { studios = (await ask<{ studios: Open[] }>('studios', {})).studios; if (!here()) studio = (studios.find(s => s.name === localStorage.getItem(seen)) ?? studios[0])?.id ?? '' }
   const send = () => attempt(async () => {
     await settled(); const images = await ready(app.doc, true); if (!images) return
     const name = here()!.name; let trouble = null as (Trouble & { changes: Change[]; unknown: string[] }) | null
     const go = (anyway: boolean) => run('Sending to Studio…', async () => {
       const r = await ask<LiveAnswer>('studiosend', { name: file, anyway, studio, without: images === 'without' }); if ('trouble' in r) { $('toast').hidden = true; trouble = r.trouble; return }
-      trouble = null; tick('studio'); localStorage.setItem(seen, name); const { done } = r; toast(said(done, name, false).replace('Saved in', 'Sent to'), done.left.length > 0)
+      trouble = null; tick('studio'); localStorage.setItem(seen, name); const { done } = r; toast(`${said(done, name, false).replace('Saved in', 'Sent to')}${r.views ? `. The script that showed them with ${r.views} is gone` : ''}`, done.left.length > 0)
       // Not read again: that would put a step of its own before this one in Studio's undo.
-      look = { studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }; paint()
-    })
+      look = { ...(look?.views && !r.views ? { views: look.views } : {}), studio: here()!, screens: app.doc.screens.map(s => ({ screen: s.id!, name: s.name ?? 'ScreenGui', there: true, unknown: false })), same: true, changes: [] }
+    }, false)
     await go(false); if (trouble && await question(trouble.changes.length ? 'Replace the changes made in Studio?' : 'Send anyway?', over(trouble), trouble.changes.length ? 'Replace them' : 'Send anyway', true)) await go(true)
   })
   const bring = (keys: string[]) => run('Bringing in changes…', async () => {
-    await settled(); const r = await ask<{ brought: Change[]; left: Change[] }>('studiobring', { name: file, keys, studio }); look = await ask<Look>('studiolook', { name: file, studio }); paint(); toast(`Brought in ${some(r.brought.length, 'change')}. Undo takes ${r.brought.length === 1 ? 'it' : 'them'} back.`)
+    await settled(); const r = await ask<{ brought: Change[]; left: Change[] }>('studiobring', { name: file, keys, studio }); toast(`Brought in ${some(r.brought.length, 'change')}. Undo takes ${r.brought.length === 1 ? 'it' : 'them'} back.`)
   })
-  const paint = () => {
-    const at = here(), pick = el('select', { ariaLabel: 'Open place', onchange: () => { studio = pick.value; void check() } }, ...studios.map(s => new Option(s.name, s.id))); pick.value = studio
-    const act = (text: string, icon: string, go: () => void, primary = false, off = false) => { const b = button(text, icon, go); if (primary) b.className = 'primary'; b.disabled = off; b.dataset.off = off ? 'yes' : ''; return b }
-    const c = look?.changes ?? [], can = c.filter(x => !x.no), boxes = new Map<string, HTMLInputElement>(), take = act('', '', () => void bring([...boxes].filter(([, b]) => b.checked).map(([k]) => k)))
-    const count = () => { const n = [...boxes.values()].filter(b => b.checked).length; take.textContent = `Bring in ${some(n, 'change')}`; take.disabled = !n; take.dataset.off = n ? '' : 'yes' }
+  const write = (on: string[], starter: boolean, replace: boolean) => attempt(async () => {
+    await settled(); const images = await ready(slim(app.doc, app.doc.screens.filter(s => on.includes(s.id!))), true); if (!images) return; let cost = null as { name: string; why: string[] }[] | null
+    const go = (anyway: boolean) => run('Sending…', async () => {
+      const r = await ask<{ written: string[]; where: string; added?: string; starter?: string; replaced?: string[] } | { ask: { name: string; why: string[] }[] }>('sendviews', { name: file, anyway, without: images === 'without', starter, replace, studio })
+      if ('ask' in r) { $('toast').hidden = true; cost = r.ask; return }
+      cost = null; if (to === 'studio' && here()) localStorage.setItem(seen, here()!.name)
+      toast([r.written.length ? `Sent ${some(r.written.filter(f => f !== 'Runtime.luau').length, 'screen')}` : '', r.added ? `Added ${r.added}` : '', r.replaced ? `Took ${some(r.replaced.length, 'screen')} out of StarterGui` : '', r.starter ? 'Press Play to see them' : ''].filter(Boolean).join('. ') || 'Nothing has changed since the last time')
+    })
+    await go(false); if (cost && await question('Send anyway?', costs(cost), 'Send anyway', true)) await go(true)
+  })
+
+  // MARK: what is shown
+  const note = (textContent: string, kind = '') => el('p', { className: `note ${kind}`.trim(), textContent }), act = (text: string, go: () => void, kind = 'primary', off = false) => el('button', { type: 'button', className: `go ${kind}`.trim(), textContent: text, disabled: off, onclick: go })
+  const shown = (): { rows: Node[]; go: HTMLButtonElement[] } => {
+    if (to === 'studio') {
+      if (!studios.length) return { rows: [note(lack || 'No place is open in Studio. Open one, and turn the connection on there: Assistant, then … > Manage MCP Servers > Enable Studio as MCP server.')], go: [] }
+      if (here()?.playing) return { rows: [note('It is playing. Stop the playtest first.')], go: [] }
+    }
+    return v ? coded(v) : to === 'studio' ? instances() : onRoblox()
+  }
+  const instances = () => {
+    if (!look) return { rows: [], go: [] }
+    const c = look.changes, can = c.filter(x => !x.no), boxes = new Map<string, HTMLInputElement>(), take = act('', () => void bring([...boxes].filter(([, b]) => b.checked).map(([k]) => k)))
+    const count = () => { const n = [...boxes.values()].filter(b => b.checked).length; take.textContent = `Bring in ${some(n, 'change')}`; take.disabled = !n }
     const row = (x: Change) => {
       const box = el('input', { type: 'checkbox', checked: !x.no && x.here === undefined, disabled: !!x.no, onchange: count }); if (!x.no) boxes.set(x.key, box)
       return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.who }), ` ${x.what}`), ...(x.from !== undefined || x.to !== undefined ? [el('small', {}, chip(x.from), ' → ', chip(x.to))] : []), ...(x.here !== undefined ? [el('small', { className: 'bad' }, 'Also changed here, to ', chip(x.here), '. Bringing it in replaces that.')] : []), ...(x.no ? [el('small', { textContent: x.no })] : []))
     }
-    const there = look?.screens.filter(s => s.there).length ?? 0, lost = look?.screens.filter(s => s.unknown).map(s => s.name) ?? []
-    const state = !look ? '' : c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send. Nothing was changed in Studio.' : 'Not sent yet.'
-    live.replaceChildren(el('h3', { textContent: 'Open Studio place' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place that is open in Studio on this computer, and brings back what you change there. No plugin needed. The place is not saved, and one undo in Studio takes a send back.' }),
-      ...(!studios.length ? [el('p', { className: 'note', textContent: 'No place is open in Studio. If one is, turn the connection on in Studio: Assistant, then … > Manage MCP Servers > Enable Studio as MCP server.' })] : [studios.length > 1 ? el('label', { className: 'stack' }, 'Place', pick) : el('p', { className: 'note', textContent: `“${at!.name}”` })]),
-      ...(at?.playing ? [el('p', { className: 'note', textContent: 'It is playing. Stop the playtest first.' })] : []), ...(state ? [el('p', { className: look!.same ? 'note good' : 'note', textContent: state })] : []),
-      ...(c.length ? [el('div', { className: 'changes' }, ...c.map(row))] : []),
-      el('div', { className: 'bar' }, ...(can.length ? [take] : []), act('Send to Studio', '', () => void send(), !can.length, !at || at.playing), act('Check again', 'sync', () => void check())))
-    if (can.length) take.className = 'primary'; count()
+    const there = look.screens.some(s => s.there), lost = look.screens.filter(s => s.unknown).map(s => s.name); const rows = c.map(row); count()
+    return { rows: [note(c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send.' : `${some(look.screens.length, 'screen')} to send.`, look.same ? 'good' : ''), ...(look.views ? [note(look.views.goes ? `They take the place of the ones that ${look.views.way} shows: the script Screens goes. Your code can still use the views.` : `The script Screens shows these with ${look.views.way} too. Delete it there, or they show twice.`, look.views.goes ? '' : 'bad')] : []), ...(c.length ? [el('div', { className: 'changes' }, ...rows)] : [])], go: can.length ? [act('Send', () => void send(), ''), take] : [act(look.same ? 'Send again' : 'Send', () => void send(), look.same ? '' : 'primary')] }
   }
-
-  // MARK: views for React or Vide
-  const views = (v: Views) => {
-    const set = (to: Partial<Target>) => run('Looking there…', async () => { await ask('views', { name: file, to, studio }); $('toast').hidden = true })
-    const choose = <T extends string>(all: readonly (readonly [T, string])[], now: T, go: (x: T) => void) => el('div', { className: 'segments words' }, ...all.map(([x, name]) => el('button', { type: 'button', className: 'plain', textContent: name, ariaPressed: String(x === now), onclick: () => { if (x !== now) go(x) } })))
-    const folder = el('input', { value: v.folder, placeholder: '~/Games/MyGame/src/shared/Views', autocomplete: 'off', spellcheck: false, ariaLabel: 'Folder', onchange: () => void set({ folder: folder.value }) }), lib = el('input', { value: v.package, autocomplete: 'off', spellcheck: false, ariaLabel: `Where ${v.way} is`, onchange: () => void set({ package: lib.value }) })
-    const on = v.views.filter(x => x.on), due = on.filter(x => x.state !== 'same'), bad = on.some(x => x.trouble.length), script = el('input', { type: 'checkbox', checked: !!v.starter?.make, onchange: () => name() }), swap = el('input', { type: 'checkbox', checked: !!v.replace?.make, onchange: () => name() }), go = el('button', { type: 'button', className: 'primary', onclick: () => void write(on.map(x => x.screen), scripted(), swap.checked) }), scripted = () => script.checked && !script.disabled
-    const name = () => { script.disabled = !!v.starter && !v.starter.alone && !swap.checked; const more = on.length && (v.adds || v.starter && scripted() || v.replace && swap.checked || v.runtime !== 'same'); go.textContent = due.length ? `Write ${some(due.length, 'view')}` : !on.length ? 'Write' : v.adds ? `Add ${v.way}` : v.starter && scripted() ? 'Make the script' : v.replace && swap.checked ? 'Replace them' : more ? 'Write the runtime' : 'Up to date'; go.disabled = !!v.problem || bad || !due.length && !more; go.dataset.off = go.disabled ? 'yes' : '' }; name()
-    const row = (x: Written) => {
-      const box = el('input', { type: 'checkbox', checked: x.on, onchange: () => void set({ skip: v.views.filter(y => y === x ? !box.checked : !y.on).map(y => y.screen) }) })
-      return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.name }), ` ${!x.on ? 'is not written' : x.state === 'new' ? 'is new' : x.state === 'same' ? 'is up to date' : 'has changes'}`), ...(x.on && x.fresh.length ? [el('small', { textContent: `New: ${x.fresh.join(', ')}. ${x.fresh.length > 1 ? 'They' : 'It'} can be left out.` })] : []), ...(x.on ? [...x.trouble, ...x.ask].map(t => el('small', { className: 'bad', textContent: `${t}.` })) : []))
-    }
-    const open = !v.problem && v.views.length, more = [...(v.adds ? [el('label', { className: 'change' }, el('input', { type: 'checkbox', checked: true, disabled: true }), el('span', {}, el('b', { textContent: v.adds }), ' is added'), el('small', { textContent: `The game does not have it yet. It is downloaded from Wally${v.also ? `, and ${v.also} ${v.also.includes(' and ') ? 'get' : 'gets'} a line for it` : ''}.` }))] : []), ...(v.starter ? [el('label', { className: 'change' }, script, el('span', {}, el('b', { textContent: 'Screens' }), ' is a script that shows them'), el('small', { textContent: `${v.starter.at}. It is made once and is yours to change.` }))] : []), ...(v.replace ? [el('label', { className: 'change' }, swap, el('span', {}, 'Take the same screens ', el('b', { textContent: 'out of StarterGui' })), el('small', { textContent: `${v.replace.names.join(', ')}. ${v.replace.make ? 'Send to Studio put them there, and the views take their place. What was changed in them in Studio goes too.' : 'A script in this game may use them, so look at that first.'} Without this they stay, and the script leaves them out.` }))] : [])]
-    code.replaceChildren(el('h3', { textContent: 'React or Vide' }), el('p', { className: 'note', textContent: 'For a game whose UI is written in React or Vide. Writes each screen as a view that your code can use. Your own code is not touched.' }), choose([['React', 'React'], ['Vide', 'Vide']], v.way, way => void set({ way })), choose([['studio', 'Open Studio place'], ['folder', 'Folder, for Rojo']], v.to, to => void set({ to })),
-      ...(v.to === 'folder' ? [el('label', { className: 'stack' }, 'Folder', folder)] : v.studio ? [el('p', { className: 'note', textContent: `“${v.studio}”, in ${v.base ?? 'ReplicatedStorage.Views'}` })] : []), ...(v.problem && (v.to === 'studio' || v.folder) ? [el('p', { className: 'note bad', textContent: `${v.problem}.` })] : []),
-      ...(open ? [el('div', { className: 'changes' }, ...v.views.map(row), ...more)] : []), ...v.notes.map(n => el('small', { textContent: `${n}.` })), ...(v.left.length ? [el('small', { textContent: `No longer in this file, but still there: ${v.left.join(', ')}.` })] : []),
-      ...(v.to === 'studio' || v.folder ? [el('details', {}, el('summary', { textContent: `Where ${v.way} is` }), lib), el('div', { className: 'bar' }, go)] : []))
-  }
-  const write = (on: string[], starter: boolean, replace: boolean) => attempt(async () => {
-    await settled(); const images = await ready(slim(app.doc, app.doc.screens.filter(s => on.includes(s.id!))), true); if (!images) return; let cost = null as { name: string; why: string[] }[] | null
-    const go = (anyway: boolean) => run('Writing the views…', async () => {
-      const r = await ask<{ written: string[]; where: string; added?: string; starter?: string; replaced?: string[] } | { ask: { name: string; why: string[] }[] }>('sendviews', { name: file, anyway, without: images === 'without', starter, replace, studio })
-      if ('ask' in r) { $('toast').hidden = true; cost = r.ask } else toast([r.written.length ? `Wrote ${some(r.written.filter(f => f !== 'Runtime.luau').length, 'view')}` : '', r.added ? `Added ${r.added}` : '', r.replaced ? `Took ${some(r.replaced.length, 'screen')} out of StarterGui` : '', r.starter ? 'Made the script Screens. Press Play to see it' : ''].filter(Boolean).join('. ') || 'Nothing has changed since the last time')
-    })
-    await go(false); if (cost && await question('Write anyway?', costs(cost), 'Write anyway', true)) await go(true)
-  })
-
-  const show = (s: State, k: any) => {
-    const which = el('input', { value: s.place?.place ?? '', placeholder: 'Place ID or its address', autocomplete: 'off', ariaLabel: 'Place ID' }), p = s.place
+  const onRoblox = () => {
+    const { s, k } = cloud!, p = s.place, which = el('input', { value: p?.place ?? '', placeholder: 'Place ID or its address', autocomplete: 'off', ariaLabel: 'Place ID' })
     which.onchange = () => run('Looking for the place…', async () => { await ask('syncto', { name: file, place: which.value }); $('toast').hidden = true })
-    const need = !k.name ? k.note : k.places ? '' : `“${k.name}” may not change places. In the Creator Dashboard, give the key the luau-execution-sessions API system with Write, for this experience.`
-    const act = (text: string, go: () => void, primary = false, off = false) => { const b = button(text, '', go); if (primary) b.className = 'primary'; b.disabled = off; b.dataset.off = off ? 'yes' : ''; return b }
-    const sent = s.packages.filter(x => x.id), changed = s.packages.filter(x => !x.same)
-    body.replaceChildren(
-      el('section', {}, el('h3', { textContent: 'Place on Roblox' }), el('p', { className: 'note', textContent: 'Puts the screens in StarterGui of a place on Roblox. Studio is not needed. Scripts, attributes and tags you add to them in Studio are kept.' }), ...(s.project === null ? [] : [el('p', { className: 'note', textContent: `All files in ${s.project} go to this place.` })]),
-        el('label', { className: 'stack' }, 'Place ID', which),
-        ...(p ? [el('p', { className: p.same ? 'note good' : 'note', textContent: `“${p.name}”. ${!p.at ? 'Not synced yet.' : p.same ? `Up to date, ${p.published ? 'published' : 'saved'} ${ago(p.at)}.` : `Changed since the last sync, ${ago(p.at)}.`}` })] : []),
-        ...(need ? [el('p', { className: 'note', textContent: need }), button('Settings…', 'settings', () => { d.close(); void settings() })] : p ? [el('div', { className: 'bar' }, act('Save to place', () => void place(false, p.name), true), act('Publish…', () => void place(true, p.name))), el('small', { textContent: 'Saving is not live: players see it once the place is published. Close the place in Studio first, since an open Team Create session blocks the save.' })] : [])),
-      el('section', {}, el('h3', { textContent: 'Packages' }), el('p', { className: 'note', textContent: 'Makes each screen a package, to use in several places or with your team. Insert it once in Studio, from Toolbox › Inventory › My Packages. With AutoUpdate on, copies that were not changed update when a place is opened in Studio.' }),
-        ...s.packages.map(x => el('div', { className: 'code' }, el('span', {}, el('b', { textContent: x.name }), el('br'), el('small', { textContent: x.id ? `${x.id}${x.version ? ` · version ${x.version}` : ''} · ${x.same ? `up to date, ${ago(x.at!)}` : 'changed since the last sync'}` : 'Not on Roblox' })), ...(x.id ? [button('Copy ID', 'content_copy', () => attempt(async () => { await navigator.clipboard.writeText(x.id!); toast('Copied') }))] : []))),
-        k.ready ? el('div', { className: 'bar' }, act(!changed.length ? 'Up to date' : sent.length ? changed.length > 1 ? `Update ${changed.length} packages` : 'Update package' : changed.length > 1 ? `Create ${changed.length} packages` : 'Create package', () => void packages(), false, !changed.length)) : el('p', { className: 'note', textContent: k.note })))
+    const need = !k.name ? k.note.replace('paste it here', 'paste it in Settings') : k.places ? '' : `“${k.name}” may not change places. In the Creator Dashboard, give the key the luau-execution-sessions API system with Write, for this experience.`
+    return { rows: [el('label', { className: 'pair' }, el('span', { textContent: 'Place ID' }), which), ...(p ? [note(`“${p.name}”. ${!p.at ? 'Not synced yet.' : p.same ? `Up to date, ${p.published ? 'published' : 'saved'} ${ago(p.at)}.` : `Changed since the last sync, ${ago(p.at)}.`}`, p.same ? 'good' : '')] : []),
+      ...(need ? [note(need), button('Settings…', 'settings', () => { d.close(); void settings() })] : p ? [el('small', { textContent: 'Players see it once the place is published. Close the place in Studio first, since an open Team Create session blocks the save.' })] : [])], go: need || !p ? [] : [act('Publish…', () => void place(true, p.name), ''), act('Save to place', () => void place(false, p.name))] }
   }
-  const load = async (first = false) => {
-    await Promise.all([Promise.all([ask<State>(`sync?name=${encodeURIComponent(file)}`), ask('settings')]).then(([s, k]) => show(s, k.roblox)),
-      // Once it is known which places are open.
-      first ? undefined : ask<Views>('views', { name: file, studio }).then(views)])
+  const coded = (v: Views) => {
+    const set = (to: Partial<Target>) => void check(to), text = (value: string, label: string, placeholder: string, f: (s: string) => void) => { const i = el('input', { value, placeholder, autocomplete: 'off' as const, spellcheck: false, ariaLabel: label, onchange: () => f(i.value) }); return i }
+    const where = v.to === 'folder' ? [el('label', { className: 'pair' }, el('span', { textContent: 'Folder' }), text(v.folder, 'Folder', '~/Games/MyGame/src/shared/Views', folder => set({ folder })))] : []
+    if (v.to === 'folder' && !v.folder) return { rows: [...where, note('A folder of your Rojo project. Each screen becomes a file in it.')], go: [] }
+    const on = v.views.filter(x => x.on), due = on.filter(x => x.state !== 'same'), bad = on.flatMap(x => x.trouble.map(t => `${x.name}: ${t}.`)), script = el('input', { type: 'checkbox', checked: !!v.starter?.make, onchange: () => tell() }), swap = el('input', { type: 'checkbox', checked: !!v.replace?.make, onchange: () => tell() })
+    const scripted = () => !!v.starter && script.checked && !script.disabled, swapped = () => !!v.replace && swap.checked, sum = note(''), go = act('Send', () => void write(on.map(x => x.screen), scripted(), swapped()))
+    /** What pressing the button does, in a line or two. */
+    const tell = () => {
+      script.disabled = !!v.starter && !v.starter.alone && !swap.checked; const adds = [...(v.adds ? [v.adds] : []), ...(scripted() ? [v.starter!.again ? '' : 'a script that shows them when you press Play'] : [])].filter(Boolean), more = on.length > 0 && (adds.length > 0 || scripted() || swapped() || v.runtime !== 'same'), idle = !due.length && !more
+      sum.textContent = [!on.length ? 'No screen is chosen. Choose some under Options.' : due.length ? `${some(due.length, 'screen')} to send.` : idle ? 'Up to date.' : 'The screens are up to date.', adds.length ? `Adds ${and(adds)}.` : '', scripted() && v.starter!.again ? `Makes the script Screens anew, to show them with ${v.way}.` : '', swapped() ? `Takes the place of ${v.replace!.names.length > 1 ? `the ${v.replace!.names.length} screens` : v.replace!.names[0]} in StarterGui.` : ''].filter(Boolean).join(' ')
+      sum.classList.toggle('good', on.length > 0 && idle); go.textContent = idle && on.length ? 'Up to date' : 'Send'; go.disabled = !!v.problem || bad.length > 0 || idle
+    }; tell()
+    const row = (x: Written) => { const box = el('input', { type: 'checkbox', checked: x.on, onchange: () => set({ skip: v.views.filter(y => y === x ? !box.checked : !y.on).map(y => y.screen) }) }); return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.name }), ` ${!x.on ? 'is not sent' : x.state === 'new' ? 'is new' : x.state === 'same' ? 'is up to date' : 'has changes'}`), ...(x.on && x.fresh.length ? [el('small', { textContent: `New: ${x.fresh.join(', ')}. ${x.fresh.length > 1 ? 'They' : 'It'} can be left out.` })] : [])) }
+    const less = v.problem ? [] : [el('div', { className: 'changes' }, ...v.views.map(row), ...(v.starter ? [el('label', { className: 'change' }, script, el('span', {}, 'Make a script that shows them'), el('small', { textContent: `${v.starter.at}. It is yours to change: after that, it is left as it is.` }))] : []), ...(v.replace ? [el('label', { className: 'change' }, swap, el('span', {}, 'Take the place of the screens in StarterGui'), el('small', { textContent: `${v.replace.names.join(', ')}. ${v.replace.make ? 'What was changed in them in Studio goes too.' : 'Something in this game may use them, so look at that first.'} Without this they stay, and the script leaves them out.` }))] : [])),
+      ...v.aside.map(n => el('small', { textContent: `${n}.` })), ...(v.adds ? [el('small', { textContent: `${v.adds} is downloaded from Wally${v.also ? `, and ${v.also} ${v.also.includes(' and ') ? 'get' : 'gets'} a line for it` : ''}.` })] : []), ...(v.left.length ? [el('small', { textContent: `No longer in this file, but still there: ${v.left.join(', ')}.` })] : [])]
+    const extra = el('details', { open, ontoggle: () => { open = extra.open } }, el('summary', { textContent: 'Options' }), el('div', {}, ...less, el('label', { className: 'pair' }, el('span', { textContent: `${v.way} is at` }), text(v.package, `Where ${v.way} is`, '', lib => set({ package: lib })))))
+    return { rows: [...where, ...(v.problem ? [note(`${v.problem}.`, 'bad')] : [sum, ...bad.map(t => note(t, 'bad')), ...v.notes.map(n => note(`${n}.`))]), extra], go: [go] }
   }
-  d.append(el('h2', { textContent: `Sync “${file}”` }), live, code, body, el('menu', {}, button('Done', '', () => d.close())))
-  d.onclose = () => shut(d); body.append(el('p', { textContent: 'Checking…' })); document.body.append(d); d.showModal(); await attempt(async () => { await settled(); await load(true) }); code.append(el('h3', { textContent: 'React or Vide' })); live.append(el('h3', { textContent: 'Open Studio place' }), el('p', { className: 'note', textContent: 'Looking for Studio…' })); await check(); if (!look && live.isConnected && !live.querySelector('.bar')) paint()
+  const paint = (known = true) => {
+    const kind = el('select', { ariaLabel: 'Send as', onchange: () => pick(() => { as = kind.value as As }) }, ...AS.map(([a, name]) => new Option(name, a))), group = (label: string, all: [string, string][]) => { const g = el('optgroup', { label }); g.append(...all.map(([x, name]) => new Option(name, x))); return g }; kind.value = as
+    const p = cloud?.s.place, goal = el('select', { ariaLabel: 'To', onchange: () => pick(() => { const [t, ...id] = goal.value.split(' '); to = t as To; if (t === 'studio') studio = id.join(' ') }) }, group('Open in Studio', studios.length ? studios.map(s => [`studio ${s.id}`, s.name.replace(/ \(placeId: \d+\)$/, '')]) : [['studio ', 'No place is open']]), as === 'Instances' ? group('On Roblox', [['place', p ? `${p.name}, on Roblox` : 'A place, by its ID']]) : group('Files', [['folder', 'A folder, for Rojo']])); goal.value = to === 'studio' ? `studio ${studio}` : to
+    const again = button('', 'sync', () => void check()); again.title = again.ariaLabel = 'Check again'
+    const { rows, go } = known ? shown() : { rows: [], go: [] }; form.replaceChildren(el('label', { className: 'pair' }, el('span', { textContent: 'Send as' }), kind), el('small', { className: 'under', textContent: SAY[as] }), el('div', { className: 'pair' }, el('span', { textContent: 'To' }), goal, again), ...rows)
+    acts.replaceChildren(button('Close', '', () => d.close()), ...go)
+  }
+  d.append(el('h2', { textContent: `Sync “${leafOf(file)}”` }), form, acts); d.onclose = () => shut(d)
+  paint(false); document.body.append(d); d.showModal(); await settled(); await check()
 }

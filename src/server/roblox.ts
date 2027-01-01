@@ -1,4 +1,4 @@
-// Roblox's Open Cloud: whose key it is, images and packages with it, and a script that saves into a place.
+// Roblox's Open Cloud: whose key it is, images with it, and a script that saves into a place.
 
 import type { Owner, Uploaded } from '../core/images.ts'
 import type { Settings } from './settings.ts'
@@ -61,16 +61,6 @@ async function finish(key: string, op: any): Promise<any> {
 }
 /** What moderation has decided since. */
 export async function moderation(s: Settings, id: string): Promise<string | undefined> { return (await ask(s.robloxKey, 'GET', `/assets/v1/assets/${id}`)).moderationResult?.moderationState }
-
-/** A screen as a package: a new one, or a new version of the one with this id. */
-export async function pack(s: Settings, name: string, file: string, asset?: string): Promise<{ owner: Owner; id: string; version: string }> {
-  const info = await keyInfo(s); if (!info.ready) throw new Error(info.note)
-  const key = s.robloxKey, [kind, id] = info.owner!.split(':') as ['user' | 'group', string], form = new FormData()
-  form.set('request', JSON.stringify({ assetType: 'Model', ...(asset ? { assetId: asset } : { displayName: name.slice(0, 50), description: 'UI screen', creationContext: { creator: { [`${kind}Id`]: id } } }) }))
-  form.set('fileContent', new Blob([file], { type: 'model/x-rbxm' }), 'screen.rbxmx')
-  const r = await finish(key, await ask(key, asset ? 'PATCH' : 'POST', `/assets/v1/assets${asset ? `/${asset}` : ''}`, form))
-  return { owner: info.owner!, id: String(r.assetId), version: String(r.revisionId ?? '') }
-}
 
 export interface Place { place: string; universe: string; name: string }
 /** The place behind an id or an address from the Creator Dashboard or roblox.com. Only the id is sent. */

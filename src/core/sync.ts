@@ -9,7 +9,7 @@ import { CLASSES } from './model.ts'
 import { compile, type Piece } from './sheet.ts'
 import { READ, type Dump } from './studio.ts'
 
-export interface Ask { doc: Doc; /** The file's own mark. */ key: string; /** This sync's number, and the last one's. */ rev: number; last: number; publish: boolean; /** Go on in spite of what it warned about. */ anyway: boolean; /** The name of what is sent now, to know later what was changed since. */ sent: string; /** In a Studio that has the place open: nothing is saved, and it is one undo step there. By screen, which instance there is which element now. */ live?: Record<string, Record<string, string[]>> }
+export interface Ask { /** Live: take out the script that shows the same screens as views. */ alone?: boolean; doc: Doc; /** The file's own mark. */ key: string; /** This sync's number, and the last one's. */ rev: number; last: number; publish: boolean; /** Go on in spite of what it warned about. */ anyway: boolean; /** The name of what is sent now, to know later what was changed since. */ sent: string; /** In a Studio that has the place open: nothing is saved, and it is one undo step there. By screen, which instance there is which element now. */ live?: Record<string, Record<string, string[]>> }
 export interface Trouble { /** The place Roblox opened is older than the last sync. */ stale: boolean; /** Screens with the same name that did not come from this file. */ replace: string[]; /** Added in Studio to an element that is gone. */ lost: string[]; /** The place has its own RbxCharacterSounds, or may have: Roblox puts its default in it before a script can look. */ sounds?: 'own' | 'unsure' }
 export type Done = { ok: true; added: string[]; updated: string[]; /** Things from Studio that were carried over. */ kept: number; /** From this file, but not in it any more. */ left: string[]; version: number; /** Live: what is set in each screen, as sent. */ trees?: Record<string, Dump> } | ({ ok: false } & Trouble)
 
@@ -32,7 +32,7 @@ local KNOWN={${[...Object.keys(CLASSES), 'StyleSheet', 'StyleRule', 'StyleLink',
 local MADE={
 ${made.join(',\n')}
 }
-${a.live ? LIVE : BODY}`
+${a.live ? LIVE.replace('Selection:Set(picked)\n', s => s + (a.alone ? ALONE : '')) : BODY}`
 }
 
 /**
@@ -201,6 +201,12 @@ out.version=game.PlaceVersion
 return out
 `
 /** The same in an open Studio, up to where the place would be saved. */
+const ALONE = `do
+	local s=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
+	s=s and s:FindFirstChild("Screens")
+	if s then s.Parent=nil end
+end
+`
 const LIVE = `${READ}${BODY.replace(SOUNDS, '').replace(/\$\{TIDY\}|game:GetService\("AssetService"\)[\s\S]*$/g, '').replace(TIDY, '')
   .replace('for _,j in jobs do\n\tj.ui:SetAttribute(MARK', `local Selection=game:GetService("Selection")
 local picked=Selection:Get()

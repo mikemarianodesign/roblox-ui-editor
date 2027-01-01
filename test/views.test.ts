@@ -113,6 +113,9 @@ test('an open place gets the framework, the views and the script, but no screen 
   there = { ...there, guis: [{ name: 'ShopGui', ours: true, used: true }] }; assert.equal((await h.look('Game')).replace?.make, false)
   there = { views: {}, has: {}, guis: [{ name: 'ShopGui', ours: false, used: false }] }; l = await h.look('Game'); assert.equal(l.adds, 'React 17.2.1'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /also in StarterGui/)
   there = { views: {}, has: { Vide: true }, guis: [], starter: 'ReactRoblox.createRoot() ShopView' }; h.choose('Game', { way: 'Vide' }); assert.match((await h.look('Game')).notes.join(), /shows them with React/); there = { ...there, starter: 'vide.mount' }; assert.match((await h.look('Game')).notes.join(), /does not show ShopView/)
+  // Its own script, as it was made, makes way for another.
+  const own = signed(starter('React', [{ name: 'ShopView', gui: 'ShopGui', start: 'on' }], 'ReplicatedStorage.Views', 'ReplicatedStorage.Packages.React')); there = { ...there, starter: own }; l = await h.look('Game'); assert.deepEqual([l.starter, l.notes], [{ at: 'StarterPlayerScripts.Screens', again: true, make: true, alone: true }, []])
+  sent = []; assert.ok('starter' in await h.send('Game')); assert.match(sent.join(''), /again[^a-z]+true/); there = { ...there, starter: `${own}-- mine` }; l = await h.look('Game'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /changed by hand/)
   open.push({ id: '2', name: 'B', playing: true }); assert.match((await h.look('Game')).problem!, /Say which/); assert.match((await h.look('Game', 'B')).problem!, /playing/); sent = []; await assert.rejects(h.send('Game'), /Say which/); assert.equal(sent.length, 0)
 })
 

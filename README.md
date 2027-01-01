@@ -231,7 +231,7 @@ Windows and cards can fade, scale, pop or slide in, one after another, and butto
 
 The first time, turn the connection on in Studio: Assistant, then **…** > **Manage MCP Servers** > **Enable Studio as MCP server**.
 
-Open your place in Studio, then press **Sync** > **Send to Studio**. The screens land in StarterGui. No plugin is needed, and one undo in Studio takes it back.
+Open your place in Studio, then press **Sync** > **Send**. The screens land in StarterGui. No plugin is needed, and one undo in Studio takes it back.
 
 Your own images, and those of the examples, have to be on Roblox first. With an [API key](#your-files-and-keys) the editor uploads them after asking. Without one, you can send everything else and leave them empty. In an example, delete `ExampleBackground` before you send it: it only stands in for your game.
 
@@ -239,7 +239,7 @@ Changed something in Studio? **Sync** lists it, and brings in what you check: pr
 
 Does your game use React or Vide? **Sync** writes each screen as a view, with types, into your open place or a Rojo project. If the game has no React or Vide yet, it is added for you. [How that works](docs/guide.md#react-and-vide)
 
-You can also save to a place without Studio, make packages, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
+You can also save to a place without Studio, or export a `.rbxmx`, a `.rbxlx` or Luau. The [guide](docs/guide.md#sync) has the details.
 
 ## Work as a team
 

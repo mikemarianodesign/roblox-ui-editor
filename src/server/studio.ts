@@ -27,10 +27,10 @@ export class Helper implements Studios {
     return { text: r.content.map(x => x.text ?? '').join(''), bad: !!r.isError }
   }
   async list(): Promise<Open[]> {
-    // It takes a moment to find them after it starts.
+    // It takes a moment to find them after it starts. Once it had that time, none means none.
     for (let i = 0; ; i++) {
       const { text } = await this.call('list_roblox_studios', {}); let all: any[] = []; try { all = (JSON.parse(text).studios ?? []).filter((s: any) => s.mode !== 'Unavailable') } catch { /* none yet */ }
-      if (all.length || i >= (this.seen ? 1 : 6)) { if (all.length) this.seen = Date.now(); return all.map(s => ({ id: String(s.id), name: String(s.name ?? s.file ?? 'Studio'), ...(s.placeId ? { place: String(s.placeId) } : {}), playing: !!s.mode && s.mode !== 'Edit' })) }
+      if (all.length || i >= (this.seen ? 1 : 6)) { this.seen = Date.now(); return all.map(s => ({ id: String(s.id), name: String(s.name ?? s.file ?? 'Studio'), ...(s.placeId ? { place: String(s.placeId) } : {}), playing: !!s.mode && s.mode !== 'Edit' })) }
       await wait(600)
     }
   }
