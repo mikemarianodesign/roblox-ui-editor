@@ -113,13 +113,13 @@ export class Sync {
   // MARK: an open Studio
 
   private kept(key: string) { return join(this.work.folder, 'Sent', key) }
-  /** What goes out is kept, to see later what was changed in Studio since. The last forty of a file are enough. */
+  /** What goes out is kept, to see later what was changed in Studio since. The last forty of a file are enough, and of its views. */
   private keep(key: string, was: Was, id = randomBytes(5).toString('hex')): string {
     const dir = this.kept(key), path = join(dir, `${id}.json`); mkdirSync(dir, { recursive: true }); writeFileSync(path + '.tmp', JSON.stringify(was)); renameSync(path + '.tmp', path)
-    const all = readdirSync(dir).filter(f => f.endsWith('.json')); if (all.length > 40) for (const f of all.map(f => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(40)) rmSync(join(dir, f.f))
+    const all = readdirSync(dir).filter(f => f.endsWith('.json') && f.startsWith('view-') === id.startsWith('view-')); if (all.length > 40) for (const f of all.map(f => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(40)) rmSync(join(dir, f.f))
     return id
   }
-  private was(key: string, id: string | undefined): Was | undefined { if (!id || !/^[0-9a-f]{10}$/.test(id)) return; try { return JSON.parse(readFileSync(join(this.kept(key), `${id}.json`), 'utf8')) } catch { return } }
+  private was(key: string, id: string | undefined): Was | undefined { if (!id || !/^([0-9a-f]{10}|view-[0-9a-f]{16})$/.test(id)) return; try { return JSON.parse(readFileSync(join(this.kept(key), `${id}.json`), 'utf8')) } catch { return } }
 
   /** After an undo or a redo in the file. */
   followed(name: string) {
@@ -163,20 +163,27 @@ export class Sync {
     const views = this.shows(c.read, doc); return { studio: s, screens, same, changes: c.found.map(shown), ...(views ? { views } : {}) }
   }
   /** Takes changes made in Studio into the file, as one undo step. Those that cannot be are named. */
-  bring(name: string, keys: string[] | 'all', studio?: string): Promise<{ brought: Change[]; left: Change[] }> {
-    return this.alone(name, async () => {
-      const s = await this.studio(studio), c = await this.compare(name, s), want = c.found.filter(f => !f.no && (keys === 'all' ? f.here === undefined : keys.includes(f.key)))
-      if (Array.isArray(keys)) { const gone = keys.filter(k => !c.found.some(f => f.key === k)); if (gone.length) throw new Error('Studio has changed since you looked. Check again.') }
-      const edits: Edit[] = [], done: Found[] = [], left = c.found.filter(f => !want.includes(f)); let doc = c.cur
-      for (const f of want) try { doc = apply(doc, f.edits); edits.push(...f.edits); done.push(f) } catch (e) { left.push({ ...f, no: (e as Error).message }) }
-      if (this.work.store.read(name).doc !== c.cur) throw new Error('The file changed meanwhile. Try again.')
-      const before = new Map([...c.were].map(([id, w]) => [id, JSON.stringify(w)])), after = edits.length ? this.work.store.edit(name, edits).doc : c.cur
-      for (const f of done) for (const t of f.take) t()
-      const ids = await this.work.ids()
-      for (const [id, w] of c.were) { for (const f of done) try { w.doc = apply(w.doc, resolvedEdits(f.edits, ids)) } catch { /* that part was not in what was sent */ } if (id !== 'last') this.keep(c.link.key, w, id) }
-      if (after !== c.cur) { this.took.push({ key: c.link.key, turn: this.work.store.turn(name), before: c.cur, after, on: true, sent: [...c.were].filter(([id]) => id !== 'last').map(([id, w]) => ({ id, was: before.get(id)!, now: JSON.stringify(w) })) }); if (this.took.length > 20) this.took.shift() }
-      return { brought: done.map(shown), left: left.map(shown) }
-    })
+  bring(name: string, keys: string[] | 'all', studio?: string): Promise<{ brought: Change[]; left: Change[] }> { return this.alone(name, async () => this.accept(name, keys, await this.compare(name, await this.studio(studio)), 'Studio has')) }
+  // MARK: views
+  // What was written is kept under the sum that the view itself has in it, so that it is found wherever the view went.
+
+  /** What this view was when it was written. */
+  wrote(name: string, sum: string): Was | undefined { const l = this.all[leafOf(name)]; return l && this.was(l.key, `view-${sum}`) }
+  write(name: string, sum: string, was: Was) { const had = this.wrote(name, sum); if (had && JSON.stringify(had) === JSON.stringify(was)) return; const l = this.link(name); this.keep(l.key, was, `view-${sum}`); this.save() }
+  /** Takes changes made in views into the file. `find` looks at them as they are now. */
+  bringViews(name: string, keys: string[] | 'all', find: () => Promise<{ cur: Doc; found: Found[]; were: Map<string, Was> }>): Promise<{ brought: Change[]; left: Change[] }> { return this.alone(name, async () => { const c = await find(); return this.accept(name, keys, { ...c, were: new Map([...c.were].map(([sum, w]) => [`view-${sum}`, w])), link: this.link(name) }, 'The code has') }) }
+  private async accept(name: string, keys: string[] | 'all', c: { cur: Doc; found: Found[]; were: Map<string, Was>; link: Link }, who: string): Promise<{ brought: Change[]; left: Change[] }> {
+    const want = c.found.filter(f => !f.no && (keys === 'all' ? f.here === undefined && !f.unsure : keys.includes(f.key)))
+    if (Array.isArray(keys)) { const gone = keys.filter(k => !c.found.some(f => f.key === k)); if (gone.length) throw new Error(`${who} changed since you looked. Check again.`) }
+    const edits: Edit[] = [], done: Found[] = [], left = c.found.filter(f => !want.includes(f)); let doc = c.cur
+    for (const f of want) try { doc = apply(doc, f.edits); edits.push(...f.edits); done.push(f) } catch (e) { left.push({ ...f, no: (e as Error).message }) }
+    if (this.work.store.read(name).doc !== c.cur) throw new Error('The file changed meanwhile. Try again.')
+    const before = new Map([...c.were].map(([id, w]) => [id, JSON.stringify(w)])), after = edits.length ? this.work.store.edit(name, edits).doc : c.cur
+    for (const f of done) for (const t of f.take) t()
+    const ids = await this.work.ids()
+    for (const [id, w] of c.were) { for (const f of done) try { w.doc = apply(w.doc, resolvedEdits(f.edits, ids)) } catch { /* that part was not in what was sent */ } if (id !== 'last') this.keep(c.link.key, w, id) }
+    if (after !== c.cur) { this.took.push({ key: c.link.key, turn: this.work.store.turn(name), before: c.cur, after, on: true, sent: [...c.were].filter(([id]) => id !== 'last').map(([id, w]) => ({ id, was: before.get(id)!, now: JSON.stringify(w) })) }); if (this.took.length > 20) this.took.shift() }
+    return { brought: done.map(shown), left: left.map(shown) }
   }
   /** Puts the screens in the place that is open in Studio. The place is not saved. `without` sends it with images left empty that Roblox does not have. */
   send(name: string, anyway: boolean, studio?: string, without = false): Promise<LiveAnswer> {
@@ -203,5 +210,5 @@ export class Sync {
 const whole = (d: Doc) => hash(d.screens.map(s => toLuau(slim(d, [s]), true)).join('\n'))
 /** An empty Luau table comes back as an object. */
 const list = (v: unknown): string[] => Array.isArray(v) ? v.map(String) : []
-const shown = ({ edits: _, take: __, order: ___, ...c }: Found | (Change & Partial<Found>)): Change => c as Change
+export const shown = ({ edits: _, take: __, order: ___, ...c }: Found | (Change & Partial<Found>)): Change => c as Change
 const resolvedEdits = (e: Edit[], id: (local: string) => string | undefined): Edit[] => JSON.parse(JSON.stringify(e).replace(/local:\/\/([a-z0-9]{12})/g, (all, x) => { const to = id(x); return to ? `rbxassetid://${to}` : all }))

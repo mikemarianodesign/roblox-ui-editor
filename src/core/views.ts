@@ -74,12 +74,14 @@ const inner = (n: Node): Node[] => [n, ...(n.children ?? []).flatMap(inner)]
 /** One list of the view, with the one item, and the one page, that all of them are made from. */
 interface Made { given: Given; home: string; item: Node; page?: Node; /** What its type and its functions are called. */ one: string; suffix: string }
 
+/** What the tab of an item opens. */
+export const pageOf = (item: Node, all: Map<string, Node>) => all.get(inner(item).find(x => x.interaction?.does === 'Tab')?.interaction?.target ?? '')
 /** The file with every screen written out, and in this one only the first item of each list. */
 function cut(doc: Doc, root: string, view: View): { doc: Doc; tree: Node; lists: Made[]; /** As they are in the design. */ nodes: Map<string, Node> } {
   const plain = (n: Node): Node => { const { component: _, over: __, ...rest } = n; return { ...rest, ...(n.children ? { children: n.children.map(plain) } : {}) } }
   const screens = doc.screens.map(s => plain(expand(doc, s))), i = doc.screens.findIndex(s => s.id === root), lists: Made[] = [], away = new Set<string>(), all = inner(screens[i]!), byId = new Map(all.map(n => [n.id!, n]))
   for (const g of view.given) if (g.kind === 'list' && g.items?.length) {
-    const items = g.items.map(id => byId.get(id)!), pages = items.map(n => byId.get(inner(n).find(x => x.interaction?.does === 'Tab')?.interaction?.target ?? '')), tabs = g.open !== undefined
+    const items = g.items.map(id => byId.get(id)!), pages = items.map(n => pageOf(n, byId)), tabs = g.open !== undefined
     items.slice(1).forEach(n => away.add(n.id!)); if (tabs) pages.slice(1).forEach(n => away.add(n!.id!))
     const key = g.fields![0]!.samples[0] as string, name = tabs ? pages[0]!.name ?? '' : '', tail = tabs && pages.every((p, i) => p!.name === `${g.fields![0]!.samples[i]}${name.slice(key.length)}`) ? name.slice(key.length) : 'Page'
     let one = /[^s]s$/i.test(g.name) && g.name.length > 3 ? g.name.slice(0, -1) : `${g.name}Item`; one = big(one); while (/^(Props|React|Fusion|Facet|Compose|Computed|Children|Host|Runtime|SAMPLES|STYLES|SPEC)$/.test(one) || one === view.name || lists.some(l => l.one === one)) one += 'Item'
@@ -328,13 +330,19 @@ ${given ? `	Compose.watch(function(use)
 end
 return ${name}
 `
+/** What the runtime puts in is not for the framework to make. */
+function bare(piece: Piece) { const sheet = piece.children.find(c => c.class === 'StyleSheet'), queries = piece.children.filter(c => c.query); piece.children = piece.children.filter(c => c.class !== 'StyleSheet' && c.class !== 'StyleLink' && !c.query && c.source === undefined); return { sheet, queries } }
+/** What the elements of a view are made from, in the same order, and what is the same in every item of a list as one of these. */
+export function layout(doc: Doc, root: string): { piece: Piece; sheet: Piece | undefined; same: Map<string, string[]> } {
+  const made = cut(doc, root, viewOf(doc, root)), piece = compile(made.doc)[doc.screens.findIndex(s => s.id === root)]!, { sheet } = bare(piece), same = new Map<string, string[]>(), beside = (all: Node[]) => { same.set(all[0]!.id!, all.map(n => n.id!)); all[0]!.children?.forEach((_, i) => beside(all.map(n => n.children![i]!))) }
+  for (const l of made.lists) { const items = l.given.items!.map(id => made.nodes.get(id)!); beside(items); if (l.page) beside(items.map(n => pageOf(n, made.nodes)!)) }
+  return { piece, sheet, same }
+}
 const HEAD = (from: string) => `${MARK}${from ? `, from ${from.replace(/[\r\n]/g, ' ')}` : ''}. Sending the design again writes this file again, so keep your own code in another one.\n`
 /** What is in the way of writing this screen as a view, and the view. */
 export function toView(doc: Doc, root: string, way: Way, o: { package?: string; from?: string } = {}): { name: string; code: string; trouble: string[]; start: Start } {
   const view = viewOf(doc, root), made = cut(doc, root, view), { lists } = made, at = doc.screens.findIndex(s => s.id === root), react = way === 'React'
-  const piece = compile(made.doc)[at]!, live = started(made.doc, made.tree), nodes = made.nodes, ways = paths(piece)
-  // What the runtime puts in is not for the framework to make.
-  const sheet = piece.children.find(c => c.class === 'StyleSheet'), queries = piece.children.filter(c => c.query); piece.children = piece.children.filter(c => c.class !== 'StyleSheet' && c.class !== 'StyleLink' && !c.query && c.source === undefined)
+  const piece = compile(made.doc)[at]!, live = started(made.doc, made.tree), nodes = made.nodes, ways = paths(piece), { sheet, queries } = bare(piece)
   // The way to what is in an item starts from that item.
   const go = (p: Piece, from: Path, above: Path) => { const l = lists.find(l => p.id !== undefined && (l.item.id === p.id || l.page?.id === p.id)); if (l) { above = ways.get(p.id!)!; from = [new Raw(l.item.id === p.id ? 'item' : 'page', l.given.name) as unknown as string] } if (p.id !== undefined && from.length) ways.set(p.id, [...from, ...ways.get(p.id)!.slice(above.length)]); p.children.forEach(c => go(c, from, above)) }
   go(piece, [], [])

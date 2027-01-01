@@ -79,7 +79,7 @@ Files are text, in a normal folder, so a team can share them with Git. Each pers
    *.tmp
    ```
 
-3. Keep `Images`, `Sync.json`, `Sent` and `project.json` in. With `Sync.json` and `Sent`, a teammate's editor knows what was last sent to Studio, and lists what was changed there since. Commit after the first *Send*, and after *Bring in*.
+3. Keep `Images`, `Sync.json`, `Sent` and `project.json` in. With `Sync.json` and `Sent`, a teammate's editor knows what was last sent to Studio, and lists what was changed there, or in the code of the views, since. Commit after the first *Send*, and after *Bring in*.
 4. Pull before you start, and commit and push when you are done.
 
 You can pull while the editor is open. It opens a changed file again and says so; undo starts over from there, so that it can't take back a teammate's work. A change of yours that was not saved yet is kept as a file ending in “(mine)”.
@@ -180,11 +180,20 @@ A view for Facet is made of native elements, so it looks as designed. It does no
 - **Where the framework is:** in `ReplicatedStorage.Packages`, as Wally puts it there, or `ReplicatedStorage.Facet`. If yours is elsewhere, type its path under **Options**.
 - **Which screens:** uncheck one to leave it out, such as the `ExampleBackground` of an example.
 
-The editor asks before it writes over a view that someone changed by hand, and before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays there, and the dialog names it.
+### What comes back from the code
+
+Small edits an engineer makes in a view come back into the design. **Sync** lists each one with its old and new value, the same way as changes made in Studio; check the ones you want and press *Bring in*. Agents use `studio_changes` with `views`. It works for all four, in a folder and in Studio, and the layout of the code doesn't matter, so a formatter can go over it.
+
+- **Comes back:** values, text, names, and elements that were added, deleted, moved or put in another order; styles, tokens, transitions and query sizes; the samples of a list. A change to the function that makes an item goes into every item.
+- **Stays out:** anything that is code, such as a value that is worked out, an `if` around an element, a loop, a hook or a comment. The list names it and says why. The next send writes the view without it, so move it to your own file first. The editor asks before it does.
+- **Your own files are never read**, only the views.
+- **On another computer:** what was sent is kept in `Sent`, so share that with your team. Without it, and if the design has changed since, the editor can't tell which side a difference comes from. It says so, and checks nothing for you.
+
+The editor also asks before a name goes that code may be using. A file it did not make is never written over. A view whose screen was renamed or deleted stays there, and the dialog names it.
 
 The folder is remembered on this computer only, for each project, so each person in a team chooses their own.
 
-Not there yet: components as views of their own, a list in a list, and bringing changes in a view back into the editor. Run in Studio on Dec 31 2026 with all four, in a playtest on a Mac. Not tried: hover and dragging a slider with a mouse, and a real phone.
+Not there yet: components as views of their own, and a list in a list. Run in Studio on Dec 31 2026 with all four, in a playtest on a Mac. Not tried: hover and dragging a slider with a mouse, and a real phone.
 
 ## Particles
 

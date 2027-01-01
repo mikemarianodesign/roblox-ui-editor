@@ -33,7 +33,7 @@ export class Projects {
   get(project: string | null): Space {
     const have = this.all.get(project); if (have) return have
     if (project !== null) this.store.known(project)
-    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project), this.uploads); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper); s.views = new Handoff(s.work, this.helper)
+    const s = { project } as Space; s.library = new Library(this.store.folderOf(project), () => this.changed(s.project), this.uploads); s.work = new Work(this.store, s.library, this.settings, project); s.sync = new Sync(s.work, this.helper); s.views = new Handoff(s.work, this.helper, s.sync)
     this.all.set(project, s); return s
   }
   /** Those whose list of images something else wrote. */

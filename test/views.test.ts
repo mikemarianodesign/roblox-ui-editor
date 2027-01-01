@@ -14,6 +14,7 @@ import { Library } from '../src/server/library.ts'
 import { Settings } from '../src/server/settings.ts'
 import { Store } from '../src/server/store.ts'
 import { Handoff, names, showsWith, signed } from '../src/server/views.ts'
+import { Sync } from '../src/server/sync.ts'
 import { Work } from '../src/server/work.ts'
 
 const shop = (): Doc => parse({ version: 1, screens: [{ class: 'ScreenGui', name: 'ShopGui', id: 's', children: [
@@ -132,4 +133,22 @@ test('Facet has a folder of its own, which wally.toml says nothing of', t => {
   let s = look(); assert.equal(s.has, 'missing'); assert.equal(s.also, 'default.project.json')
   writeFileSync(join(dir, 'default.project.json'), mapped(readFileSync(join(dir, 'default.project.json'), 'utf8'), 'Facet')!); mkdirSync(join(dir, 'Facet')); writeFileSync(join(dir, 'Facet', 'init.luau'), ''); s = look(); assert.equal(s.has, 'there'); assert.equal(s.also, undefined)
   const b = (s: string) => Buffer.from(s); assert.deepEqual(tree(new Map([['Facet/LICENSE', b('MIT')], ['Facet/init.luau', b('F')], ['Facet/vendor/compose/src/core/init.luau', b('C')]])).map(x => [x.n, x.s, x.k.map(k => k.n)]), [['Facet', 'F', ['LICENSE', 'vendor']]])
+})
+test('what is changed by hand in a view comes back into the file, and then a send costs nothing', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rbxui-back-')), at = join(dir, 'files'), store = new Store(at), work = new Work(store, new Library(at, () => {}), new Settings(join(dir, 'settings.json'))), none = { list: async () => [], run: async () => '{}' }, sync = new Sync(work, none), h = new Handoff(work, none, sync), out = join(dir, 'Views'), view = join(out, 'ShopView.luau')
+  t.after(() => { store.flush(); rmSync(dir, { recursive: true, force: true }) }); store.create('Game', shop()); const title = () => find(store.read('Game').doc, 'Title').props!.Text, edit = (a: string, b: string) => { const s = readFileSync(view, 'utf8'); assert.ok(s.includes(a)); writeFileSync(view, s.replace(a, b)) }
+  for (const way of WAYS) {
+    store.edit('Game', [{ op: 'set', id: 't', props: { Text: 'Shop' } }]); h.choose('Game', { way, to: 'folder', folder: out }); await h.send('Game', { anyway: true }); assert.deepEqual((await h.look('Game')).changes, [])
+    edit('"Shop"', '"Store"'); let l = await h.look('Game'); assert.deepEqual(l.changes.map(c => [c.what, c.from, c.to]), [['Text', 'Shop', 'Store']], way); assert.match(l.views[0]!.ask.join(), /this is lost: ShopGui › Title Text/); assert.ok('ask' in await h.send('Game')); assert.equal(title(), 'Shop')
+    await assert.rejects(h.bring('Game', ['nothing']), /changed since you looked/); const r = await h.bring('Game', 'all'); assert.deepEqual([r.brought.length, r.left.length, title()], [1, 0, 'Store'])
+    l = await h.look('Game'); assert.deepEqual([l.changes, l.views[0]!.ask], [[], []])
+    // Taken back here, it is a change there again.
+    store.undo('Game'); sync.followed('Game'); assert.equal((await h.look('Game')).changes.length, 1); store.redo('Game'); sync.followed('Game'); assert.equal((await h.look('Game')).changes.length, 0)
+    assert.ok('written' in await h.send('Game')); assert.match(readFileSync(view, 'utf8'), /"Store"/)
+  }
+  // Code has no place in the design: it is named, and asked about.
+  edit('"Store"', 'Words.title'); let l = await h.look('Game'); assert.ok(l.changes.length === 1 && l.changes[0]!.no); assert.equal((await h.bring('Game', 'all')).brought.length, 0); assert.ok('ask' in await h.send('Game')); edit('Words.title', '"Store"')
+  // On a computer that does not have what was sent: it is known as long as the design is still that, and else either side may have made it.
+  rmSync(join(at, 'Sent'), { recursive: true }); edit('"Store"', '"Mall"'); l = await h.look('Game'); assert.deepEqual([l.changes.length, l.unsure], [1, []]); store.edit('Game', [{ op: 'set', id: 'b', props: { Text: 'Get' } }]); l = await h.look('Game'); assert.deepEqual(l.unsure, ['ShopView']); assert.deepEqual(l.changes.map(c => [c.to, c.unsure]), [['Mall', true], ['Buy', true]]); assert.equal((await h.bring('Game', 'all')).brought.length, 0)
+  await h.bring('Game', [l.changes[0]!.key]); assert.equal(title(), 'Mall'); assert.equal(find(store.read('Game').doc, 'Buy').props!.Text, 'Get')
 })

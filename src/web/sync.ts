@@ -103,8 +103,8 @@ export async function sync() {
     }, false)
     await go(false); if (trouble && await question(trouble.changes.length ? 'Replace the changes made in Studio?' : 'Send anyway?', over(trouble), trouble.changes.length ? 'Replace them' : 'Send anyway', true)) await go(true)
   })
-  const bring = (keys: string[]) => run('Bringing in changes…', async () => {
-    await settled(); const r = await ask<{ brought: Change[]; left: Change[] }>('studiobring', { name: file, keys, studio }); toast(`Brought in ${some(r.brought.length, 'change')}. Undo takes ${r.brought.length === 1 ? 'it' : 'them'} back.`)
+  const bring = (keys: string[], from: 'studiobring' | 'bringviews' = 'studiobring') => run('Bringing in changes…', async () => {
+    await settled(); const r = await ask<{ brought: Change[]; left: Change[] }>(from, { name: file, keys, studio }); toast(`Brought in ${some(r.brought.length, 'change')}. Undo takes ${r.brought.length === 1 ? 'it' : 'them'} back.`)
   })
   const write = (on: string[], starter: boolean, replace: boolean) => attempt(async () => {
     await settled(); const images = await ready(slim(app.doc, app.doc.screens.filter(s => on.includes(s.id!))), true); if (!images) return; let cost = null as { name: string; why: string[] }[] | null
@@ -126,16 +126,20 @@ export async function sync() {
     }
     return v ? coded(v) : to === 'studio' ? instances() : onRoblox()
   }
-  const instances = () => {
-    if (!look) return { rows: [], go: [] }
-    const c = look.changes, can = c.filter(x => !x.no), boxes = new Map<string, HTMLInputElement>(), take = act('', () => void bring([...boxes].filter(([, b]) => b.checked).map(([k]) => k)))
+  /** What was changed by hand, to choose from, and the button that brings it in. */
+  const choices = (c: Change[], from: 'studiobring' | 'bringviews') => {
+    const can = c.filter(x => !x.no), boxes = new Map<string, HTMLInputElement>(), take = act('', () => void bring([...boxes].filter(([, b]) => b.checked).map(([k]) => k), from))
     const count = () => { const n = [...boxes.values()].filter(b => b.checked).length; take.textContent = `Bring in ${some(n, 'change')}`; take.disabled = !n }
     const row = (x: Change) => {
-      const box = el('input', { type: 'checkbox', checked: !x.no && x.here === undefined, disabled: !!x.no, onchange: count }); if (!x.no) boxes.set(x.key, box)
+      const box = el('input', { type: 'checkbox', checked: !x.no && x.here === undefined && !x.unsure, disabled: !!x.no, onchange: count }); if (!x.no) boxes.set(x.key, box)
       return el('label', { className: 'change' }, box, el('span', {}, el('b', { textContent: x.who }), ` ${x.what}`), ...(x.from !== undefined || x.to !== undefined ? [el('small', {}, chip(x.from), ' → ', chip(x.to))] : []), ...(x.here !== undefined ? [el('small', { className: 'bad' }, 'Also changed here, to ', chip(x.here), '. Bringing it in replaces that.')] : []), ...(x.no ? [el('small', { textContent: x.no })] : []))
     }
-    const there = look.screens.some(s => s.there), lost = look.screens.filter(s => s.unknown).map(s => s.name); const rows = c.map(row); count()
-    return { rows: [note(c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send.' : `${some(look.screens.length, 'screen')} to send.`, look.same ? 'good' : ''), ...(look.views ? [note(look.views.goes ? `They take the place of the ones that ${look.views.way} shows: the script Screens goes. Your code can still use the views.` : `The script Screens shows these with ${look.views.way} too. Delete it there, or they show twice.`, look.views.goes ? '' : 'bad')] : []), ...(c.length ? [el('div', { className: 'changes' }, ...rows)] : [])], go: can.length ? [act('Send', () => void send(), ''), take] : [act(look.same ? 'Send again' : 'Send', () => void send(), look.same ? '' : 'primary')] }
+    const rows = [...can, ...c.filter(x => x.no)].map(row); count(); return { list: el('div', { className: 'changes' }, ...rows), take: can.length ? [take] : [] }
+  }
+  const instances = () => {
+    if (!look) return { rows: [], go: [] }
+    const c = look.changes, { list, take } = choices(c, 'studiobring'), there = look.screens.some(s => s.there), lost = look.screens.filter(s => s.unknown).map(s => s.name)
+    return { rows: [note(c.length ? `${some(c.length, 'change')} made in Studio since the last send.` : lost.length ? `Can’t tell what was changed in ${lost.join(', ')}: it was synced before the editor kept track.` : look.same ? 'Up to date.' : there ? 'This file has changes to send.' : `${some(look.screens.length, 'screen')} to send.`, look.same ? 'good' : ''), ...(look.views ? [note(look.views.goes ? `They take the place of the ones that ${look.views.way} shows: the script Screens goes. Your code can still use the views.` : `The script Screens shows these with ${look.views.way} too. Delete it there, or they show twice.`, look.views.goes ? '' : 'bad')] : []), ...(c.length ? [list] : [])], go: take.length ? [act('Send', () => void send(), ''), ...take] : [act(look.same ? 'Send again' : 'Send', () => void send(), look.same ? '' : 'primary')] }
   }
   const onRoblox = () => {
     const { s, k } = cloud!, p = s.place, which = el('input', { value: p?.place ?? '', placeholder: 'Place ID or its address', autocomplete: 'off', ariaLabel: 'Place ID' })
@@ -160,7 +164,9 @@ export async function sync() {
     const less = v.problem ? [] : [el('div', { className: 'changes' }, ...v.views.map(row), ...(v.starter ? [el('label', { className: 'change' }, script, el('span', {}, 'Make a script that shows them'), el('small', { textContent: `${v.starter.at}. It is yours to change: after that, it is left as it is.` }))] : []), ...(v.replace ? [el('label', { className: 'change' }, swap, el('span', {}, 'Take the place of the screens in StarterGui'), el('small', { textContent: `${v.replace.names.join(', ')}. ${v.replace.make ? 'What was changed in them in Studio goes too.' : 'Something in this game may use them, so look at that first.'} Without this they stay, and the script leaves them out.` }))] : [])),
       ...v.aside.map(n => el('small', { textContent: `${n}.` })), ...(v.adds ? [el('small', { textContent: `${v.adds} is downloaded from ${v.way === 'Facet' ? 'GitHub, with Compose' : 'Wally'}${v.also ? `, and ${v.also} ${v.also.includes(' and ') ? 'get' : 'gets'} a line for it` : ''}.` })] : []), ...(v.left.length ? [el('small', { textContent: `No longer in this file, but still there: ${v.left.join(', ')}.` })] : [])]
     const extra = el('details', { open, ontoggle: () => { open = extra.open } }, el('summary', { textContent: 'Options' }), el('div', {}, ...less, el('label', { className: 'pair' }, el('span', { textContent: `${v.way} is at` }), text(v.package, `Where ${v.way} is`, '', lib => set({ package: lib })))))
-    return { rows: [...where, ...(v.problem ? [note(`${v.problem}.`, 'bad')] : [sum, ...bad.map(t => note(t, 'bad')), ...v.notes.map(n => note(`${n}.`))]), extra], go: [go] }
+    const c = v.changes, mine = choices(c, 'bringviews'), code = c.filter(x => x.no).length; if (mine.take.length) go.classList.remove('primary')
+    const hand = c.length ? [note(`${some(c.length, 'change')} made by hand in the code.${code && code < c.length ? ` ${code} can’t come back.` : ''}${v.unsure.length ? ` ${and(v.unsure)} ${v.unsure.length > 1 ? 'were' : 'was'} sent from another computer, so some of these may be changes made here.` : ''}`), mine.list] : []
+    return { rows: [...where, ...(v.problem ? [note(`${v.problem}.`, 'bad')] : [sum, ...hand, ...bad.map(t => note(t, 'bad')), ...v.notes.map(n => note(`${n}.`))]), extra], go: [go, ...(v.problem ? [] : mine.take)] }
   }
   const paint = (known = true) => {
     const kind = el('select', { ariaLabel: 'Send as', onchange: () => pick(() => { as = kind.value as As }) }, ...AS.map(([a, name]) => new Option(name, a))), group = (label: string, all: [string, string][]) => { const g = el('optgroup', { label }); g.append(...all.map(([x, name]) => new Option(name, x))); return g }; kind.value = as
