@@ -158,7 +158,12 @@ local ok,why=pcall(function()
 	local v=folder(${path(BASE.split('.'))})
 	for _,f in all.views do
 		local m=v:FindFirstChild(f[1])
-		if not m then m=Instance.new("ModuleScript") m.Name=f[1] m.Source=f[2] m.Parent=v else m.Source=f[2] end
+		-- Studio's undo does not take back a change of Source, but it does take back another script in its place.
+		local n=if m then m:Clone() else Instance.new("ModuleScript")
+		n.Name=f[1]
+		n.Source=f[2]
+		if m then m.Parent=nil end
+		n.Parent=v
 	end
 	for _,n in all.out do for _,g in game:GetService("StarterGui"):GetChildren() do if g.Name==n and g:IsA("ScreenGui") and g:GetAttribute("UIWebSync") then g.Parent=nil end end end
 	local home=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
