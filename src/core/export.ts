@@ -61,7 +61,7 @@ export const toRbxlx = (v: Doc | Node[]) => `<roblox version="4"><Item class="St
 
 export const luaString = (s: string) => `"${[...new TextEncoder().encode(s)].map(b => b === 34 || b === 92 || b < 32 || b > 126 ? `\\${String(b).padStart(3, '0')}` : String.fromCharCode(b)).join('')}"`
 export function luaValue(kind: Kind, v: Value): string {
-  const a = v as number[], c3 = (c: string) => `Color3.new(${rgb(c).join(',')})`
+  const a = v as number[], c3 = (c: string) => `Color3.fromRGB(${rgb(c).map(x => Math.round(x * 255)).join(',')})`
   if (kind.startsWith('Enum.')) return `${kind}.${v}`
   switch (kind) {
     case 'UDim': return `UDim.new(${a[0]},${offset(a[1])})`
