@@ -237,6 +237,31 @@ local function start(gui, parts, with)
 		on(w:GetAttributeChangedSignal("Open"), f)
 		on(w:GetPropertyChangedSignal(key(w)), f)
 	end
+	-- A list that became longer out of sight, as in a closed window that is wider than an open one, keeps the length it had
+	-- there, and does not scroll to its end. It is measured again once it shows.
+	local function measure(w)
+		local function again()
+			if ended or not visible(w) then
+				return
+			end
+			local lists = w:GetDescendants()
+			table.insert(lists, w)
+			for _, list in lists do
+				local way = list:IsA("ScrollingFrame") and list.AutomaticCanvasSize
+				if way and way ~= Enum.AutomaticSize.None then
+					local at = list.CanvasPosition
+					list.AutomaticCanvasSize = Enum.AutomaticSize.None
+					list.AutomaticCanvasSize = way
+					list.CanvasPosition = at
+				end
+			end
+		end
+		onOpen(w, function()
+			if isOpen(w) then
+				task.defer(again)
+			end
+		end)
+	end
 	-- What pressing each button does, also by its shortcut.
 	local uses, stays, menus, tabButtons, bursts = with.uses, with.stays, with.menus, with.tabButtons, with.bursts
 	local function leave(b)
@@ -408,6 +433,7 @@ local function start(gui, parts, with)
 		if not w then
 			return
 		end
+		measure(w)
 		local parts, opens, closes = {}, 0, 0
 		for _, m in info.motion or {} do
 			local part = mover(m)

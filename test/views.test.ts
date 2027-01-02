@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { toRbxmx } from '../src/core/export.ts'
 import { deflateRawSync } from 'node:zlib'
 import { find } from '../src/core/agent.ts'
 import { nameEvent, nameProp, repeat } from '../src/core/code.ts'
@@ -39,6 +40,14 @@ test('the example makes a view in each, and the same runtime serves them', () =>
   const was = examples(), d = apply(was, repeat(was, find(was, 'Slots').id!)), id = (d.screens.find(s => s.name === 'LoadoutGui') ?? d.screens[0]!).id!
   for (const way of WAYS) { const v = toView(d, id, way); assert.ok(!v.trouble.length, v.trouble.join()); assert.match(v.code, /onSelect/) }
   assert.match(runtime(), /function Runtime\.screen/)
+})
+test('a list in a tab or window that was closed is measured again when it shows, in views and in a normal export', () => {
+  const d = parse({ version: 1, screens: [{ class: 'ScreenGui', name: 'Shop', id: 's', children: [
+    ...['Road', 'Trail'].map(n => ({ class: 'TextButton', name: n, id: `${n}tab`, interaction: { does: 'Tab', target: `${n}page` } })),
+    ...['Road', 'Trail'].map((n, i) => ({ class: 'ScrollingFrame', name: `${n}Page`, id: `${n}page`, props: { AutomaticCanvasSize: 'Y', Visible: !i } }))] }] })
+  const page = (s: string) => /WINDOWS = \{[\s\S]*?TrailPage/.test(s)
+  const rbx = toRbxmx(d); assert.ok(page(rbx), 'the page is one of the windows')
+  for (const s of [rbx, runtime()]) { assert.match(s, /local function window\(info\)[\s\S]{0,120}\n\t\tmeasure\(w\)\n/); assert.match(s, /list\.AutomaticCanvasSize = Enum\.AutomaticSize\.None\n\s+list\.AutomaticCanvasSize = way\n\s+list\.CanvasPosition = at/) }
 })
 test('views go into the folder, and what may cost someone something is asked about', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'rbxui-views-')), store = new Store(join(dir, 'files')), settings = new Settings(join(dir, 'settings.json')), work = new Work(store, new Library(join(dir, 'files'), () => {}), settings), h = new Handoff(work, { list: async () => [], run: async () => '{}' }), out = join(dir, 'game', 'Generated')
