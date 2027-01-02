@@ -29,6 +29,12 @@ test('a view says what it takes, and keeps the design as samples', () => {
     assert.ok(v.code.includes(`require(${PACKAGE[way]})`)); assert.match(v.code, /price = "10"/); assert.match(toView(shop(), 's', way, { package: 'ReplicatedStorage.Shared.Lib' }).code, /Shared\.Lib\)/)
   }
 })
+test('what an item leaves to the styles is asked for without the `use` of a formula', () => {
+  const mark = (i: number) => ({ class: 'TextLabel', name: 'SoldOut', id: `m${i}`, props: { Visible: false }, when: { ':NonInteractable': { Visible: true } }, code: { props: { Visible: 'soldOut' } } })
+  const d = parse({ version: 1, screens: [{ class: 'ScreenGui', name: 'ShopGui', id: 's', children: [{ class: 'Frame', name: 'Row', id: 'row', code: { list: { name: 'items' } }, children: [{ class: 'UIListLayout', id: 'l' }, ...[0, 1].map(i => ({ class: 'TextButton', name: `Card${i}`, id: `c${i}`, props: { LayoutOrder: i }, children: [mark(i)] }))] }] }] })
+  const asks = (way: Way) => toView(d, 's', way).code.match(/Visible = if (\S+) == nil then nil/)?.[1]
+  assert.deepEqual([asks('Vide'), asks('Fusion'), asks('Facet')], ['item().soldOut', 'Fusion.peek(item).soldOut', 'item:peek().soldOut'])
+})
 test('the example makes a view in each, and the same runtime serves them', () => {
   const was = examples(), d = apply(was, repeat(was, find(was, 'Slots').id!)), id = (d.screens.find(s => s.name === 'LoadoutGui') ?? d.screens[0]!).id!
   for (const way of WAYS) { const v = toView(d, id, way); assert.ok(!v.trouble.length, v.trouble.join()); assert.match(v.code, /onSelect/) }

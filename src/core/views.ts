@@ -124,7 +124,10 @@ function property(m: Making, p: Piece, k: string): string | undefined {
   if (react) return plain === undefined ? easy ? at : `${at} and ${shape(at)}` : bool ? `if ${at} == nil then ${plain} else ${at}` : easy ? `${at} or ${plain}` : `if ${at} then ${shape(at)} else ${plain}`
   // Nothing cannot be given to a property in these, so without one from the start it is left to the styles.
   const sample = plain ?? content(k, literal(m, kind, get(m.nodes.get(p.id!)!, k))), now = say.live(`local v = ${say.read(at)} return if v == nil then ${sample} else ${shape('v')}`)
-  return plain === undefined ? `if ${at} == nil then nil else ${now}` : now
+  if (plain !== undefined) return now
+  // Asked where the element is made, outside of what is read again, so there is no `use` there.
+  const once = s.list && m.way === 'Facet' ? `item:peek().${s.g.name}` : s.list && m.way === 'Fusion' ? `Fusion.peek(item).${s.g.name}` : at
+  return `if ${once} == nil then nil else ${now}`
 }
 
 /** A screen that the design has off, which nothing but code would show. To code, a view that is there shows. */
