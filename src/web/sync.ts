@@ -43,10 +43,11 @@ function question(title: string, lines: string[], yes: string, bad = false, drop
 }
 /** What writing over the views that are there would cost. */
 const costs = (a: { name: string; why: string[] }[]) => a.flatMap(x => x.why.map(w => `${x.name}: ${w}.`))
+const again = (r?: 'place' | 'folder' | 'open') => r ? [`If you agree, agents won’t ask again for this ${r === 'folder' ? 'folder' : 'place'}${r === 'open' ? ' while it is open' : ''}, unless something would be added to the game or lost. You can change that in Settings.`] : []
 /** An agent wants to sync. */
-export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'views'; where: string; trouble?: Trouble & { unknown?: string[] }; costs?: { name: string; why: string[] }[] }, drop: AbortSignal) => m.to === 'views' ? m.costs ? question(`Write “${m.file}” anyway?`, costs(m.costs), 'Write anyway', true, drop) : question('Your agent wants to write views', [`It writes the screens of “${m.file}” for ${m.where}. Your own code is not touched.`], 'Write', false, drop) : m.to === 'studio' ? question(`Send “${m.file}” to “${m.where}” anyway?`, over(m.trouble!), 'Send anyway', true, drop) : m.trouble
+export const approveSync = (m: { file: string; to: 'studio' | 'place' | 'views'; where: string; trouble?: Trouble & { unknown?: string[] }; costs?: { name: string; why: string[] }[]; /** A yes counts from now on, for what this is. */ remember?: 'place' | 'folder' | 'open' }, drop: AbortSignal) => m.to === 'views' ? m.costs ? question(`Write “${m.file}” anyway?`, costs(m.costs), 'Write anyway', true, drop) : question('Your agent wants to write views', [`It writes the screens of “${m.file}” for ${m.where}. Your own code is not touched.`, ...again(m.remember)], 'Write', false, drop) : m.to === 'studio' ? question(`Send “${m.file}” to “${m.where}” anyway?`, over(m.trouble!), 'Send anyway', true, drop) : m.trouble
   ? question(`Sync “${m.file}” anyway?`, troubles(m.trouble), 'Sync anyway', true, drop)
-  : question('Your agent wants to sync to Roblox', [`It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.`], 'Sync', false, drop)
+  : question('Your agent wants to sync to Roblox', [`It saves “${m.file}” in the place “${m.where}”. Players don’t see it until you publish the place.`, ...again(m.remember)], 'Sync', false, drop)
 
 type As = 'Instances' | Way
 type To = 'studio' | 'place' | 'folder'

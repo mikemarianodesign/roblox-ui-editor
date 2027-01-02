@@ -8,7 +8,7 @@ import { slim } from '../core/components.ts'
 import type { Doc } from '../core/edits.ts'
 import { EXAMPLES } from '../core/examples.ts'
 import { STARTERS } from '../core/starters.ts'
-import { above, app, ask, closed, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tops, undo, view, watch } from './state.ts'
+import { above, app, ask, closed, commit, connect, keep, node, open, opened, openComponent, paintPlaying, redo, refresh, saved, screens, select, setOnFiles, setOnOther, settled, single, styleOf, tab, tops, undo, view, watch } from './state.ts'
 import { addScreen, copied, duplicate, pasteText, remove, stack, wrap } from './actions.ts'
 import { newComponent, styleMenu } from './library.ts'
 import { aim, bounds, camera, dropComponent, editText, nudge, padKey, playing, ready, shoot, showAim, snapshot, start as play, stop, toolNow, useTool, zoomTo, type Aim } from './view.ts'
@@ -229,7 +229,10 @@ async function work(m: any): Promise<unknown> {
   throw new Error(`This tab does not know how to do ${m.kind}. Reload it.`)
 }
 setOnOther(m => {
-  if (m.type === 'job') void work(m).then(value => ask('answer', { id: m.id, value }), e => ask('answer', { id: m.id, error: (e as Error).message })).catch(() => {})
+  // Asked again after the connection was lost: it is still on screen.
+  if (m.type === 'job' && jobs.has(m.id)) return
+  if (m.type === 'asking') { for (const [id, c] of jobs) if (!m.ids.includes(id)) c.abort(); return }
+  if (m.type === 'job') void work(m).then(value => ask('answer', { id: m.id, value }), e => ask('answer', { id: m.id, tab, error: (e as Error).message })).catch(() => {})
   else if (m.type === 'drop') jobs.get(m.id)?.abort()
   else if (m.type === 'say') toast(m.text)
   else if (m.type === 'agent') { tick('agent'); agentHere(m.name) }

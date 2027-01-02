@@ -12,8 +12,9 @@ export interface Choices {
   images: 'auto' | 'chatgpt' | 'openai' | 'gemini' | 'off'; openaiKey: string; geminiKey: string
   robloxKey: string; /** A file that holds the key, instead of the key. */ robloxKeyFile: string; /** Uploads belong to this group; empty for the key's own account. */ group: string
   /** Where views go, by the folder of the project. */ views: Record<string, Target>
+  /** Where the person let agents write, so they are asked once. What it is called, by what it is. */ places: Record<string, string>
 }
-const START: Choices = { agents: true, uploads: false, syncs: false, images: 'auto', openaiKey: '', geminiKey: '', robloxKey: '', robloxKeyFile: '', group: '', views: {} }
+const START: Choices = { agents: true, uploads: false, syncs: false, images: 'auto', openaiKey: '', geminiKey: '', robloxKey: '', robloxKeyFile: '', group: '', views: {}, places: {} }
 
 export class Settings {
   now: Choices
@@ -24,10 +25,16 @@ export class Settings {
     this.now = { ...START, ...clean(raw) }
   }
   set(raw: unknown) {
-    this.now = { ...this.now, ...clean(raw, true) }
+    this.now = { ...this.now, ...clean(raw, true) }; if ((raw as Partial<Choices> | null)?.places && !Object.keys(this.now.places).length) this.brief.clear()
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 })
     writeFileSync(this.path + '.tmp', JSON.stringify(this.now, null, 2) + '\n', { mode: 0o600 }); renameSync(this.path + '.tmp', this.path)
   }
+  /** Places that are not saved yet have no name to know them by, so a yes for one of those lasts while it is open. */
+  private brief = new Map<string, string>()
+  let(key: string) { return Object.hasOwn(this.now.places, key) || this.brief.has(key) }
+  remember(key: string, name: string, kept: boolean) { if (kept) this.set({ places: { ...this.now.places, [key]: name } }); else this.brief.set(key, name) }
+  /** What agents may write to, by name. */
+  get letIn() { return [...new Set([...Object.values(this.now.places), ...this.brief.values()])] }
   /** A file beside this one. */
   beside(name: string) { return join(dirname(this.path), name) }
   get robloxKey(): string {
@@ -51,5 +58,6 @@ function clean(raw: any, strict = false): Partial<Choices> {
   if (typeof raw?.robloxKeyFile === 'string') { const f = raw.robloxKeyFile.trim(); if (!f || (isAbsolute(f) || f.startsWith('~/')) && (!strict || existsSync(f.replace(/^~(?=\/)/, homedir())))) { out.robloxKeyFile = f; if (f) out.robloxKey = '' } else no('There is no such file') }
   if (typeof raw?.group === 'string' || typeof raw?.group === 'number') { const g = String(raw.group).trim(); if (/^\d{0,20}$/.test(g)) out.group = g; else no('A group id is a number') }
   if (raw?.views && typeof raw.views === 'object' && !Array.isArray(raw.views)) out.views = Object.fromEntries(Object.entries(raw.views as Record<string, any>).filter(([, t]) => isWay(t?.way) && typeof t.folder === 'string').map(([k, t]) => [k, { way: t.way, ...(t.to === 'studio' || t.to === 'folder' ? { to: t.to } : {}), folder: t.folder, ...(typeof t.package === 'string' ? { package: t.package } : {}), ...(Array.isArray(t.skip) ? { skip: t.skip.map(String) } : {}) }]))
+  if (raw?.places && typeof raw.places === 'object' && !Array.isArray(raw.places)) out.places = Object.fromEntries(Object.entries(raw.places as Record<string, unknown>).filter(([, v]) => typeof v === 'string').slice(-500)) as Record<string, string>
   return out
 }

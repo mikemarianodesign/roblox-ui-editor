@@ -90,7 +90,7 @@ Git merges changes to different elements by itself. When two people changed the 
 
 ## Agents
 
-Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. Each agent works in one project at a time: a file name without a project means that one, and it cannot change files of another project until it opens one of them. After the editor restarts, an agent has to name its file once if there are several projects. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
+Start the editor, then add it to your agent and start a new session. The browser tab has to be open for screenshots and to approve uploads. Questions show on every open tab, your phone's too, and the first answer counts. Agents start with the `guide` tool, which holds what they need to know: apps cut a server's own instructions short, so those stay under 2,000 characters. Each agent works in one project at a time: a file name without a project means that one, and it cannot change files of another project until it opens one of them. After the editor restarts, an agent has to name its file once if there are several projects. They can copy elements and themes between files, and look at hidden popups and screens without changing the file.
 
 ```bash
 claude mcp add --transport http --scope user roblox-ui-editor http://localhost:47620/mcp
@@ -102,7 +102,7 @@ The second one is for ChatGPT, through Codex. The ChatGPT website can't reach to
 Every `apply_edits` call is one undo step. Screenshots come with a list of what is wrong: text that doesn't fit or runs into something, things cut off, under a notch or under Roblox's buttons, and buttons too small to tap.
 
 Settings (the gear) holds the rest:
-- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before uploading or syncing unless you turn that off, and can't publish.
+- **Roblox:** an Open Cloud API key with the Assets API system, Read and Write. Keys turn off after 60 days without use. Agents ask in the browser before each upload. Before they write to a place or folder they ask the first time, and after that only if something would be added to the game or lost. **Ask me again** in Settings takes that back, and two switches there turn the questions off. Agents can't publish.
 - **Image generation:** ChatGPT through Codex, or an OpenAI or Gemini API key.
 
 Keys are kept in `~/.config/roblox-ui-editor/settings.json`, readable only by you, and never sent to the page or to an agent.

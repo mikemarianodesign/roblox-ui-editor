@@ -161,7 +161,7 @@ export const undo = () => { rewind(); void send('undo', {}) }, redo = () => { re
 const leave = () => { app.selected.clear(); app.peek.clear(); app.component = app.query = app.state = null }
 type How = 'chose' | 'followed' | 'again'
 /** This tab, to the server. */
-const tab = crypto.randomUUID()
+export const tab = crypto.randomUUID()
 const tell = (how: How) => { if (app.name) void ask('showing', { name: app.name, tab, how }).catch(() => {}) }
 export async function open(name: string, how: How = 'chose') {
   await line
