@@ -16,7 +16,7 @@ export interface Spot {
   /** Nothing can be written there. */ problem?: string; /** The views and the runtime that are there, by file name in small letters. */ read(file: string): string | undefined; list(): string[]
   /** What code calls the folder of the views, such as ReplicatedStorage.Views, if that is known. */ base?: string
   /** Of the framework: there, to be added with the views, or neither, and then why. */ has: 'there' | 'missing' | 'no'; note?: string; /** More than the packages that is changed for it. */ also?: string
-  /** The script that shows the views. Without `at`, none can be made, for a reason that `why` says. */ starter: { at?: string; text?: string; why?: string }
+  /** The script that shows the views. Without `at`, none can be made, for a reason that `why` says. */ starter: { at?: string; text?: string; /** It is there and someone turned it off. */ off?: boolean; why?: string }
   /** Whether something in the game shows views already, as far as can be seen. */ mounts?: boolean
   /** ScreenGuis of the place itself, which would show beside a view of the same one. */ guis: Gui[]
   put(p: Put): Promise<void>
@@ -124,10 +124,10 @@ for _,g in Gui:GetChildren() do
 	end
 end
 local s=at({"StarterPlayer","StarterPlayerScripts","Screens"})
-return game:GetService("HttpService"):JSONEncode({views=views,has=has,guis=guis,mounts=mounts,starter=if s then (if s:IsA("LuaSourceContainer") then s.Source else "") else nil})`)) as { views: Record<string, string>; has: Record<string, boolean>; guis: Gui[]; mounts?: boolean; starter?: string }
+return game:GetService("HttpService"):JSONEncode({views=views,has=has,guis=guis,mounts=mounts,starter=if s then (if s:IsA("LuaSourceContainer") then s.Source else "") else nil,off=s~=nil and s:IsA("BaseScript") and not s.Enabled})`)) as { views: Record<string, string>; has: Record<string, boolean>; guis: Gui[]; mounts?: boolean; starter?: string; off?: boolean }
   const service = /^(ReplicatedStorage|ReplicatedFirst)$/.test(home[0] ?? ''), has = was.has[name] ? 'there' : name === way && service ? 'missing' : 'no', ready = has === 'missing' || has === 'there' && needs.every(n => was.has[n] || n === way)
   return {
-    read: f => was.views[f], list: () => Object.keys(was.views), base: BASE, has, ...(has === 'no' ? { note: elsewhere(way, lib) } : {}), guis: was.guis, mounts: !!was.mounts, starter: ready ? { at: 'StarterPlayerScripts.Screens', ...(was.starter !== undefined ? { text: was.starter } : {}) } : {},
+    read: f => was.views[f], list: () => Object.keys(was.views), base: BASE, has, ...(has === 'no' ? { note: elsewhere(way, lib) } : {}), guis: was.guis, mounts: !!was.mounts, starter: ready ? { at: 'StarterPlayerScripts.Screens', ...(was.starter !== undefined ? { text: was.starter } : {}), ...(was.off ? { off: true } : {}) } : {},
     async put(w) {
       const all = JSON.stringify({ packs: w.packages ? tree(await files(w.packages)) : [], views: w.files.map(([f, s]) => [f.replace(/\.luau$/, ''), s]), starter: w.starter, again: w.again, out: w.out ?? [] })
       // In parts, as one script can only be so long. The last makes everything, as one step that can be undone.
@@ -170,6 +170,7 @@ local ok,why=pcall(function()
 	for _,n in all.out do for _,g in game:GetService("StarterGui"):GetChildren() do if g.Name==n and g:IsA("ScreenGui") and g:GetAttribute("UIWebSync") then g.Parent=nil end end end
 	local home=game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
 	local had=home and home:FindFirstChild("Screens")
+	if had and had:IsA("BaseScript") and not had.Enabled then all.starter=nil end
 	if all.starter and had and all.again then had.Parent=nil had=nil end
 	if all.starter and home and not had then local s=Instance.new("LocalScript") s.Name="Screens" s.Source=all.starter s.Parent=home end
 end)

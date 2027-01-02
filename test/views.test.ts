@@ -123,6 +123,8 @@ test('an open place gets the framework, the views and the script, but no screen 
   // Its own script, as it was made, makes way for another.
   const own = signed(starter('React', [{ name: 'ShopView', gui: 'ShopGui', start: 'on' }], 'ReplicatedStorage.Views', 'ReplicatedStorage.Packages.React')); there = { ...there, starter: own }; l = await h.look('Game'); assert.deepEqual([l.starter, l.notes], [{ at: 'StarterPlayerScripts.Screens', again: true, make: true, alone: true }, []])
   sent = []; assert.ok('starter' in await h.send('Game')); assert.match(sent.join(''), /again[^a-z]+true/); there = { ...there, starter: `${own}-- mine` }; l = await h.look('Game'); assert.equal(l.starter, undefined); assert.match(l.notes.join(), /changed by hand/)
+  // One that was turned off is not in use: it stays as it is, and is no reason to ask.
+  there = { ...there, starter: signed(starter('React', [], 'ReplicatedStorage.Views', 'ReplicatedStorage.Packages.React')), off: true }; l = await h.look('Game'); assert.deepEqual([l.starter, l.notes], [undefined, []]); sent = []; const quiet = await h.send('Game'); assert.ok('written' in quiet && !quiet.starter); assert.doesNotMatch(sent.join(''), /vide\.mount/)
   open.push({ id: '2', name: 'B', playing: true }); assert.match((await h.look('Game')).problem!, /Say which/); assert.match((await h.look('Game', 'B')).problem!, /playing/); sent = []; await assert.rejects(h.send('Game'), /Say which/); assert.equal(sent.length, 0)
 })
 
